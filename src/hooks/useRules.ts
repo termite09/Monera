@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CategoryRule } from "@/types";
 import { DriveStructure, readAppFile, writeAppFile } from "@/lib/google/folders";
 import { DriveAuthError } from "@/lib/errors";
-import { notifySaveFailed } from "@/lib/notify";
+import { notifySaveFailed, refuseSaveSignedOut } from "@/lib/notify";
 import { useWriteQueue } from "@/hooks/useWriteQueue";
 
 // Legacy format: old saves wrote a bare CategoryRule[] and seeded built-in
@@ -39,7 +39,8 @@ export function useRules(accessToken: string | undefined, structure: DriveStruct
 
   const updateRules = useCallback(
     (next: CategoryRule[]): Promise<void> => {
-      if (!accessToken || !fileId) return Promise.resolve();
+      // Without a token nothing can be written: refuse, never report "Saved".
+      if (!accessToken || !fileId) return refuseSaveSignedOut();
       // Saving before the real rules have loaded would replace them, so refuse instead.
       if (!qc.getQueryData(queryKey)) {
         notifySaveFailed();

@@ -90,6 +90,22 @@ describe("Revolut row types", () => {
   });
 });
 
+describe("currency exchanges", () => {
+  const parsed = parseCSV(csv(
+    "Exchange,Current,2026-04-16 07:48:13,2026-04-16 07:48:13,Exchanged to GBP,-400.00,0.00,EUR,COMPLETED,42.90",
+    "Exchange,Current,2026-04-16 07:48:13,2026-04-16 07:48:13,Exchanged to GBP,342.10,0.00,GBP,COMPLETED,342.10",
+    "Exchange,Current,2026-04-20 09:00:00,,Exchanged to USD,-50.00,0.00,EUR,REVERTED,",
+  ));
+
+  it("aren't transactions: money moved between currencies is neither spending nor income", () => {
+    expect(parsed.transactions).toEqual([]);
+  });
+
+  it("are listed apart, as money moved out of a currency, so Monera can say it isn't counted", () => {
+    expect(parsed.exchanges).toEqual([{ started: "2026-04-16 07:48:13", date: "2026-04-16", amount: 400, currency: "EUR" }]);
+  });
+});
+
 describe("savings and money from friends", () => {
   const txs = parseCSV(csv(
     "Transfer,Current,2026-11-01 07:43:43,2026-11-01 07:43:43,To EUR Savings for weddings,-50.00,0.00,EUR,COMPLETED,503.01",
@@ -170,5 +186,28 @@ describe("savings vaults, whatever they're called", () => {
 
   it("leaves other transfers at the same second alone", () => {
     expect(txs.find((t) => t.description.startsWith("Transfer to"))).toMatchObject({ amount: 5.5, type: "expense" });
+  });
+});
+
+describe("cash withdrawals", () => {
+  it("counts an ATM withdrawal, fee included, as spending", () => {
+    const [cash] = parseCSV(csv("ATM,Current,2026-05-03 10:00:00,2026-05-03 10:00:05,Cash at Main Street,-100.00,2.00,EUR,COMPLETED,400.00")).transactions;
+    expect(cash).toMatchObject({ type: "expense", amount: 102 });
+  });
+});
+
+describe("match keys", () => {
+  it("are the readable key itself, so two payments can never share one by chance", () => {
+    const [row] = parseCSV(csv("Card Payment,Current,2026-05-03 10:00:00,2026-05-04 10:00:00,Corner Shop,-5.00,0.00,EUR,COMPLETED,95.00")).transactions;
+    expect(row.matchKey).toBe("2026-05-03 10:00:00|Current|EUR|out");
+  });
+
+  it("number repeats at the same second so both payments stay", () => {
+    const rows = parseCSV(csv(
+      "Card Payment,Current,2026-05-03 10:00:00,2026-05-04 10:00:00,Corner Shop,-5.00,0.00,EUR,COMPLETED,95.00",
+      "Card Payment,Current,2026-05-03 10:00:00,2026-05-04 10:00:00,Corner Shop,-5.00,0.00,EUR,COMPLETED,90.00",
+    )).transactions;
+    expect(new Set(rows.map((r) => r.matchKey)).size).toBe(2);
+    expect(mergeTransactions(rows, [])).toHaveLength(2);
   });
 });

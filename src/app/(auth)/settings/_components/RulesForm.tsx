@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Trash2, Plus, Search } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -10,9 +10,8 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { getCategoryTextClass } from "@/lib/categories";
 import { cn } from "@/lib/utils";
 import { BUDGET_CATEGORIES } from "@/config/constants";
-import { useSaveStatus } from "@/hooks/useSaveStatus";
+import { notifyUndo } from "@/lib/notify";
 import { Category, CategoryRule } from "@/types";
-import { SaveButton } from "./SaveButton";
 
 /** A rule while it's being edited. The id is local only — it keeps a row stable while its keyword changes. */
 interface DraftRule extends CategoryRule {
@@ -22,7 +21,11 @@ interface DraftRule extends CategoryRule {
 let nextId = 0;
 const withId = (rule: CategoryRule): DraftRule => ({ ...rule, id: nextId++ });
 
-/** Keyword → category rules. Mount with a `key` to reset. */
+/**
+ * Keyword → category rules, saved as you go: adding, removing and changing a
+ * category save straight away (with Undo); a keyword saves when you leave the
+ * field or press Enter, so typing doesn't write on every key. Mount with a `key` to reset.
+ */
 export function RulesForm({ rules, updateRules }: {
   rules: CategoryRule[];
   updateRules: (r: CategoryRule[]) => Promise<void>;
@@ -36,13 +39,34 @@ export function RulesForm({ rules, updateRules }: {
   const [selectMode, setSelectMode] = useState(false);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [isDirty, setIsDirty] = useState(false);
-  const { status, run } = useSaveStatus();
 
-  const edit = (change: (prev: DraftRule[]) => DraftRule[]) => {
-    setItems(change);
-    setIsDirty(true);
+  // The latest list and saved rules, for saves and undos that run after later changes.
+  const itemsRef = useRef(items);
+  const rulesRef = useRef(rules);
+  useLayoutEffect(() => {
+    itemsRef.current = items;
+    rulesRef.current = rules;
+  });
+
+  /** Applies a change to the latest list and saves the result. */
+  const commit = (change: (prev: DraftRule[]) => DraftRule[]) => {
+    const next = change(itemsRef.current);
+    itemsRef.current = next;
+    setItems(next);
+    updateRules(next.map(({ keyword, category }) => ({ keyword, category }))).catch(() => {
+      // useRules has put the saved rules back and said so; show those again.
+      setItems(rulesRef.current.map(withId));
+    });
   };
+  /** Changes a row on screen only (typing), saved later by commitKeyword. */
+  const edit = (change: (prev: DraftRule[]) => DraftRule[]) => setItems(change);
+  /** Puts removed rows back where they were. */
+  const restore = (removed: { rule: DraftRule; index: number }[]) =>
+    commit((prev) => {
+      const next = [...prev];
+      for (const { rule, index } of removed) if (!next.some((r) => r.id === rule.id)) next.splice(Math.min(index, next.length), 0, rule);
+      return next;
+    });
 
   const handleAddRule = () => {
     const keyword = newKw.trim().toLowerCase();
@@ -52,23 +76,46 @@ export function RulesForm({ rules, updateRules }: {
       return;
     }
     setDupError(false);
-    edit((prev) => [withId({ keyword, category: newCat }), ...prev]);
+    const added = withId({ keyword, category: newCat });
+    commit((prev) => [added, ...prev]);
+    notifyUndo(`Added a rule for “${keyword}”`, () => commit((prev) => prev.filter((r) => r.id !== added.id)));
     setNewKw("");
     setNewCat("Wants");
   };
   const updateRule = (id: number, patch: Partial<CategoryRule>) =>
     edit((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)));
+  const changeCategory = (rule: DraftRule, category: Category) => {
+    if (rule.category === category) return;
+    const before = rule.category;
+    commit((prev) => prev.map((r) => (r.id === rule.id ? { ...r, category } : r)));
+    notifyUndo(`Moved “${rule.keyword}” to ${category}`, () => commit((prev) => prev.map((r) => (r.id === rule.id ? { ...r, category: before } : r))));
+  };
+  /** Saves a typed keyword, unless it's unchanged; an empty one goes back to what was saved. */
+  const commitKeyword = (rule: DraftRule) => {
+    const saved = rulesRef.current;
+    const keyword = rule.keyword.trim();
+    if (!keyword) {
+      const index = itemsRef.current.findIndex((r) => r.id === rule.id);
+      const original = saved[index]?.keyword;
+      if (original) edit((prev) => prev.map((r) => (r.id === rule.id ? { ...r, keyword: original } : r)));
+      return;
+    }
+    const current = itemsRef.current.map(({ keyword: k, category }) => ({ keyword: k, category }));
+    if (JSON.stringify(current) === JSON.stringify(saved)) return;
+    commit((prev) => prev.map((r) => (r.id === rule.id ? { ...r, keyword } : r)));
+  };
+  const removeRules = (ids: Set<number>) => {
+    const removed = itemsRef.current.flatMap((rule, index) => (ids.has(rule.id) ? [{ rule, index }] : []));
+    if (removed.length === 0) return;
+    commit((prev) => prev.filter((r) => !ids.has(r.id)));
+    notifyUndo(removed.length === 1 ? `Removed the rule for “${removed[0].rule.keyword}”` : `Removed ${removed.length} rules`, () => restore(removed));
+  };
 
   const exitSelectMode = () => { setSelectMode(false); setSelected(new Set()); setConfirmDelete(false); };
 
   const handleBulkDelete = () => {
-    edit((prev) => prev.filter((r) => !selected.has(r.id)));
+    removeRules(selected);
     exitSelectMode();
-  };
-
-  const handleSave = async () => {
-    const saved = await run(() => updateRules(items.map(({ keyword, category }) => ({ keyword, category }))));
-    if (saved) setIsDirty(false);
   };
 
   const visible = items.filter((r) =>
@@ -196,13 +243,15 @@ export function RulesForm({ rules, updateRules }: {
                 <Input
                   value={r.keyword}
                   onChange={(e) => updateRule(r.id, { keyword: e.target.value })}
+                  onBlur={() => commitKeyword(r)}
+                  onKeyDown={(e) => { if (e.key === "Enter") commitKeyword(r); }}
                   disabled={selectMode}
                   aria-label="Shop name contains"
                   className="flex-1 min-w-0 h-11 sm:h-8 px-2 rounded-md bg-background focus-visible:ring-1 focus-visible:ring-offset-0 disabled:opacity-60 disabled:cursor-default"
                 />
                 <NativeSelect
                   value={r.category}
-                  onChange={(e) => updateRule(r.id, { category: e.target.value as Category })}
+                  onChange={(e) => changeCategory(r, e.target.value as Category)}
                   disabled={selectMode}
                   aria-label={`Category for ${r.keyword || "this rule"}`}
                   className={cn("h-11 sm:h-8 px-2 rounded-md bg-background text-xs font-medium", getCategoryTextClass(r.category))}
@@ -212,7 +261,7 @@ export function RulesForm({ rules, updateRules }: {
                 {!selectMode && (
                   <button
                     type="button"
-                    onClick={() => edit((prev) => prev.filter((x) => x.id !== r.id))}
+                    onClick={() => removeRules(new Set([r.id]))}
                     className="text-muted-foreground hover:text-destructive transition-colors size-11 sm:size-8 flex items-center justify-center rounded-md shrink-0"
                     aria-label={`Remove ${r.keyword}`}
                   >
@@ -244,7 +293,6 @@ export function RulesForm({ rules, updateRules }: {
         </div>
       )}
 
-      <SaveButton status={status} onClick={handleSave} disabled={!isDirty} label="Save rules" />
     </div>
   );
 }

@@ -44,6 +44,32 @@ test.describe("settings", () => {
     await expect(page.getByText("25 May – 24 Jun")).toBeVisible();
   });
 
+  test("leaving with unsaved changes asks first", async ({ page, drive }) => {
+    await open(page);
+    await field(page, "Day of the month you get paid").fill("25");
+    await page.getByRole("complementary").getByRole("link", { name: "Dashboard" }).click();
+    const ask = page.getByRole("dialog", { name: "Leave without saving?" });
+    await expect(ask).toBeVisible();
+
+    await ask.getByRole("button", { name: "Stay" }).click();
+    await expect(ask).toBeHidden();
+    await expect(field(page, "Day of the month you get paid")).toHaveValue("25");
+
+    await page.getByRole("complementary").getByRole("link", { name: "Dashboard" }).click();
+    await page.getByRole("dialog", { name: "Leave without saving?" }).getByRole("button", { name: "Leave" }).click();
+    await expect(page).toHaveURL(/\/dashboard$/);
+    expect(drive.appFile<StoredSettings>("settings").paydayOfMonth).toBe(1);
+  });
+
+  test("leaving after saving doesn't ask", async ({ page }) => {
+    await open(page);
+    await field(page, "Day of the month you get paid").fill("25");
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByRole("button", { name: "Saved" })).toBeVisible();
+    await page.getByRole("complementary").getByRole("link", { name: "Dashboard" }).click();
+    await expect(page).toHaveURL(/\/dashboard$/);
+  });
+
   test("unsaved edits survive switching tabs", async ({ page }) => {
     await open(page);
     await field(page, "Day of the month you get paid").fill("25");
@@ -112,25 +138,32 @@ test.describe("settings", () => {
     await expect(page.getByRole("heading", { name: "This pay period" })).toBeVisible();
   });
 
-  test("bills: edit an existing bill", async ({ page, drive }) => {
+  test("bills: editing a bill saves it straight away, with undo", async ({ page, drive }) => {
     await open(page, "?tab=bills");
+    await expect(page.getByRole("button", { name: "Save bills" })).toHaveCount(0);
     await page.getByRole("button", { name: "Edit Rent" }).click();
     await field(page, /^Amount/).first().fill("850");
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByText("€850.00")).toBeVisible();
-    await page.getByRole("button", { name: "Save bills" }).click();
+    await expect(page.getByText("Saved Rent")).toBeVisible();
     await expect.poll(() => drive.appFile<StoredSettings>("settings").recurringPayments[0].amount).toBe(850);
+
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect.poll(() => drive.appFile<StoredSettings>("settings").recurringPayments[0].amount).toBe(800);
   });
 
-  test("bills: removing one needs a save", async ({ page, drive }) => {
+  test("bills: removing one saves straight away, and undo brings it back", async ({ page, drive }) => {
     await open(page, "?tab=bills");
     await page.getByRole("button", { name: "Remove Rent" }).click();
     await expect(page.getByText("No bills yet")).toBeVisible();
-    await page.getByRole("button", { name: "Save bills" }).click();
     await expect.poll(() => drive.appFile<StoredSettings>("settings").recurringPayments).toEqual([]);
+
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect(page.getByRole("button", { name: "Edit Rent" })).toBeVisible();
+    await expect.poll(() => drive.appFile<StoredSettings>("settings").recurringPayments.map((b) => b.name)).toEqual(["Rent"]);
   });
 
-  test("rules: add, edit in place and save", async ({ page, drive }) => {
+  test("rules: add and edit in place, each saved as you go", async ({ page, drive }) => {
     await open(page, "?tab=rules");
     await expect(page.getByText("1 of 1 rules")).toBeVisible();
 
@@ -138,6 +171,9 @@ test.describe("settings", () => {
     await field(page, "Category", { exact: true }).selectOption("Needs");
     await page.getByRole("button", { name: "Add rule" }).click();
     await expect(page.getByText("2 of 2 rules")).toBeVisible();
+    await expect.poll(() => drive.appFile<{ rules: unknown[] }>("categoryRules").rules).toEqual([
+      { keyword: "wolt", category: "Needs" }, { keyword: "lidl", category: "Needs" },
+    ]);
 
     // Typing into a rule keeps focus — each keystroke used to remount the row.
     const keyword = page.getByRole("textbox", { name: "Shop name contains" }).first();
@@ -147,8 +183,10 @@ test.describe("settings", () => {
     await keyword.pressSequentially(" delivery");
     await expect(keyword).toBeFocused();
     await expect(keyword).toHaveValue("wolt delivery");
+    await expect(page.getByRole("button", { name: "Save rules" })).toHaveCount(0);
 
-    await page.getByRole("button", { name: "Save rules" }).click();
+    // A keyword saves once you leave the field.
+    await keyword.press("Tab");
     await expect.poll(() => drive.appFile("categoryRules")).toEqual({
       v: 1,
       customized: true,
@@ -170,8 +208,11 @@ test.describe("settings", () => {
     await page.getByRole("button", { name: "Delete 1" }).click();
     await page.getByRole("button", { name: "Delete", exact: true }).click();
     await expect(page.getByText("0 of 0 rules")).toBeVisible();
-    await page.getByRole("button", { name: "Save rules" }).click();
     await expect.poll(() => drive.appFile<{ rules: unknown[] }>("categoryRules").rules).toEqual([]);
+
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect(page.getByText("1 of 1 rules")).toBeVisible();
+    await expect.poll(() => drive.appFile<{ rules: unknown[] }>("categoryRules").rules).toEqual([{ keyword: "lidl", category: "Needs" }]);
   });
 
   test("links to the Monera folder in Drive", async ({ page }) => {
@@ -203,9 +244,8 @@ test("bills: a new bill starts in the pay period running today", async ({ page, 
   await field(page, "Name").fill("Gym");
   await field(page, /^Amount/).fill("30");
   await field(page, "Day of month").fill("3");
-  await page.getByRole("button", { name: "Add to list" }).click();
+  await page.getByRole("button", { name: "Add bill" }).click();
   await expect(page.getByText("3rd · Needs · From May 2026")).toBeVisible();
-  await page.getByRole("button", { name: "Save bills" }).click();
   await expect.poll(() => drive.appFile<StoredSettings>("settings").recurringPayments.find((b) => b.name === "Gym")).toEqual(
     expect.objectContaining({ amount: 30, dayOfMonth: 3, startMonth: "2026-05" })
   );

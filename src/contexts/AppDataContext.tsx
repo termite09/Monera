@@ -10,11 +10,12 @@ import { useSettings, type SettingsChange } from "@/hooks/useSettings";
 import { useRules } from "@/hooks/useRules";
 import { useToday } from "@/hooks/useToday";
 import { billsBetween, billsStartDate } from "@/lib/recurring";
-import { statementCoverage, type CoverageSummary } from "@/lib/coverage";
+import { statementCoverage, statementDates, type CoverageSummary } from "@/lib/coverage";
 import { SetupScreen } from "@/components/layout/SetupScreen";
 import { signOutAndClear } from "@/lib/session";
-import { getCurrentPeriodKey, getPeriodKey, getPeriodRange } from "@/lib/periods";
-import { currencyCode, dominantCurrency, setDisplayCurrency } from "@/lib/format";
+import { getCurrentPeriodKey, getPeriodKey, getPeriodRange, type DateRange } from "@/lib/periods";
+import { setDisplayCurrency } from "@/lib/format";
+import { exchangedOut, inMainCurrency } from "@/lib/pipeline";
 
 interface AppDataContextValue {
   /** The pay period on screen, as "YYYY-MM" (the month it starts in). */
@@ -32,13 +33,19 @@ interface AppDataContextValue {
    * The regular bills from Settings falling between `from` and `to` ("YYYY-MM-DD"),
    * with the user's category moves and leave-outs applied. Never before
    * `billsStart`. Bills aren't in `transactions`: every total that counts them
-   * adds these, so all screens agree.
+   * adds these, so all screens agree. A charge the statement already shows is
+   * left out so totals count it once; `evenIfInStatement` keeps it, for a
+   * bill's own history ("€X paid since").
    */
-  bills: (from: string, to: string) => Transaction[];
+  bills: (from: string, to: string, opts?: { evenIfInStatement?: boolean }) => Transaction[];
   /** Bills count from here: the start of the pay period of the first transaction. */
   billsStart: string;
   /** What the statements cover in the main currency, and any stretch missing between them. */
   coverage: CoverageSummary | null;
+  /** The days one statement file covers (by Drive file id), or null when unknown. */
+  statementDatesOf: (fileId: string) => DateRange | null;
+  /** Money exchanged out of the main currency between two dates: not counted anywhere, so worth a note. */
+  exchangedOutBetween: (from: string, to: string) => number;
   settings: Settings;
   /** Settings have loaded from Drive (or failed and fell back to defaults). */
   settingsLoaded: boolean;
@@ -78,22 +85,10 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   // Show amounts in the currency the user's statements are actually in (a GBP
   // account shows £), falling back to the settings default. Set during render —
   // before any child renders — so every formatCurrency() call agrees.
-  const currency = useMemo(() => dominantCurrency(tx.transactions) ?? settings.currency, [tx.transactions, settings.currency]);
+  // Only that currency is counted; the rest are left out with a note (see inMainCurrency).
+  const main = useMemo(() => inMainCurrency(tx.transactions, settings.currency), [tx.transactions, settings.currency]);
+  const { currency, transactions, otherCurrency } = main;
   setDisplayCurrency(currency);
-
-  // Every total adds amounts together, so only one currency can count. The rest
-  // are left out everywhere (with a note), not silently added as if they were it.
-  const { transactions, otherCurrency } = useMemo(() => {
-    const kept: Transaction[] = [];
-    const codes = new Set<string>();
-    for (const t of tx.transactions) {
-      const code = currencyCode(t.currency);
-      if (code === currency) kept.push(t);
-      else codes.add(code);
-    }
-    const count = tx.transactions.length - kept.length;
-    return { transactions: count ? kept : tx.transactions, otherCurrency: count ? { count, codes: [...codes].sort() } : null };
-  }, [tx.transactions, currency]);
 
   // Which pay period to show, kept right as data arrives (adjusted during render,
   // React's pattern for state that follows other values):
@@ -111,13 +106,19 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     [transactions]
   );
   const coverage = useMemo(() => statementCoverage(tx.coverage, currency), [tx.coverage, currency]);
+  const { fileSpans } = tx;
+  const statementDatesOf = useCallback((fileId: string) => statementDates(fileSpans[fileId], currency), [fileSpans, currency]);
+  const { exchanges } = tx;
+  const exchangedOutBetween = useCallback((from: string, to: string) => exchangedOut(exchanges, currency, { from, to }), [exchanges, currency]);
   const today = useToday();
   const billsStart = useMemo(() => billsStartDate(transactions, paydayOfMonth, today), [transactions, paydayOfMonth, today]);
   const { recurringPayments } = settings;
   const { applyUserChanges } = tx;
+  // A bill the statement already shows as paid isn't counted a second time.
   const bills = useCallback(
-    (from: string, to: string) => applyUserChanges(billsBetween(recurringPayments, from, to, billsStart, paydayOfMonth, currency)),
-    [applyUserChanges, recurringPayments, billsStart, paydayOfMonth, currency]
+    (from: string, to: string, opts?: { evenIfInStatement?: boolean }) =>
+      applyUserChanges(billsBetween(recurringPayments, from, to, billsStart, paydayOfMonth, currency, opts?.evenIfInStatement ? [] : transactions)),
+    [applyUserChanges, recurringPayments, billsStart, paydayOfMonth, currency, transactions]
   );
 
   const [anchor, setAnchor] = useState({ payday: paydayOfMonth, latestStatement: null as string | null, loaded: false });
@@ -156,6 +157,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       bills,
       billsStart,
       coverage,
+      statementDatesOf,
+      exchangedOutBetween,
       settings,
       settingsLoaded,
       rules,
@@ -175,7 +178,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       refetch: tx.refetch,
     }),
     [
-      periodKey, accessToken, currency, structure, transactions, otherCurrency, bills, billsStart, coverage, settings, settingsLoaded, rules, rulesLoaded,
+      periodKey, accessToken, currency, structure, transactions, otherCurrency, bills, billsStart, coverage, statementDatesOf, exchangedOutBetween, settings, settingsLoaded, rules, rulesLoaded,
       drive.isLoading, tx.isLoading, tx.hasLoaded, tx.error, tx.addManualTransaction, tx.deleteManualTransaction,
       tx.updateManualTransaction, tx.updateCategory, tx.bulkUpdateCategory, tx.bulkExclude, tx.bulkResetToDefault,
       tx.refetch, updateSettings, updateRules,

@@ -22,7 +22,7 @@ export function RemainingSheet({ summary, salaryUsed, salaryFromStatement, addit
   return (
     <>
       <SheetHeader className="shrink-0 mb-0.5">
-        <SheetTitle>What&apos;s left this period</SheetTitle>
+        <SheetTitle>Left this period</SheetTitle>
       </SheetHeader>
       <div className="flex-1 overflow-y-auto min-h-0 flex flex-col gap-2">
         {/* Every line here adds up to the total below. */}
@@ -30,7 +30,7 @@ export function RemainingSheet({ summary, salaryUsed, salaryFromStatement, addit
           {salaryUsed > 0 && row(salaryFromStatement ? "Pay" : "Expected pay", formatCurrency(salaryUsed))}
           {additionalIncome > 0 && row("+ Other money in", formatCurrency(additionalIncome))}
           {salaryUsed === 0 && additionalIncome === 0 && row("Income", formatCurrency(summary.income))}
-          {row("Spending", `− ${formatCurrency(summary.totalExpenses - summary.savings)}`)}
+          {row("Spent", `− ${formatCurrency(summary.totalExpenses - summary.savings)}`)}
           {row("Savings", `− ${formatCurrency(summary.savings)}`)}
           <div className="border-t border-border pt-2 flex items-center justify-between font-semibold">
             <span>Left</span>

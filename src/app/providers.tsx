@@ -23,11 +23,11 @@ export function Providers({ children }: { children: ReactNode }) {
   return (
     <QueryClientProvider client={queryClient}>
       <TooltipProvider delayDuration={300}>{children}</TooltipProvider>
-      {/* Styled like the app's undo bar: flat, ink on light, above the phone's bottom bar. */}
+      {/* Styled like the app's undo bar: flat, ink on light, above the bottom bar (see --toast-bottom). */}
       <Toaster
         position="bottom-center"
-        offset={16}
-        mobileOffset={{ bottom: "calc(5rem + env(safe-area-inset-bottom))" }}
+        offset={{ bottom: "var(--toast-bottom)" }}
+        mobileOffset={{ bottom: "var(--toast-bottom)" }}
         toastOptions={{
           unstyled: true,
           classNames: {
@@ -35,6 +35,8 @@ export function Providers({ children }: { children: ReactNode }) {
             content: "flex-1 min-w-0",
             description: "text-xs text-background/80",
             actionButton: "shrink-0 min-h-11 px-2 -my-2 font-medium underline underline-offset-2 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-background",
+            // With a fix button, Undo sits beside it in the same style.
+            cancelButton: "shrink-0 min-h-11 px-2 -my-2 font-medium underline underline-offset-2 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-background",
           },
         }}
       />

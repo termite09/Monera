@@ -12,10 +12,9 @@ import { formatCurrency, ordinal, getDisplayCurrency } from "@/lib/format";
 import { generateId } from "@/lib/utils";
 import { BUDGET_CATEGORIES, MONTH_NAMES } from "@/config/constants";
 import { billPeriodLabel } from "@/lib/recurring";
-import { useSaveStatus } from "@/hooks/useSaveStatus";
+import { notifyUndo } from "@/lib/notify";
 import { Category, RecurringPayment, Settings } from "@/types";
 import type { SettingsChange } from "@/hooks/useSettings";
-import { SaveButton } from "./SaveButton";
 
 const PAGE_SIZE = 10;
 
@@ -47,14 +46,17 @@ const validBill = (b: Pick<RecurringPayment, "name" | "amount" | "dayOfMonth" | 
   b.name.trim() !== "" && b.amount > 0 && b.dayOfMonth >= 1 && b.dayOfMonth <= 31 &&
   !(b.startMonth && b.endMonth && b.startMonth > b.endMonth);
 
-/** Bills paid from other accounts. Mount with a `key` to reset. */
+/**
+ * Bills paid from other accounts. Every add, edit and removal saves straight
+ * away and can be undone, so there's no draft to lose. Mount with a `key` to reset.
+ */
 export function RecurringForm({ settings, updateSettings }: {
   settings: Settings;
   updateSettings: (change: SettingsChange) => Promise<void>;
 }) {
   // A new bill starts in the pay period running today, not the calendar month.
   const currentPeriod = getCurrentPeriodKey(settings.paydayOfMonth);
-  const [items, setItems] = useState(settings.recurringPayments);
+  const items = settings.recurringPayments;
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [editDraft, setEditDraft] = useState<RecurringPayment | null>(null);
@@ -67,8 +69,11 @@ export function RecurringForm({ settings, updateSettings }: {
   const [startMonth, setStartMonth] = useState(currentPeriod);
   const [endMonth, setEndMonth] = useState("");
 
-  const { status, run } = useSaveStatus();
-  const dirty = JSON.stringify(items) !== JSON.stringify(settings.recurringPayments);
+  // Each change is applied to the latest bills, so quick changes in a row never undo each other.
+  const save = (change: (bills: RecurringPayment[]) => RecurringPayment[]) =>
+    updateSettings((s) => ({ ...s, recurringPayments: change(s.recurringPayments) })).catch(() => {
+      // useSettings has already put the bills back and said the save failed.
+    });
 
   const filtered = items.filter((i) => !search || i.name.toLowerCase().includes(search.toLowerCase()));
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
@@ -86,19 +91,31 @@ export function RecurringForm({ settings, updateSettings }: {
       ...(endMonth ? { endMonth } : {}),
     };
     if (!validBill(next)) return;
-    setItems((prev) => [...prev, next]);
+    save((bills) => [...bills, next]);
+    notifyUndo(`Added ${next.name}`, () => save((bills) => bills.filter((b) => b.id !== next.id)));
     setName(""); setAmount(""); setDay(""); setCategory("Needs");
     setStartMonth(currentPeriod); setEndMonth("");
   };
 
   const saveEdit = () => {
     if (!editDraft || !validBill(editDraft)) return;
-    setItems((prev) => prev.map((i) => (i.id === editDraft.id ? editDraft : i)));
+    const edited = editDraft;
+    const before = items.find((i) => i.id === edited.id);
     setEditDraft(null);
+    if (!before || JSON.stringify(before) === JSON.stringify(edited)) return;
+    save((bills) => bills.map((b) => (b.id === edited.id ? edited : b)));
+    notifyUndo(`Saved ${edited.name}`, () => save((bills) => bills.map((b) => (b.id === edited.id ? before : b))));
   };
   const removeItem = (id: string) => {
-    setItems((prev) => prev.filter((i) => i.id !== id));
+    const index = items.findIndex((i) => i.id === id);
+    if (index === -1) return;
+    const removed = items[index];
     if (editDraft?.id === id) setEditDraft(null);
+    save((bills) => bills.filter((b) => b.id !== id));
+    // Undo puts it back where it was.
+    notifyUndo(`Removed ${removed.name}`, () =>
+      save((bills) => (bills.some((b) => b.id === id) ? bills : [...bills.slice(0, index), removed, ...bills.slice(index)]))
+    );
   };
   const editField = (patch: Partial<RecurringPayment>) => setEditDraft((d) => d && { ...d, ...patch });
 
@@ -252,12 +269,11 @@ export function RecurringForm({ settings, updateSettings }: {
           </p>
           <Button onClick={handleAddItem} variant="outline" className="w-full">
             <Plus size={16} className="mr-1.5" aria-hidden />
-            Add to list
+            Add bill
           </Button>
         </CardContent>
       </Card>
 
-      <SaveButton status={status} onClick={() => run(() => updateSettings((s) => ({ ...s, recurringPayments: items })))} disabled={!dirty} label="Save bills" />
     </div>
   );
 }

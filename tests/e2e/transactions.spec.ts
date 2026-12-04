@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { test, expect, type Page } from "./support/fixtures";
-import { account, manualTransaction } from "./support/data";
+import { account, manualTransaction, revolutCsv, STATEMENT_CSV } from "./support/data";
 
 const summary = (page: Page) => page.getByText(/\d+ transactions? · /);
 
@@ -18,7 +18,7 @@ test.describe("transactions list", () => {
 
   test("shows this pay period's spending, with bills still to come marked", async ({ page }) => {
     // Rent (20 Jun) is listed but not counted until it happens.
-    await expect(summary(page)).toHaveText("4 transactions · €187.99");
+    await expect(summary(page)).toHaveText("4 transactions · Spent €187.99");
     for (const name of ["Zara", "Wolt", "Netflix", "Lidl", "Rent"]) {
       await expect(page.getByText(name, { exact: true })).toBeVisible();
     }
@@ -40,23 +40,26 @@ test.describe("transactions list", () => {
     await page.locator("body").press("/");
     await expect(page.getByRole("searchbox", { name: "Search transactions" })).toBeFocused();
     await page.keyboard.type("wolt");
-    await expect(summary(page)).toHaveText("1 transaction · €25.00");
+    await expect(summary(page)).toHaveText("1 transaction · Spent €25.00");
     await page.getByRole("button", { name: "Clear search" }).click();
-    await expect(summary(page)).toHaveText("4 transactions · €187.99");
+    await expect(summary(page)).toHaveText("4 transactions · Spent €187.99");
   });
 
   test("switches between expenses, income and everything", async ({ page }) => {
     await page.getByRole("radio", { name: "Income" }).click();
-    await expect(summary(page)).toHaveText("1 transaction · €2,000.00");
+    await expect(summary(page)).toHaveText("1 transaction · Received €2,000.00");
     await expect(page.getByText("Salary ACME Ltd")).toBeVisible();
 
     await page.getByRole("radio", { name: "All" }).click();
-    await expect(summary(page)).toHaveText("5 transactions · €1,812.01");
+    await expect(summary(page)).toHaveText("5 transactions · Net €1,812.01");
+
+    await page.getByRole("radio", { name: "Savings" }).click();
+    await expect(summary(page)).toHaveText("0 transactions · Saved €0.00");
   });
 
   test("filters by category", async ({ page }) => {
     await page.getByRole("combobox", { name: "Filter by category" }).selectOption("Needs");
-    await expect(summary(page)).toHaveText("1 transaction · €50.00");
+    await expect(summary(page)).toHaveText("1 transaction · Spent €50.00");
     await expect(page.getByText("Lidl", { exact: true })).toBeVisible();
     await expect(page.getByText("Zara", { exact: true })).toHaveCount(0);
   });
@@ -68,7 +71,7 @@ test.describe("transactions list", () => {
     await page.getByRole("textbox", { name: "From date" }).fill("2026-05-01");
     await expect(page.getByText("1 May – 30 Jun")).toBeVisible();
     // May adds Lidl 40, Netflix 12.99, Wolt 20 and May's rent 800.
-    await expect(summary(page)).toHaveText("8 transactions · €1,060.98");
+    await expect(summary(page)).toHaveText("8 transactions · Spent €1,060.98");
   });
 
   test("sorts by amount both ways", async ({ page }) => {
@@ -84,7 +87,7 @@ test.describe("transactions list", () => {
     await page.getByRole("button", { name: "Category of Wolt: Wants. Change" }).click();
     await page.getByRole("dialog", { name: "Move Wolt to…" }).getByRole("button", { name: /^Needs/ }).click();
     await expect(page.getByRole("button", { name: "Category of Wolt: Needs. Change" })).toBeVisible();
-    await expect(page.getByRole("status").filter({ hasText: "Moved Wolt to Needs" })).toBeVisible();
+    await expect(page.getByText("Moved Wolt to Needs")).toBeVisible();
     await expect.poll(() => Object.values(drive.appFile<Record<string, string>>("categoryOverrides"))).toEqual(["Needs"]);
 
     await page.getByRole("button", { name: "Undo" }).click();
@@ -99,7 +102,7 @@ test.describe("transactions list", () => {
     await expect(bar.getByText("2 selected")).toBeVisible();
     await bar.getByRole("button", { name: "Move to…" }).click();
     await page.getByRole("dialog", { name: "Move 2 to…" }).getByRole("button", { name: /^Needs/ }).click();
-    await expect(page.getByRole("status").filter({ hasText: "Moved 2 to Needs" })).toBeVisible();
+    await expect(page.getByText("Moved 2 to Needs")).toBeVisible();
     await expect.poll(() => Object.keys(drive.appFile("categoryOverrides") as object).length).toBe(2);
   });
 
@@ -115,11 +118,11 @@ test.describe("transactions list", () => {
   test("leaving a transaction out removes it from the total, and undo counts it again", async ({ page, drive }) => {
     await page.getByRole("checkbox", { name: "Select Zara, −€100.00" }).click();
     await page.getByRole("region", { name: "Selected transactions" }).getByRole("button", { name: "Leave out" }).click();
-    await expect(summary(page)).toHaveText("4 transactions · €87.99");
+    await expect(summary(page)).toHaveText("4 transactions · Spent €87.99");
     await expect.poll(() => drive.appFile<string[]>("excludedTransactions").length).toBe(1);
 
     await page.getByRole("button", { name: "Undo" }).click();
-    await expect(summary(page)).toHaveText("4 transactions · €187.99");
+    await expect(summary(page)).toHaveText("4 transactions · Spent €187.99");
     await expect.poll(() => drive.appFile<string[]>("excludedTransactions").length).toBe(0);
   });
 
@@ -130,7 +133,7 @@ test.describe("transactions list", () => {
 
     await page.getByRole("radio", { name: "Savings" }).click();
     await page.getByRole("checkbox", { name: "Select Zara, −€100.00" }).click();
-    await page.getByRole("region", { name: "Selected transactions" }).getByRole("button", { name: "Reset" }).click();
+    await page.getByRole("region", { name: "Selected transactions" }).getByRole("button", { name: "Back to automatic" }).click();
     await expect.poll(() => Object.keys(drive.appFile("categoryOverrides") as object).length).toBe(0);
     await expect(page.getByText("Zara", { exact: true })).toBeHidden();
   });
@@ -145,7 +148,7 @@ test.describe("transactions list", () => {
     await expect(dialog).toBeHidden();
 
     await expect(page.getByText("Coffee", { exact: true })).toBeVisible();
-    await expect(summary(page)).toHaveText("5 transactions · €191.49");
+    await expect(summary(page)).toHaveText("5 transactions · Spent €191.49");
     await expect.poll(() => drive.appFile<{ description: string }[]>("manualTransactions")).toEqual([
       expect.objectContaining({ description: "Coffee", amount: 3.5, date: "2026-06-15", currency: "EUR", category: "Wants" }),
     ]);
@@ -234,5 +237,39 @@ test.describe("export", () => {
     expect(lines).toContain("2026-06-09,'=SUM(A1:A9),Wants,-5.00,,");
     // Rent hasn't happened yet, so it isn't exported.
     expect(lines.some((l) => l.includes("Rent"))).toBe(false);
+  });
+});
+
+test.describe("refunds", () => {
+  test.beforeEach(async ({ page, drive }) => {
+    // June also has a €150 purchase that was refunded the next day.
+    const refunded = revolutCsv([
+      ["Card Payment", "2026-06-11", "Gadget Store", -150],
+      ["Card Refund", "2026-06-12", "Gadget Store", 150],
+    ]).split("\n").slice(1).join("\n");
+    drive.seed({ ...account(), statements: [{ name: "revolut-2026-06.csv", csv: `${STATEMENT_CSV}\n${refunded}` }] });
+    await open(page);
+  });
+
+  test("leaving out a refunded purchase says the refund still counts, and offers to leave it out too", async ({ page, drive }) => {
+    await page.getByRole("checkbox", { name: "Select Gadget Store, −€150.00" }).click();
+    await page.getByRole("region", { name: "Selected transactions" }).getByRole("button", { name: "Leave out" }).click();
+
+    const toast = page.locator("[data-sonner-toast]").filter({ hasText: "Left out Gadget Store" });
+    await expect(toast).toContainText("Its €150.00 refund still counts.");
+    await expect(toast.getByRole("button", { name: "Undo" })).toBeVisible();
+    await expect.poll(() => drive.appFile<string[]>("excludedTransactions").length).toBe(1);
+
+    await toast.getByRole("button", { name: "Leave out refund" }).click();
+    await expect.poll(() => drive.appFile<string[]>("excludedTransactions").length).toBe(2);
+    await expect(page.getByText("Left out Gadget Store").last()).toBeVisible();
+  });
+
+  test("leaving out something without a refund shows the usual undo", async ({ page }) => {
+    await page.getByRole("checkbox", { name: "Select Zara, −€100.00" }).click();
+    await page.getByRole("region", { name: "Selected transactions" }).getByRole("button", { name: "Leave out" }).click();
+    const toast = page.locator("[data-sonner-toast]").filter({ hasText: "Left out 1 transaction" });
+    await expect(toast.getByRole("button", { name: "Undo" })).toBeVisible();
+    await expect(toast.getByRole("button", { name: /^Leave out/ })).toHaveCount(0);
   });
 });

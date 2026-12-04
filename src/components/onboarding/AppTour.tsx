@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Panel } from "@/components/ui/panel";
 import { Button } from "@/components/ui/button";
 import { useAppData } from "@/contexts/AppDataContext";
 
@@ -55,8 +56,7 @@ export function AppTour({ pageKey, slides }: AppTourProps) {
   const current = slides[slide];
 
   return (
-    <Sheet open={open} onOpenChange={(o) => { if (!o) dismiss(); }}>
-      <SheetContent side="bottom" className="rounded-t-2xl max-h-[60vh] flex flex-col">
+    <Panel open={open} onClose={dismiss} className="flex flex-col" mobileClassName="max-h-[60vh]">
         <SheetHeader className="text-left pb-2">
           <div className="flex items-center gap-2 mb-1">
             {slides.map((_, i) => (
@@ -69,7 +69,7 @@ export function AppTour({ pageKey, slides }: AppTourProps) {
           <SheetTitle className="text-lg font-semibold">{current.title}</SheetTitle>
         </SheetHeader>
 
-        <p className="text-sm text-muted-foreground leading-relaxed flex-1">{current.body}</p>
+        <p className="text-sm text-muted-foreground leading-relaxed flex-1 md:flex-none">{current.body}</p>
 
         <div className="flex gap-3 pt-4">
           <Button variant="ghost" className="text-muted-foreground" onClick={dismiss}>
@@ -93,7 +93,6 @@ export function AppTour({ pageKey, slides }: AppTourProps) {
             {isLast ? "Got it" : "Next"}
           </Button>
         </div>
-      </SheetContent>
-    </Sheet>
+    </Panel>
   );
 }

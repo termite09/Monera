@@ -9,6 +9,6 @@ describe("parse cache entries", () => {
   });
 
   it("uses a good entry, filling anything missing with nothing", () => {
-    expect(fromCache({ transactions: [] })).toEqual({ transactions: [], cancelled: [], coverage: [] });
+    expect(fromCache({ transactions: [] })).toEqual({ transactions: [], cancelled: [], coverage: [], exchanges: [] });
   });
 });

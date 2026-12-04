@@ -50,7 +50,7 @@ test.describe("insights", () => {
   });
 
   test("subscriptions lists your bills and the regular charges Monera found", async ({ page, drive }) => {
-    await openTab(page, "Subscriptions");
+    await openTab(page, "Bills & subscriptions");
     await expect(page.getByText("Due on the 20th")).toBeVisible();
     await expect(page.getByText("€2,400.00 paid since Mar")).toBeVisible(); // rent, Mar–May
 
@@ -64,6 +64,18 @@ test.describe("insights", () => {
     await page.getByRole("button", { name: "Netflix isn't a subscription — hide it" }).click();
     await expect(page.getByText("No other subscriptions found.")).toBeVisible();
     await expect.poll(() => drive.appFile<{ excludedSubscriptions: string[] }>("settings").excludedSubscriptions).toEqual(["Netflix"]);
+  });
+
+  test("a bill the statement also shows still counts every charge in paid since", async ({ page, drive }) => {
+    drive.seed(account({ settings: { recurringPayments: [
+      { id: "rent", name: "Rent", amount: 800, dayOfMonth: 20, category: "Needs" },
+      { id: "plan", name: "Netflix plan", amount: 12.99, dayOfMonth: 5, category: "Wants" },
+    ] } }));
+    await page.goto("/insights");
+    await openTab(page, "Bills & subscriptions");
+    // Charged in the statement on the 5th of Mar, Apr, May and Jun: counted once in budgets, but all four were paid.
+    const bill = page.locator("div.py-2\\.5").filter({ hasText: "Netflix plan" });
+    await expect(bill).toContainText("€51.96 paid since Mar");
   });
 
   test("year shows spent and saved by pay period and opens one on the dashboard", async ({ page }) => {
@@ -87,7 +99,7 @@ test.describe("insights", () => {
     await expect(page.getByText("2026", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Previous year" }).click();
     await expect(page.getByText("2025", { exact: true })).toBeVisible();
-    await expect(page.getByText("Spent this year").locator("..").getByText("€0.00")).toBeVisible();
+    await expect(page.getByText("Spent in 2025").locator("..").getByText("€0.00")).toBeVisible();
   });
 });
 

@@ -1,5 +1,5 @@
 import { test, expect } from "./support/fixtures";
-import { account, revolutCsv } from "./support/data";
+import { account, revolutCsv, STATEMENT_CSV } from "./support/data";
 
 test.describe("dashboard", () => {
   test.beforeEach(async ({ page, drive }) => {
@@ -57,7 +57,7 @@ test.describe("dashboard", () => {
     await page.keyboard.press("Escape");
 
     await page.getByRole("button", { name: /^Wants: / }).click();
-    const expenses = page.getByRole("dialog", { name: "Expenses this period" });
+    const expenses = page.getByRole("dialog", { name: "Spent this period" });
     await expect(expenses.getByText("Zara")).toBeVisible();
     await expect(expenses.getByText("Wolt")).toBeVisible();
     await expect(expenses.getByText("Lidl")).toBeHidden(); // Needs stays collapsed
@@ -93,7 +93,7 @@ test.describe("dashboard", () => {
     await page.getByRole("button", { name: "Previous pay period" }).click();
     await expect(page.getByText("Past pay period · ended Sunday 31 May")).toBeVisible();
     // May: 2000 in, 72.99 spent, 800 rent → 1,127.01 left.
-    await expect(page.getByRole("button", { name: "Remaining: €1,127.01. Show details" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Left this period: €1,127.01. Show details" })).toBeVisible();
     await expect(page.getByText("This pay period has ended.")).toBeVisible();
   });
 
@@ -195,4 +195,13 @@ test.describe("missing statements", () => {
     await expect(page.getByRole("button", { name: /^Safe to spend: / })).toBeVisible();
     await expect(page.getByRole("region", { name: "Missing statement" })).toHaveCount(0);
   });
+});
+
+test("says how much moved to other currencies, without counting it", async ({ page, drive }) => {
+  const exchange = revolutCsv([["Exchange", "2026-06-08", "Exchanged to GBP", -400]]).split("\n").slice(1).join("\n");
+  drive.seed({ ...account(), statements: [{ name: "revolut-2026-06.csv", csv: `${STATEMENT_CSV}\n${exchange}` }] });
+  await page.goto("/dashboard");
+  await expect(page.getByText("€400.00 moved to other currencies this pay period isn't counted.")).toBeVisible();
+  // Safe to spend is unchanged: the exchange is neither spending nor income.
+  await expect(page.getByRole("button", { name: "Safe to spend: €1,012.01. Show details" })).toBeVisible();
 });

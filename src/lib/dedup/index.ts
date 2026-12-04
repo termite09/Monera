@@ -1,5 +1,6 @@
 import { Transaction } from "@/types";
 import { generateId } from "@/lib/utils";
+import { merchantKey } from "@/lib/insights";
 
 const contentKey = (tx: Transaction) => `${tx.date}|${tx.description}|${tx.amount}|${tx.type}|${tx.currency}`;
 
@@ -62,6 +63,51 @@ function collapseRenamed(transactions: Transaction[], cancelled: Set<string>): T
 }
 
 /**
+ * Revolut can list a payment twice: a pending hold and the settled payment,
+ * with different start times, so their match keys differ. A pending statement
+ * row is that stale hold when a settled row on the same day has the same shop,
+ * amount, direction and currency. Each settled row absorbs at most one pending
+ * row, so two real purchases of the same thing on one day both stay. The
+ * pending id becomes an alias, so changes saved against it still apply.
+ * Requiring the same day keeps repeat purchases on different days apart.
+ */
+function dropStalePending(transactions: Transaction[]): Transaction[] {
+  const key = (t: Transaction) => `${t.date}|${merchantKey(t.description)}|${t.amount}|${t.type}|${t.currency}`;
+  const settledByKey = new Map<string, Transaction[]>();
+  for (const t of transactions) {
+    if (t.source !== "statement" || t.pending) continue;
+    const list = settledByKey.get(key(t)) ?? [];
+    list.push(t);
+    settledByKey.set(key(t), list);
+  }
+  const absorbed = new Map<Transaction, string[]>();
+  const dropped = new Set<Transaction>();
+  for (const t of transactions) {
+    if (t.source !== "statement" || !t.pending) continue;
+    const partner = settledByKey.get(key(t))?.find((s) => !absorbed.has(s));
+    if (!partner) continue;
+    absorbed.set(partner, [t.id, ...(t.aliases ?? [])]);
+    dropped.add(t);
+  }
+  if (dropped.size === 0) return transactions;
+  return transactions.flatMap((t) => {
+    if (dropped.has(t)) return [];
+    const extra = absorbed.get(t);
+    return extra ? [{ ...t, aliases: [...new Set([...(t.aliases ?? []), ...extra])] }] : [t];
+  });
+}
+
+/**
+ * The excluded-id list after leaving out (or bringing back) `ids`, which must
+ * already include every alias: a merged payment only counts as left out when
+ * every one of its ids is listed (see isLeftOut).
+ */
+export function nextExcludedIds(current: string[], ids: Set<string>, shouldExclude: boolean): string[] {
+  const rest = current.filter((id) => !ids.has(id));
+  return shouldExclude ? [...rest, ...ids] : rest;
+}
+
+/**
  * Whether the user left a transaction out. A payment merged from several
  * exports counts as left out only if every copy was: leaving out one copy of a
  * double-counted purchase was a way round the duplicate, not a wish to drop it.
@@ -78,5 +124,5 @@ export function isLeftOut(tx: Transaction, excludedIds: Set<string>): boolean {
  */
 export function mergeTransactions(statementTxs: Transaction[], manualTxs: Transaction[], cancelled: Iterable<string> = []): Transaction[] {
   // ISO date strings sort lexically — no Date object allocation needed.
-  return dedupeById([...collapseRenamed(statementTxs, new Set(cancelled)), ...manualTxs]).sort((a, b) => (b.date > a.date ? 1 : b.date < a.date ? -1 : 0));
+  return dedupeById([...dropStalePending(collapseRenamed(statementTxs, new Set(cancelled))), ...manualTxs]).sort((a, b) => (b.date > a.date ? 1 : b.date < a.date ? -1 : 0));
 }

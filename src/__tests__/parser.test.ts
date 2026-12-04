@@ -131,3 +131,41 @@ describe("parseCSV — generic bank exports", () => {
     ]);
   });
 });
+
+describe("generic bank exports", () => {
+  it("reads money in when the bank also fills the debit column with 0.00", () => {
+    const txs = parseCSV([
+      "Date,Description,Debit,Credit",
+      "03/05/2026,Corner Shop,12.50,0.00",
+      "04/05/2026,Salary,0.00,1500.00",
+    ].join("\n")).transactions;
+    expect(txs.map((t) => [t.description, t.type, t.amount])).toEqual([
+      ["Corner Shop", "expense", 12.5],
+      ["Salary", "income", 1500],
+    ]);
+  });
+
+  it("keeps the ids of rows it already read", () => {
+    const before = parseCSV(["Date,Description,Debit,Credit", "03/05/2026,Corner Shop,12.50,"].join("\n")).transactions[0].id;
+    const after = parseCSV(["Date,Description,Debit,Credit", "03/05/2026,Corner Shop,12.50,0.00"].join("\n")).transactions[0].id;
+    expect(after).toBe(before);
+  });
+
+  it("doesn't read a Value Date column as the amount", () => {
+    const txs = parseCSV([
+      "Booking Date,Value Date,Description,Money Out,Money In",
+      "03/05/2026,04/05/2026,Corner Shop,12.50,",
+    ].join("\n")).transactions;
+    expect(txs.map((t) => [t.type, t.amount])).toEqual([["expense", 12.5]]);
+  });
+
+  it("recognises a Revolut export saved with a byte-order mark", () => {
+    const txs = parseCSV([
+      "﻿Type,Product,Started Date,Completed Date,Description,Amount,Fee,Currency,State,Balance",
+      "Topup,Current,2026-05-01 08:00:00,2026-05-01 08:00:01,Top-up by *1234,100.00,0.00,EUR,COMPLETED,100.00",
+      "Card Payment,Current,2026-05-02 09:00:00,2026-05-03 10:00:00,Corner Shop,-5.00,0.00,EUR,COMPLETED,95.00",
+    ].join("\n")).transactions;
+    // Read as Revolut: the top-up is not income.
+    expect(txs.map((t) => t.description)).toEqual(["Corner Shop"]);
+  });
+});

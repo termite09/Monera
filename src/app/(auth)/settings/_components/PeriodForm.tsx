@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -13,10 +13,11 @@ import { SaveButton } from "./SaveButton";
 import { BudgetSplitFields, fromSplitDraft, splitTotal, toSplitDraft } from "./BudgetSplitFields";
 
 /** Pay and split for one pay period only. Mount with `key={periodKey}` so it resets per period. */
-export function PeriodForm({ periodKey, settings, updateSettings }: {
+export function PeriodForm({ periodKey, settings, updateSettings, onDirtyChange }: {
   periodKey: string;
   settings: Settings;
   updateSettings: (change: SettingsChange) => Promise<void>;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const periodBudget = settings.monthlyBudgets[periodKey];
   const hasCustom = !!periodBudget;
@@ -44,6 +45,12 @@ export function PeriodForm({ periodKey, settings, updateSettings }: {
       }))
     );
   };
+
+  // Tells the page about unsaved changes, so leaving can ask first.
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+    return () => onDirtyChange?.(false);
+  }, [dirty, onDirtyChange]);
 
   return (
     <div className="flex flex-col gap-4">

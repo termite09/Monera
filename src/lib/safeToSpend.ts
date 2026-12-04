@@ -2,7 +2,7 @@ import { Transaction, PeriodSummary, TransactionSource, Category } from "@/types
 import { getPeriodBounds, toDateStr, daysToPayday, getPeriodRange, inRange } from "@/lib/periods";
 import { roundMoney } from "@/lib/utils";
 import { netExpenseByCategory, netExpenseTotal } from "@/lib/finance";
-import { nextChargeDate, type Subscription } from "@/lib/insights";
+import { merchantKey, nextChargeDate, sameChargeName, type Subscription } from "@/lib/insights";
 
 /** A charge still to come before payday: a bill, a dated entry, or an expected subscription. */
 export interface UpcomingBill {
@@ -126,12 +126,15 @@ export function computeSafeToSpend({
   const spentSoFar = roundMoney(incurredByCat.Needs + incurredByCat.Wants + incurredByCat.Uncategorized);
   const savedSoFar = incurredByCat.Savings;
 
-  // Expected subscriptions due before payday, unless a bill with the same name
-  // is already listed (a bill the user added wins over our guess).
-  const known = new Set(upcoming.map((tx) => tx.description.trim().toLowerCase()));
-  const estimates = expectedCharges.filter(
-    (c) => c.date > nowStr && c.date <= range.to && !known.has(c.name.trim().toLowerCase())
-  );
+  // Expected subscriptions due before payday, unless a listed bill is the same
+  // charge (a bill the user added wins over our guess): the same name, or a
+  // shared word at the same price ("Netflix plan" and "NETFLIX.COM").
+  const isListed = (c: ExpectedCharge) =>
+    upcoming.some((tx) =>
+      merchantKey(tx.description) === merchantKey(c.name) ||
+      (Math.round(tx.amount * 100) === Math.round(c.amount * 100) && sameChargeName(tx.description, c.name))
+    );
+  const estimates = expectedCharges.filter((c) => c.date > nowStr && c.date <= range.to && !isListed(c));
 
   const billsDue = roundMoney(netExpenseTotal(upcoming) + estimates.reduce((s, c) => s + c.amount, 0));
   const billItems: UpcomingBill[] = [

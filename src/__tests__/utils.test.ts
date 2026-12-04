@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { getPeriodKey, getPeriodBounds, addMonths, toMonthKey, getPeriodRange, inRange } from "@/lib/periods";
-import { getPeriodLabel, formatCurrency, currencySymbol, dominantCurrency, setDisplayCurrency, currencyCode } from "@/lib/format";
+import { exchangedOut } from "@/lib/pipeline";
+import { getPeriodLabel, formatCurrency, currencySymbol, dominantCurrency, setDisplayCurrency, currencyCode, formatDateSpan } from "@/lib/format";
 import { getCategoryTextClass } from "@/lib/categories";
 import { generateId, roundMoney, addOnce } from "@/lib/utils";
 
@@ -202,5 +203,39 @@ describe("addOnce", () => {
     expect(addOnce(undefined, "Lidl")).toEqual(["Lidl"]);
     expect(addOnce(["Lidl"], "Wolt")).toEqual(["Lidl", "Wolt"]);
     expect(addOnce(["Lidl"], "Lidl")).toEqual(["Lidl"]);
+  });
+});
+
+describe("formatCurrency with negative amounts", () => {
+  it("puts a true minus sign before the symbol: −€45.00, not €-45.00", () => {
+    expect(formatCurrency(-45, "EUR")).toBe("−€45.00");
+    expect(formatCurrency(-1234.5, "GBP")).toBe("−£1,234.50");
+  });
+
+  it("never shows a minus for zero", () => {
+    expect(formatCurrency(-0, "EUR")).toBe("€0.00");
+    expect(formatCurrency(-0.001, "EUR")).toBe("€0.00");
+  });
+});
+
+describe("formatDateSpan", () => {
+  it("names the year once when both ends share it, and both years when they don't", () => {
+    expect(formatDateSpan("2026-11-01", "2026-11-29")).toBe("1 Nov – 29 Nov 2026");
+    expect(formatDateSpan("2025-12-24", "2026-01-31")).toBe("24 Dec 2025 – 31 Jan 2026");
+    expect(formatDateSpan("2026-03-05", "2026-03-05")).toBe("5 Mar 2026");
+  });
+});
+
+describe("exchangedOut", () => {
+  const out = (started: string, amount: number, currency = "EUR") => ({ started, date: started.slice(0, 10), amount, currency });
+
+  it("totals money moved out of the main currency within the dates, counting a copy from an overlapping export once", () => {
+    const files = [[out("2026-04-16 07:48:13", 400), out("2026-05-02 10:00:00", 77)], [out("2026-04-16 07:48:13", 400)]];
+    expect(exchangedOut(files.flat(), "EUR", { from: "2026-03-25", to: "2026-04-24" })).toBe(400);
+    expect(exchangedOut(files.flat(), "EUR", { from: "2026-04-25", to: "2026-05-24" })).toBe(77);
+  });
+
+  it("ignores other currencies", () => {
+    expect(exchangedOut([out("2026-04-16 07:48:13", 342.1, "GBP")], "EUR", { from: "2026-04-01", to: "2026-04-30" })).toBe(0);
   });
 });

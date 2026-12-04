@@ -113,6 +113,17 @@ export interface ParsedCSV {
   cancelled?: string[];
   /** What a Revolut export covers, per currency, with its balance at each end. */
   coverage?: StatementCoverage[];
+  /** Money exchanged out of a currency (Revolut "Exchange" rows): not a transaction, but worth saying. */
+  exchanges?: CurrencyExchange[];
+}
+
+/** Money moved out of `currency` into another one, as an amount above zero. */
+export interface CurrencyExchange {
+  /** "YYYY-MM-DD HH:MM:SS", as in the statement: with the amount, it tells copies in overlapping exports apart. */
+  started: string;
+  date: string;
+  amount: number;
+  currency: string;
 }
 
 /**

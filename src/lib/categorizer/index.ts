@@ -1,4 +1,5 @@
 import { Category, CategoryRule, Transaction } from "@/types";
+import { refundedPurchase } from "@/lib/refunds";
 
 export interface CategorizeOptions {
   /** Money moved to savings or investments ("To EUR Savings…", "To investment account"): counted as Savings. */
@@ -7,13 +8,21 @@ export interface CategorizeOptions {
   repaymentsReduceSpending?: boolean;
   /** Descriptions identifying pay, which always stays income. */
   salaryKeywords?: string[];
+  /**
+   * The pay the user expects each period, or 0 when unknown. A deposit of at
+   * least half of it is pay, never a repayment, even with no salary keywords.
+   */
+  expectedPay?: number;
 }
 
-const REFUND_LOOKBACK_DAYS = 90;
-const DAY_MS = 86_400_000;
 
 function matchesAny(description: string, keywords: string[] = []): boolean {
   return keywords.some((k) => k.trim() !== "" && description.includes(k.trim().toLowerCase()));
+}
+
+/** A deposit big enough to be the user's pay: at least half of what they expect to earn. */
+function looksLikePay(tx: Transaction, expectedPay = 0): boolean {
+  return expectedPay > 0 && tx.amount >= expectedPay * 0.5;
 }
 
 /** The user's saved category for a transaction, under its id or one it had in another export. */
@@ -55,7 +64,7 @@ export function applyCategorizationRules(
     let category: Category;
     if (tx.type === "expense") category = tx.savingsMove || matchesAny(description, options.savingsKeywords) ? "Savings" : "Wants";
     else if (tx.refund) category = "Uncategorized"; // settled below, once purchases are known
-    else if (options.repaymentsReduceSpending && tx.source === "statement" && !matchesAny(description, options.salaryKeywords)) category = "Wants";
+    else if (options.repaymentsReduceSpending && tx.source === "statement" && !matchesAny(description, options.salaryKeywords) && !looksLikePay(tx, options.expectedPay)) category = "Wants";
     else category = "Uncategorized";
     return { ...tx, category, categorySource: "auto" };
   });
@@ -64,10 +73,7 @@ export function applyCategorizationRules(
   const purchases = firstPass.filter((t) => t.type === "expense" && !t.excluded);
   return firstPass.map((tx) => {
     if (!tx.refund || tx.categorySource !== "auto" || tx.category !== "Uncategorized") return tx;
-    const refundTime = Date.parse(tx.date);
-    const original = purchases
-      .filter((p) => p.amount === tx.amount && p.date <= tx.date && refundTime - Date.parse(p.date) <= REFUND_LOOKBACK_DAYS * DAY_MS)
-      .sort((a, b) => b.date.localeCompare(a.date))[0];
+    const original = refundedPurchase(tx, purchases);
     return { ...tx, category: original?.category ?? "Wants" };
   });
 }

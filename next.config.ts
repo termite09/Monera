@@ -10,6 +10,8 @@ const nextConfig: NextConfig = {
   turbopack: {
     root: __dirname,
   },
+  // Year Overview moved into Insights; old bookmarks and the PWA shortcut still land there.
+  redirects: async () => [{ source: "/year-overview", destination: "/insights?tab=year", permanent: true }],
   headers: async () => [
     {
       source: "/(.*)",

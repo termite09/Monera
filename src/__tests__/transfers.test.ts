@@ -52,3 +52,25 @@ describe("filterInternalTransfers", () => {
     expect(filterInternalTransfers(txs, {})).toHaveLength(2);
   });
 });
+
+describe("keywords in any alphabet", () => {
+  const tx = (description: string, type: "income" | "expense" = "expense") => ({
+    id: description, date: "2026-05-01", description, amount: 10, type, currency: "EUR",
+    category: "Uncategorized" as const, source: "statement" as const, categorySource: "auto" as const, excluded: false,
+  });
+
+  it("matches a Greek keyword as a whole word", () => {
+    const out = filterInternalTransfers([tx("Μεταφορά Αποταμίευση"), tx("Corner Shop")], { selfTransferKeywords: ["αποταμίευση"] });
+    expect(out.map((t) => t.description)).toEqual(["Corner Shop"]);
+  });
+
+  it("still needs a whole word: part of a longer word doesn't count", () => {
+    const out = filterInternalTransfers([tx("Αποταμιεύσεις"), tx("To my savingsbox")], { selfTransferKeywords: ["αποταμ", "savings"] });
+    expect(out).toHaveLength(2);
+  });
+
+  it("matches a keyword that ends in punctuation", () => {
+    const out = filterInternalTransfers([tx("Transfer to Acme Ltd.")], { selfTransferKeywords: ["acme ltd."] });
+    expect(out).toEqual([]);
+  });
+});

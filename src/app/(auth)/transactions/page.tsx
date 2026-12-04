@@ -2,29 +2,27 @@
 
 import { useState, useMemo, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { useSearchParams } from "next/navigation";
-import { ArrowDown, ArrowUp, ArrowUpDown, Download } from "lucide-react";
 import { PageShell } from "@/components/layout/PageShell";
 import { Header } from "@/components/layout/Header";
 import { ErrorState } from "@/components/layout/ErrorState";
-import { Card, CardContent } from "@/components/ui/card";
-import { Modal } from "@/components/ui/Modal";
-import { LoadMore } from "@/components/ui/LoadMore";
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { TransactionRow } from "./_components/TransactionRow";
+import { Panel } from "@/components/ui/panel";
 import { TransactionForm } from "./_components/TransactionForm";
 import { AppTour } from "@/components/onboarding/AppTour";
-import { Skeleton } from "@/components/ui/skeleton";
 import { useAppData } from "@/contexts/AppDataContext";
 import { useToday } from "@/hooks/useToday";
-import { useMediaQuery } from "@/hooks/useMediaQuery";
-import { TransactionFilters, type ListType, type RangeMode, type CategoryFilter } from "./_components/TransactionFilters";
+import { TransactionFilters, type ListType, type RangeMode } from "./_components/TransactionFilters";
 import { BulkActionBar } from "./_components/BulkActionBar";
-import { netExpenseTotal } from "@/lib/finance";
+import { TransactionList } from "./_components/TransactionList";
+import { ListSummary } from "./_components/ListSummary";
+import { CategorySheet } from "./_components/CategorySheet";
+import { compareBy, downloadCsv, inList, initialFilters, listTotals, saveFilters, type Filters, type SortField } from "./listState";
+import { useListShortcuts } from "./useListShortcuts";
+import { notifyUndo } from "@/lib/notify";
 import { getPeriodRange, inRange } from "@/lib/periods";
-import { formatCurrency, formatShortDate, cleanDescription, plural } from "@/lib/format";
-import { getCategorySwatchClass } from "@/lib/categories";
-import { roundMoney, cn } from "@/lib/utils";
-import { BUDGET_CATEGORIES } from "@/config/constants";
+import { formatShortDate, cleanDescription, plural } from "@/lib/format";
+import { refundPairNote } from "./refundPairNote";
+import { useRowSelection } from "./useRowSelection";
+import { roundMoney } from "@/lib/utils";
 import { Category, Transaction } from "@/types";
 
 const TRANSACTIONS_SLIDES = [
@@ -42,83 +40,10 @@ const TRANSACTIONS_SLIDES = [
   },
 ];
 
-type SortField = "date" | "description" | "amount" | "category";
-type SortDir = "asc" | "desc";
-
-const FILTER_KEY = "monera-tx-filters";
 const PAGE_SIZE = 50;
 
-interface Filters {
-  search: string;
-  category: CategoryFilter;
-  listType: ListType;
-  rangeMode: RangeMode;
-  customFrom: string;
-  customTo: string;
-  sortField: SortField;
-  sortDir: SortDir;
-}
-
-const DEFAULT_FILTERS: Filters = {
-  search: "", category: "All", listType: "expense", rangeMode: "period",
-  customFrom: "", customTo: "", sortField: "date", sortDir: "desc",
-};
-
-/** Filters from this tab's last visit, overridden by a ?category= link from the dashboard. */
-function initialFilters(categoryParam: string | null): Filters {
-  let stored: Partial<Filters> = {};
-  try { stored = JSON.parse(sessionStorage.getItem(FILTER_KEY) ?? "{}"); } catch { /* none saved */ }
-  const filters = { ...DEFAULT_FILTERS, ...stored };
-  if (categoryParam === "Savings") return { ...filters, listType: "savings", category: "All" };
-  if (categoryParam === "Needs" || categoryParam === "Wants" || categoryParam === "Uncategorized") {
-    return { ...filters, listType: "expense", category: categoryParam };
-  }
-  return filters;
-}
-
-/** Expenses and Savings are kept apart: moving money to savings isn't spending. */
-function inList(t: Transaction, list: ListType): boolean {
-  if (list === "all") return true;
-  if (list === "income") return t.type === "income";
-  if (t.type === "income") return false;
-  return list === "savings" ? t.category === "Savings" : t.category !== "Savings";
-}
-
-const compareBy: Record<SortField, (a: Transaction, b: Transaction) => number> = {
-  date: (a, b) => a.date.localeCompare(b.date),
-  description: (a, b) => a.description.localeCompare(b.description),
-  amount: (a, b) => a.amount - b.amount,
-  category: (a, b) => a.category.localeCompare(b.category),
-};
-
-const SORT_LABELS: Record<SortField, string> = { date: "Date", description: "Description", amount: "Amount", category: "Category" };
-
-/** Excel runs cells starting with these as formulas; a leading apostrophe makes them plain text. */
-function csvCell(value: string): string {
-  const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
-  return /[",\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
-}
-
-function SortHeader({ field, sort, onSort, className }: {
-  field: SortField;
-  sort: { field: SortField; dir: SortDir };
-  onSort: (field: SortField) => void;
-  className?: string;
-}) {
-  const active = sort.field === field;
-  const Icon = !active ? ArrowUpDown : sort.dir === "desc" ? ArrowDown : ArrowUp;
-  return (
-    <button
-      type="button"
-      onClick={() => onSort(field)}
-      aria-label={`Sort by ${SORT_LABELS[field].toLowerCase()}${active ? `, ${sort.dir === "asc" ? "ascending" : "descending"}` : ""}`}
-      className={cn("tap-area flex items-center gap-1 transition-colors", active ? "text-foreground" : "hover:text-foreground", className)}
-    >
-      {SORT_LABELS[field]}
-      <Icon size={10} className={active ? undefined : "opacity-40"} aria-hidden />
-    </button>
-  );
-}
+/** What the list's total is, so the number never stands alone. */
+const TOTAL_LABEL: Record<ListType, string> = { expense: "Spent", income: "Received", savings: "Saved", all: "Net" };
 
 export default function TransactionsPage() {
   const {
@@ -128,20 +53,16 @@ export default function TransactionsPage() {
   } = useAppData();
   const { paydayOfMonth } = settings;
   const today = useToday();
-  const isDesktop = useMediaQuery("(min-width: 768px)");
 
   const searchParams = useSearchParams();
   const [filters, setFilters] = useState(() => initialFilters(searchParams.get("category")));
   const { search, category, listType, rangeMode, customFrom, customTo, sortField, sortDir } = filters;
   const [page, setPage] = useState(1);
-  const [selected, setSelected] = useState<Set<string>>(new Set());
-  const selectMode = selected.size > 0;
+  const { selected, setSelected, selectMode, toggleSelect, clearSelection, visibleIdsRef } = useRowSelection();
 
   // Persist filters across page navigations (sessionStorage clears on tab close).
   useEffect(() => {
-    const timer = setTimeout(() => {
-      try { sessionStorage.setItem(FILTER_KEY, JSON.stringify(filters)); } catch { /* storage blocked */ }
-    }, 400);
+    const timer = setTimeout(() => saveFilters(filters), 400);
     return () => clearTimeout(timer);
   }, [filters]);
 
@@ -150,7 +71,7 @@ export default function TransactionsPage() {
     setFilters((f) => ({ ...f, ...patch }));
     setSelected(new Set());
     setPage(1);
-  }, []);
+  }, [setSelected]);
 
   const [showAdd, setShowAdd] = useState(false);
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
@@ -158,16 +79,6 @@ export default function TransactionsPage() {
   // One transaction whose category is being changed straight from its row.
   const [singleCatTx, setSingleCatTx] = useState<Transaction | null>(null);
   const [isBulkLoading, setIsBulkLoading] = useState(false);
-  // Anchor for shift-click range selection.
-  const lastPickedRef = useRef<string | null>(null);
-  // Short-lived undo for any change made here: leave out, count again, move
-  // category, delete. `run` puts things back as they were.
-  const [undo, setUndo] = useState<{ message: string; run: () => Promise<void> } | null>(null);
-  useEffect(() => {
-    if (!undo) return;
-    const t = setTimeout(() => setUndo(null), 8000);
-    return () => clearTimeout(t);
-  }, [undo]);
 
   const customActive = rangeMode === "custom" && !!customFrom && !!customTo;
   const searching = search.trim().length > 0;
@@ -211,27 +122,7 @@ export default function TransactionsPage() {
       .sort((a, b) => (sortDir === "desc" ? -compare(a, b) : compare(a, b)));
   }, [scopedTxs, listType, sortField, sortDir]);
 
-  // Recurring projections and manual entries dated in the future are still shown
-  // in the list (so upcoming bills stay visible), but they haven't happened yet —
-  // the total only counts what has, matching every other total in the app.
-  const { summaryTotal, grossExpense, refunded, upcomingCount } = useMemo(() => {
-    let income = 0;
-    let gross = 0;
-    const incurred = filtered.filter((t) => t.date <= today);
-    for (const t of incurred) {
-      if (t.excluded) continue;
-      if (t.type === "income") income += t.amount;
-      else gross += t.amount;
-    }
-    const net = netExpenseTotal(incurred);
-    const total = listType === "income" ? income : listType === "all" ? income - gross : net;
-    return {
-      summaryTotal: roundMoney(total),
-      grossExpense: roundMoney(gross),
-      refunded: roundMoney(gross - net),
-      upcomingCount: filtered.length - incurred.length,
-    };
-  }, [filtered, listType, today]);
+  const { summaryTotal, grossExpense, refunded, upcomingCount } = useMemo(() => listTotals(filtered, listType, today), [filtered, listType, today]);
 
   const rangeLabel = customActive ? `${formatShortDate(customFrom)} – ${formatShortDate(customTo)}` : undefined;
   const showRefund = listType === "expense" && refunded > 0;
@@ -239,35 +130,12 @@ export default function TransactionsPage() {
 
   // Row callbacks read the latest list through refs, so they can stay stable and
   // ticking one row doesn't re-render all the others.
-  const visibleIdsRef = useRef<string[]>([]);
   const transactionsRef = useRef(transactions);
   useLayoutEffect(() => {
     visibleIdsRef.current = visibleRows.map((t) => t.id);
     transactionsRef.current = transactions;
   });
 
-  const toggleSelect = useCallback((id: string, range = false) => {
-    const anchor = lastPickedRef.current;
-    lastPickedRef.current = id;
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (range && anchor && anchor !== id) {
-        // Shift-click: tick every visible row between the last pick and this one.
-        const visible = visibleIdsRef.current;
-        const a = visible.indexOf(anchor);
-        const b = visible.indexOf(id);
-        if (a !== -1 && b !== -1) {
-          for (const rid of visible.slice(Math.min(a, b), Math.max(a, b) + 1)) next.add(rid);
-          return next;
-        }
-      }
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }, []);
-
-  const clearSelection = useCallback(() => setSelected(new Set()), []);
 
   const selectedTxs = useMemo(() => filtered.filter((t) => selected.has(t.id)), [filtered, selected]);
   const selectedTotal = useMemo(
@@ -276,12 +144,17 @@ export default function TransactionsPage() {
   );
 
   /** Runs a change to the ticked rows with the action bar showing progress, then offers an undo. */
-  const runBulk = async (action: () => Promise<void>, undoMessage?: string, undoRun?: () => Promise<void>) => {
+  const runBulk = async (
+    action: () => Promise<void>,
+    undoMessage?: string,
+    undoRun?: () => Promise<void>,
+    note?: { description: string; fix: { label: string; run: () => unknown } }
+  ) => {
     setIsBulkLoading(true);
     try {
       await action();
       clearSelection();
-      if (undoMessage && undoRun) setUndo({ message: undoMessage, run: undoRun });
+      if (undoMessage && undoRun) notifyUndo(undoMessage, undoRun, note?.description, note?.fix);
     } finally {
       setIsBulkLoading(false);
     }
@@ -289,23 +162,21 @@ export default function TransactionsPage() {
 
   const handleBulkExclude = (exclude: boolean) => {
     const ids = [...selected];
+    const leaving = scopedTxs.filter((t) => selected.has(t.id));
+    const note = exclude ? refundPairNote(leaving, transactions, bulkExclude) : undefined;
     runBulk(
       () => bulkExclude(ids, exclude),
-      `${exclude ? "Left out" : "Counted"} ${plural(ids.length, "transaction")}${exclude ? "" : " again"}`,
-      () => bulkExclude(ids, !exclude)
+      exclude && leaving.length === 1 && note
+        ? `Left out ${cleanDescription(leaving[0].description)}`
+        : `${exclude ? "Left out" : "Counted"} ${plural(ids.length, "transaction")}${exclude ? "" : " again"}`,
+      () => bulkExclude(ids, !exclude),
+      note
     );
   };
 
   const handleBulkDefault = () => {
     const ids = [...selected];
     runBulk(() => bulkResetToDefault(ids));
-  };
-
-  const handleUndo = async () => {
-    if (!undo) return;
-    const { run } = undo;
-    setUndo(null);
-    await run();
   };
 
   const handleBulkCategoryChange = async (cat: Category) => {
@@ -315,7 +186,7 @@ export default function TransactionsPage() {
     if (moved.length === 0) return;
     const before = moved.map((t) => ({ txId: t.id, category: t.category }));
     await bulkUpdateCategory(moved.map((t) => ({ txId: t.id, category: cat })));
-    setUndo({ message: `Moved ${moved.length} to ${cat}`, run: () => bulkUpdateCategory(before) });
+    notifyUndo(`Moved ${moved.length} to ${cat}`, () => bulkUpdateCategory(before));
   };
 
   const handleSingleCategory = async (tx: Transaction, cat: Category) => {
@@ -323,7 +194,7 @@ export default function TransactionsPage() {
     if (tx.category === cat) return;
     const before = tx.category;
     await updateCategory(tx.id, cat);
-    setUndo({ message: `Moved ${cleanDescription(tx.description)} to ${cat}`, run: () => updateCategory(tx.id, before) });
+    notifyUndo(`Moved ${cleanDescription(tx.description)} to ${cat}`, () => updateCategory(tx.id, before));
   };
 
   const handleDelete = useCallback(async (id: string) => {
@@ -331,10 +202,10 @@ export default function TransactionsPage() {
     await deleteManualTransaction(id);
     if (!tx) return;
     const { date, description, amount, type, currency: txCurrency, category: cat, notes, excluded } = tx;
-    setUndo({
-      message: `Deleted ${cleanDescription(description)}`,
-      run: () => addManualTransaction({ date, description, amount, type, currency: txCurrency, category: cat, notes, excluded }),
-    });
+    notifyUndo(
+      `Deleted ${cleanDescription(description)}`,
+      () => addManualTransaction({ date, description, amount, type, currency: txCurrency, category: cat, notes, excluded })
+    );
   }, [deleteManualTransaction, addManualTransaction]);
 
   const handleEdit = useCallback((id: string) => {
@@ -342,48 +213,12 @@ export default function TransactionsPage() {
   }, []);
 
   // Download what's on screen (things that have happened) as a CSV file.
-  const exportCsv = () => {
-    const rows = filtered.filter((t) => t.date <= today);
-    const lines = [
-      "Date,Description,Category,Amount,Notes,Left out",
-      ...rows.map((t) => [
-        t.date,
-        csvCell(cleanDescription(t.description)),
-        t.type === "income" ? "Income" : t.category,
-        (t.type === "income" ? t.amount : -t.amount).toFixed(2),
-        csvCell(t.notes ?? ""),
-        t.excluded ? "yes" : "",
-      ].join(",")),
-    ];
-    const url = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `monera-transactions-${customActive ? `${customFrom}-to-${customTo}` : periodKey}.csv`;
-    a.click();
-    // Revoking straight away can cancel the download in some browsers.
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  };
-
-  // Keyboard: "/" jumps to search, Esc clears a selection.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const el = e.target as HTMLElement | null;
-      // Only text entry swallows the shortcuts — a ticked checkbox keeps focus, and Esc should still clear.
-      const typing = el && (
-        (el instanceof HTMLInputElement && !["checkbox", "radio", "button"].includes(el.type)) ||
-        el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable
-      );
-      if (typing) return;
-      if (e.key === "/") {
-        e.preventDefault();
-        document.getElementById("tx-search")?.focus();
-      } else if (e.key === "Escape") {
-        clearSelection();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [clearSelection]);
+  const exportCsv = () =>
+    downloadCsv(
+      filtered.filter((t) => t.date <= today),
+      `monera-transactions-${customActive ? `${customFrom}-to-${customTo}` : periodKey}.csv`
+    );
+  useListShortcuts(clearSelection);
 
   const allSelected = filtered.length > 0 && filtered.every((t) => selected.has(t.id));
   const sort = { field: sortField, dir: sortDir };
@@ -419,85 +254,37 @@ export default function TransactionsPage() {
           onAdd={() => setShowAdd(true)}
         />
 
-        {/* Count, total and export */}
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <p className="text-xs text-muted-foreground max-w-[70ch] flex-1 min-w-0 inline-flex flex-wrap items-center gap-x-1">
-            {plural(incurredCount, "transaction")}
-            {" "}·{" "}
-            <span className="font-medium text-foreground tabular-nums font-mono text-sm">{formatCurrency(summaryTotal)}</span>
-            {showRefund && (
-              <span className="ml-1 text-muted-foreground">
-                (<span className="font-mono tabular-nums">{formatCurrency(grossExpense)}</span> − <span className="font-mono tabular-nums">{formatCurrency(refunded)}</span> refunded)
-              </span>
-            )}
-          </p>
-          <button
-            type="button"
-            onClick={exportCsv}
-            disabled={filtered.length === 0}
-            aria-label="Export CSV"
-            title="Export CSV"
-            className="ml-auto inline-flex items-center justify-center gap-1.5 size-11 sm:size-auto sm:min-h-9 sm:px-3 rounded-lg text-sm text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors disabled:opacity-50 disabled:pointer-events-none"
-          >
-            <Download size={16} aria-hidden /><span className="hidden sm:inline">Export CSV</span>
-          </button>
-        </div>
+        <ListSummary
+          count={incurredCount}
+          label={TOTAL_LABEL[listType]}
+          total={summaryTotal}
+          gross={grossExpense}
+          refunded={refunded}
+          showRefund={showRefund}
+          canExport={filtered.length > 0}
+          onExport={exportCsv}
+        />
 
-        <Card className="overflow-hidden">
-          <CardContent className="p-0">
-            {isLoading ? (
-              <div className="flex flex-col gap-2 p-3">
-                {Array.from({ length: 8 }).map((_, i) => (
-                  <Skeleton key={i} className="h-8 w-full" />
-                ))}
-              </div>
-            ) : filtered.length === 0 ? (
-              <div className="py-12 text-center">
-                <p className="text-muted-foreground text-sm">No transactions found</p>
-                <p className="text-muted-foreground text-xs mt-1">{searching ? "Try a different search" : "Try adjusting your filters"}</p>
-              </div>
-            ) : (
-              <>
-                <div className="flex items-center gap-1.5 sm:gap-3 px-1.5 sm:px-2 py-2 border-b border-border bg-secondary/40 text-xs font-semibold uppercase sm:tracking-wider text-muted-foreground">
-                  <SortHeader field="date" sort={sort} onSort={handleSort} className="w-12 sm:w-14 shrink-0" />
-                  <SortHeader field="description" sort={sort} onSort={handleSort} className="flex-1 min-w-0 text-left" />
-                  <SortHeader field="category" sort={sort} onSort={handleSort} className={cn("w-15 sm:w-24 shrink-0", listType === "income" && "invisible pointer-events-none")} />
-                  <SortHeader field="amount" sort={sort} onSort={handleSort} className="w-18 sm:w-24 shrink-0 justify-end" />
-                  <label className="w-11 sm:w-12 min-h-11 -my-3 shrink-0 flex items-center justify-center cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={allSelected}
-                      onChange={() => setSelected(allSelected ? new Set() : new Set(filtered.map((t) => t.id)))}
-                      aria-label={`Select all ${filtered.length} transactions`}
-                      className="size-4 cursor-pointer accent-primary"
-                    />
-                  </label>
-                </div>
-                <div className="divide-y divide-border">
-                  {visibleRows.map((tx) => {
-                    const editable = !selectMode && tx.source === "manual";
-                    return (
-                      <TransactionRow
-                        key={tx.id}
-                        transaction={tx}
-                        today={today}
-                        onDelete={editable ? handleDelete : undefined}
-                        onEdit={editable ? handleEdit : undefined}
-                        selectMode={selectMode}
-                        checked={selected.has(tx.id)}
-                        onCheck={toggleSelect}
-                        onCategory={setSingleCatTx}
-                        showCategory={listType !== "income"}
-                      />
-                    );
-                  })}
-                  <LoadMore remaining={filtered.length - visibleRows.length} onClick={() => setPage((p) => p + 1)} />
-                </div>
-              </>
-            )}
-          </CardContent>
-        </Card>
-        {selectMode && <div className="h-32 md:hidden" aria-hidden />}
+        <TransactionList
+          isLoading={isLoading}
+          rows={visibleRows}
+          total={filtered.length}
+          empty={txError && transactions.length === 0 ? "load-error" : searching ? "search" : "filters"}
+          sort={sort}
+          onSort={handleSort}
+          showCategory={listType !== "income"}
+          allSelected={allSelected}
+          onToggleAll={() => setSelected(allSelected ? new Set() : new Set(filtered.map((t) => t.id)))}
+          selectMode={selectMode}
+          selected={selected}
+          today={today}
+          onDelete={handleDelete}
+          onEdit={handleEdit}
+          onCheck={toggleSelect}
+          onCategory={setSingleCatTx}
+          onLoadMore={() => setPage((p) => p + 1)}
+        />
+        {selectMode && <div className="h-32 lg:hidden" aria-hidden />}
       </div>
 
       {selectMode && (
@@ -517,60 +304,23 @@ export default function TransactionsPage() {
         />
       )}
 
-      {/* Undo for the last change */}
-      {undo && !selectMode && (
-        <div className="fixed bottom-20 md:bottom-4 left-0 right-0 md:left-56 z-40 px-4" role="status" aria-live="polite">
-          <div className="max-w-2xl mx-auto md:max-w-md bg-foreground text-background rounded-xl px-4 py-3 flex items-center gap-3">
-            <span className="text-sm flex-1">{undo.message}</span>
-            <button
-              type="button"
-              onClick={handleUndo}
-              className="tap-area text-sm font-semibold underline underline-offset-2 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-background"
-            >
-              Undo
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Category sheet — for the selected rows, or for one row tapped directly */}
-      <Sheet
+      <CategorySheet
         open={selectCatSheet || !!singleCatTx}
-        onOpenChange={(open) => { if (!open) { setSelectCatSheet(false); setSingleCatTx(null); } }}
-      >
-        <SheetContent side={isDesktop ? "right" : "bottom"} className={isDesktop ? "w-full sm:max-w-md" : "pb-8"}>
-          <SheetHeader className="mb-4">
-            <SheetTitle>
-              {singleCatTx ? `Move ${cleanDescription(singleCatTx.description)} to…` : `Move ${selected.size} to…`}
-            </SheetTitle>
-          </SheetHeader>
-          <div className="flex flex-col gap-1">
-            {BUDGET_CATEGORIES.map((cat) => (
-              <button
-                key={cat}
-                type="button"
-                aria-current={singleCatTx?.category === cat ? "true" : undefined}
-                onClick={() => (singleCatTx ? handleSingleCategory(singleCatTx, cat) : handleBulkCategoryChange(cat))}
-                className="flex items-center gap-3 px-3 py-3 rounded-lg hover:bg-secondary transition-colors text-left"
-              >
-                <span className={cn("size-2.5 rounded-sm shrink-0", getCategorySwatchClass(cat))} aria-hidden />
-                <span className="text-sm font-medium flex-1">{cat}</span>
-                {singleCatTx?.category === cat && <span className="text-xs text-muted-foreground">Current</span>}
-              </button>
-            ))}
-          </div>
-        </SheetContent>
-      </Sheet>
+        title={singleCatTx ? `Move ${cleanDescription(singleCatTx.description)} to…` : `Move ${selected.size} to…`}
+        current={singleCatTx?.category}
+        onPick={(cat) => (singleCatTx ? handleSingleCategory(singleCatTx, cat) : handleBulkCategoryChange(cat))}
+        onClose={() => { setSelectCatSheet(false); setSingleCatTx(null); }}
+      />
 
-      <Modal isOpen={showAdd} onClose={() => setShowAdd(false)} title="Add transaction">
+      <Panel open={showAdd} onClose={() => setShowAdd(false)} title="Add transaction" className="overflow-y-auto" mobileClassName="max-h-[92vh]">
         <TransactionForm
           currency={currency}
           onSubmit={async (tx) => { await addManualTransaction(tx); setShowAdd(false); }}
           onCancel={() => setShowAdd(false)}
         />
-      </Modal>
+      </Panel>
 
-      <Modal isOpen={!!editingTx} onClose={() => setEditingTx(null)} title="Edit transaction">
+      <Panel open={!!editingTx} onClose={() => setEditingTx(null)} title="Edit transaction" className="overflow-y-auto" mobileClassName="max-h-[92vh]">
         {editingTx && (
           <TransactionForm
             currency={editingTx.currency}
@@ -583,7 +333,7 @@ export default function TransactionsPage() {
             onCancel={() => setEditingTx(null)}
           />
         )}
-      </Modal>
+      </Panel>
 
       <AppTour pageKey="transactions" slides={TRANSACTIONS_SLIDES} />
     </PageShell>

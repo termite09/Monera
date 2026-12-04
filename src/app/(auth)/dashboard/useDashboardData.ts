@@ -3,7 +3,7 @@ import type { Transaction, Settings, PeriodTiming } from "@/types";
 import { useBudget } from "@/hooks/useBudget";
 import type { CoverageSummary } from "@/lib/coverage";
 import { computeSafeToSpend, expectedSubscriptionCharges, nextPayday } from "@/lib/safeToSpend";
-import { detectSubscriptions } from "@/lib/insights";
+import { detectSubscriptions, withoutHidden } from "@/lib/insights";
 import { getCurrentPeriodKey, getPeriodRange, inRange, parseDateStr } from "@/lib/periods";
 
 /** Everything the dashboard shows for one pay period, derived from the app's data. */
@@ -32,7 +32,7 @@ export function useDashboardData({ transactions, bills, coverage, settings, peri
   // and the "Upcoming bills" card lists exactly what Safe to spend holds back.
   const safeInfo = useMemo(() => {
     const now = new Date();
-    const subscriptions = detectSubscriptions(transactions).filter((s) => !settings.excludedSubscriptions?.includes(s.name));
+    const subscriptions = withoutHidden(detectSubscriptions(transactions), settings.excludedSubscriptions ?? []);
     return computeSafeToSpend({
       transactions: allTxs,
       periodKey,

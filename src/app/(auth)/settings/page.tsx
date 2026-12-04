@@ -14,6 +14,7 @@ import { Segmented, TabPanel } from "@/components/ui/segmented";
 import { PeriodForm } from "./_components/PeriodForm";
 import { DefaultsForm } from "./_components/DefaultsForm";
 import { RecurringForm } from "./_components/RecurringForm";
+import { LeaveGuard } from "./_components/LeaveGuard";
 import { RulesForm } from "./_components/RulesForm";
 import { AppTour } from "@/components/onboarding/AppTour";
 
@@ -58,6 +59,9 @@ export default function SettingsPage() {
   } = useAppData();
   const { paydayOfMonth } = settings;
   const [tab, setTab] = useState(() => tabFromParam(searchParams.get("tab")));
+  // Basics and Period keep a Save button; their unsaved changes make leaving ask first.
+  const [basicsDirty, setBasicsDirty] = useState(false);
+  const [periodDirty, setPeriodDirty] = useState(false);
 
   const replayGuide = useCallback(async () => {
     await updateSettings((s) => ({ ...s, tourPages: {} }));
@@ -81,7 +85,7 @@ export default function SettingsPage() {
 
       <div className="p-4 max-w-2xl mx-auto flex flex-col gap-6 pt-5 md:max-w-none md:px-6">
         {/* Account row — mobile only, always at the top */}
-        <div className="md:hidden flex items-center justify-between gap-4">
+        <div className="lg:hidden flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             {session?.user?.image ? (
               // eslint-disable-next-line @next/next/no-img-element -- referrerPolicy is required for Google avatars and is not supported by next/image
@@ -128,7 +132,7 @@ export default function SettingsPage() {
         {/* Every form stays mounted, so unsaved edits survive switching tabs. */}
         <TabPanel idPrefix="settings" value={tab}>
           <div hidden={tab !== "basics"}>
-            <DefaultsForm key={loadedKey} settings={settings} updateSettings={updateSettings} />
+            <DefaultsForm key={loadedKey} settings={settings} updateSettings={updateSettings} onDirtyChange={setBasicsDirty} />
           </div>
 
           <div hidden={tab !== "period"} className="flex flex-col gap-6">
@@ -136,7 +140,7 @@ export default function SettingsPage() {
               Only for <span className="font-medium text-foreground">{getPeriodLabel(periodKey, paydayOfMonth)}</span>. Other periods use{" "}
               <button type="button" onClick={() => setTab("basics")} className="text-primary underline underline-offset-2">Basics</button>.
             </p>
-            <PeriodForm key={`${periodKey}-${loadedKey}`} periodKey={periodKey} settings={settings} updateSettings={updateSettings} />
+            <PeriodForm key={`${periodKey}-${loadedKey}`} periodKey={periodKey} settings={settings} updateSettings={updateSettings} onDirtyChange={setPeriodDirty} />
           </div>
 
           <div hidden={tab !== "bills"}>
@@ -149,6 +153,7 @@ export default function SettingsPage() {
         </TabPanel>
 
         <AppTour pageKey="settings" slides={SETTINGS_SLIDES} />
+        <LeaveGuard dirty={basicsDirty || periodDirty} />
 
         {/* Your data — make the privacy claim checkable from inside the app */}
         {structure?.rootId && (

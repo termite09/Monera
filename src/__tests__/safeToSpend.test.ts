@@ -69,6 +69,18 @@ describe("computeSafeToSpend", () => {
     expect(r.billItems.find((b) => b.name === "Spotify")?.estimated).toBe(true);
   });
 
+  it("knows a bill and a detected subscription are the same charge when the names differ", () => {
+    // Bill "Netflix plan" vs the statement's "NETFLIX.COM": same price, a shared word.
+    const txs = [tx({ amount: 12.99, type: "expense", category: "Wants", date: "2024-06-20", description: "Netflix plan", source: "recurring" })];
+    const r = safe(txs, summaryWith(2000), NOW, [
+      { name: "NETFLIX.COM", amount: 12.99, date: "2024-06-20", lastChargeDate: "2024-05-20" },
+      { name: "Spotify Premium", amount: 12.99, date: "2024-06-22", lastChargeDate: "2024-05-22" }, // same price, different service
+      { name: "Netflix", amount: 15.99, date: "2024-06-25", lastChargeDate: "2024-05-25" }, // shares a word, different price
+    ]);
+    expect(r.billItems.map((b) => b.name)).toEqual(["Netflix plan", "Spotify Premium", "Netflix"]);
+    expect(r.billsDue).toBe(41.97);
+  });
+
   it("is not applicable for a period that doesn't contain today", () => {
     const r = safe([], summaryWith(2000), new Date("2024-08-15T12:00:00"));
     expect(r.applicable).toBe(false);

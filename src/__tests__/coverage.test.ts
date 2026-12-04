@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { statementCoverage } from "@/lib/coverage";
+import { statementCoverage, statementDates } from "@/lib/coverage";
 import { parseCSV } from "@/lib/parser";
 import type { StatementCoverage } from "@/types";
 
@@ -42,5 +42,22 @@ describe("reading coverage from a Revolut export", () => {
       "Interest,Deposit,2026-10-15 04:24:07,2026-10-15 04:24:07,Net Interest Paid,0.03,0.00,EUR,COMPLETED,553.71",
     ].join("\n"));
     expect(coverage).toEqual([{ currency: "EUR", from: "2026-10-14", to: "2026-10-15", openingBalance: 22.7, closingBalance: 98.46 }]);
+  });
+});
+
+describe("the dates one statement covers", () => {
+  it("uses the main currency's settled dates", () => {
+    const usd: StatementCoverage = { currency: "USD", from: "2026-01-01", to: "2026-12-01", openingBalance: 0, closingBalance: 0 };
+    expect(statementDates({ coverage: [usd, range("2026-11-01", "2026-11-29", 0, 0)], first: "2026-10-30", last: "2026-11-29" }, "EUR"))
+      .toEqual({ from: "2026-11-01", to: "2026-11-29" });
+  });
+
+  it("falls back to its transactions' dates when it has no balance column", () => {
+    expect(statementDates({ coverage: [], first: "2026-03-02", last: "2026-03-30" }, "EUR")).toEqual({ from: "2026-03-02", to: "2026-03-30" });
+  });
+
+  it("knows nothing about an empty statement", () => {
+    expect(statementDates({ coverage: [], first: null, last: null }, "EUR")).toBeNull();
+    expect(statementDates(undefined, "EUR")).toBeNull();
   });
 });

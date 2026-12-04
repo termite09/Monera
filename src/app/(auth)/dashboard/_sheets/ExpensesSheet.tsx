@@ -30,7 +30,7 @@ export function ExpensesSheet({ summary, uncategorizedExpense, periodExpenseTxs,
   return (
     <>
       <SheetHeader className="shrink-0 mb-0.5">
-        <SheetTitle>Expenses this period</SheetTitle>
+        <SheetTitle>Spent this period</SheetTitle>
       </SheetHeader>
       <div className="flex-1 overflow-y-auto min-h-0 flex flex-col gap-0.5 pb-1">
         {categories.map((cat) => {
@@ -72,7 +72,7 @@ export function ExpensesSheet({ summary, uncategorizedExpense, periodExpenseTxs,
                           <div className="flex-1 min-w-0">
                             <p className="text-sm text-foreground wrap-break-word">{cleanDescription(tx.description)}</p>
                             <p className="text-xs text-muted-foreground">
-                              {formatDate(tx.date)}{tx.category === "Uncategorized" && " · not sorted yet"}
+                              {formatDate(tx.date)}{tx.category === "Uncategorized" && " · Uncategorized"}
                             </p>
                           </div>
                           <span className="text-sm tabular-nums font-mono text-foreground shrink-0">
@@ -91,8 +91,8 @@ export function ExpensesSheet({ summary, uncategorizedExpense, periodExpenseTxs,
       <p className="shrink-0 text-xs text-muted-foreground pt-2 border-t border-border">
         {uncategorizedExpense > 0 && (
           <>
-            <span className="font-mono tabular-nums">{formatCurrency(uncategorizedExpense)}</span> not sorted ·{" "}
-            <button type="button" onClick={onSort} className="underline underline-offset-2 hover:text-foreground">Sort</button>{" · "}
+            <span className="font-mono tabular-nums">{formatCurrency(uncategorizedExpense)}</span>{" "}uncategorized ·{" "}
+            <button type="button" onClick={onSort} className="underline underline-offset-2 hover:text-foreground">Categorize</button>{" · "}
           </>
         )}
         Savings not included

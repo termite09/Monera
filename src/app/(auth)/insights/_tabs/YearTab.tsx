@@ -34,6 +34,8 @@ export function YearTab({ transactions, paydayOfMonth, year, dueThisPeriod, onPe
   const yearSaved = roundMoney(totals.reduce((s, m) => s + m.savings, 0));
 
   const currentKey = getCurrentPeriodKey(paydayOfMonth);
+  // "this year" only for the year of the running pay period; "in 2025" for others.
+  const when = currentKey.startsWith(`${year}-`) ? "this year" : `in ${year}`;
 
   // The chart's one-line takeaway: the biggest finished period, and how the
   // running one stands, so its short bar isn't read as a cheap month.
@@ -60,13 +62,13 @@ export function YearTab({ transactions, paydayOfMonth, year, dueThisPeriod, onPe
       <div className="grid grid-cols-2 gap-3">
         <Card>
           <CardContent className="p-4">
-            <p className="text-xs text-muted-foreground mb-2">Spent this year</p>
+            <p className="text-xs text-muted-foreground mb-2">Spent {when}</p>
             <p className="text-2xl font-medium text-foreground tabular-nums font-mono">{formatCurrency(yearSpent)}</p>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="p-4">
-            <p className="text-xs text-muted-foreground mb-2">Saved this year</p>
+            <p className="text-xs text-muted-foreground mb-2">Saved {when}</p>
             <p className="text-2xl font-medium text-foreground tabular-nums font-mono">{formatCurrency(yearSaved)}</p>
           </CardContent>
         </Card>

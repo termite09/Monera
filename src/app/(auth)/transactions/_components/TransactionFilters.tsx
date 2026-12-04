@@ -5,13 +5,13 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { Segmented } from "@/components/ui/segmented";
 import { Search, X, Plus } from "lucide-react";
 
-/** Which list is showing. Savings sits apart from Expenses: it isn't spending. */
+/** Which list is showing. Savings sits apart from Spending: moving money to savings isn't spending. */
 export type ListType = "expense" | "savings" | "income" | "all";
 export type RangeMode = "period" | "custom";
 export type CategoryFilter = Category | "All";
 
 const LIST_TYPES: { value: ListType; label: string }[] = [
-  { value: "expense", label: "Expenses" },
+  { value: "expense", label: "Spending" },
   { value: "savings", label: "Savings" },
   { value: "income", label: "Income" },
   { value: "all", label: "All" },
@@ -60,12 +60,12 @@ export function TransactionFilters({
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder="Search transactions…"
             aria-label="Search transactions"
-            className="w-full h-11 pl-9 pr-8 rounded-lg border border-input bg-background text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+            className="w-full h-11 pl-9 pr-11 rounded-lg border border-input bg-background text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring [&::-webkit-search-cancel-button]:appearance-none"
           />
           {search && (
             <button type="button"
               onClick={() => onSearchChange("")}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+              className="absolute right-0 top-1/2 -translate-y-1/2 flex size-11 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               aria-label="Clear search"
             >
               <X size={14} aria-hidden />
@@ -101,7 +101,7 @@ export function TransactionFilters({
             <option value="All">All categories</option>
             <option value="Needs">Needs</option>
             <option value="Wants">Wants</option>
-            <option value="Uncategorized">No category</option>
+            <option value="Uncategorized">Uncategorized</option>
           </NativeSelect>
         </div>
         {/* A search looks across the whole range already chosen, so the range stays put while searching. */}

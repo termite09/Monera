@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { periodTotalsForYear, detectSubscriptions, buildPeriodInsights, groupByMerchant } from "@/lib/insights";
+import { periodTotalsForYear, detectSubscriptions, buildPeriodInsights, groupByMerchant, isHiddenName, withoutHidden, sameChargeName } from "@/lib/insights";
 import { Transaction } from "@/types";
 
 let seq = 0;
@@ -229,5 +229,54 @@ describe("periodTotalsForYear — payday periods", () => {
     const totals = periodTotalsForYear([tx({ amount: 40, type: "expense", category: "Needs", date: "2024-06-10" })], 2024, 24);
     expect(totals[4].needs).toBe(40);
     expect(totals[5].needs).toBe(0);
+  });
+});
+
+describe("withoutHidden", () => {
+  it("leaves out whatever is on the hidden list, whatever its case", () => {
+    const items = [{ name: "Netflix" }, { name: "Gym" }];
+    expect(withoutHidden(items, ["NETFLIX"])).toEqual([{ name: "Gym" }]);
+    expect(withoutHidden(items, [])).toBe(items);
+  });
+});
+
+describe("sameChargeName", () => {
+  it("matches names that share a word of 3+ letters, in any alphabet and case", () => {
+    expect(sameChargeName("Revolut Metal plan", "Metal plan fee")).toBe(true);
+    expect(sameChargeName("NETFLIX.COM", "Netflix plan")).toBe(true);
+    expect(sameChargeName("Φούρνοι Ζορπάς", "ΖΟΡΠΑΣ")).toBe(false); // accents differ: not the same word
+    expect(sameChargeName("Φούρνοι Ζορπάς", "ζορπάς bakery")).toBe(true);
+  });
+
+  it("ignores words shorter than 3 letters", () => {
+    expect(sameChargeName("Pay to AB", "Transfer to AB")).toBe(false);
+    expect(sameChargeName("Gym", "Spotify")).toBe(false);
+  });
+
+  it("ignores words many unrelated charges share, and plain numbers", () => {
+    expect(sameChargeName("Acme Insurance Ltd", "Bright Gym Ltd")).toBe(false);
+    expect(sameChargeName("Phone plan", "Premium plan fee")).toBe(false);
+    expect(sameChargeName("Card payment Rent", "Card payment Netflix")).toBe(false);
+    expect(sameChargeName("Transfer from Nikos", "Transfer to landlord")).toBe(false);
+    expect(sameChargeName("Netflix.com subscription", "www.spotify.com monthly subscription")).toBe(false);
+    expect(sameChargeName("Invoice 2026", "Gym 2026")).toBe(false);
+  });
+
+  it("still matches on the distinctive word next to the common ones", () => {
+    expect(sameChargeName("Revolut Metal plan", "Metal plan fee")).toBe(true);
+    expect(sameChargeName("CNP Insurance Ltd", "CNP Cyprialife")).toBe(true);
+    expect(sameChargeName("Premium plan", "Premium plan fee")).toBe(true);
+  });
+});
+
+describe("isHiddenName", () => {
+  it("matches a hidden name whatever its case or spacing in a later export", () => {
+    expect(isHiddenName("Corner Shop", ["CORNER  SHOP"])).toBe(true);
+    expect(isHiddenName("corner shop", ["Corner Shop"])).toBe(true);
+  });
+
+  it("doesn't hide a different shop", () => {
+    expect(isHiddenName("Corner Shop", ["Corner Shop Express"])).toBe(false);
+    expect(isHiddenName("Corner Shop", [])).toBe(false);
   });
 });

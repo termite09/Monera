@@ -11,10 +11,14 @@ function escapeRegex(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+// A word character in any alphabet. Plain \b only knows A–Z and 0–9, so it
+// never matched a Greek keyword, or one ending in punctuation ("Ltd.").
+const WORD = "[\\p{L}\\p{N}_]";
+
 /** One case-insensitive whole-word pattern for a keyword list, or null when the list is empty. */
 function keywordPattern(keywords: string[]): RegExp | null {
   const words = keywords.map((k) => k.trim()).filter(Boolean);
-  return words.length ? new RegExp(`\\b(?:${words.map(escapeRegex).join("|")})\\b`, "i") : null;
+  return words.length ? new RegExp(`(?<!${WORD})(?:${words.map(escapeRegex).join("|")})(?!${WORD})`, "iu") : null;
 }
 
 /**

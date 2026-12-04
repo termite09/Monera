@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { billsBetween, billsStartDate, getRecurringInRange } from "@/lib/recurring";
+import { billsBetween, billsStartDate, billStatus, getRecurringInRange } from "@/lib/recurring";
 import { periodKeysBetween } from "@/lib/periods";
 import { RecurringPayment, Transaction } from "@/types";
 
@@ -73,5 +73,65 @@ describe("when bills start counting", () => {
     expect(out.map((t) => t.date)).toEqual(["2026-05-20", "2026-06-20"]);
     expect(out.every((t) => t.billId === "rent")).toBe(true);
     expect(billsBetween([bill()], "2026-01-01", "2026-03-31", "2026-05-01", 1, "EUR")).toEqual([]);
+  });
+});
+
+describe("a bill that is also in the statement", () => {
+  const fee = bill({ id: "plan", name: "Bank Premium plan", amount: 12.5, dayOfMonth: 15, category: "Wants" });
+  const stmt = (over: Partial<Transaction> = {}): Transaction => ({
+    id: "s1",
+    date: "2026-05-15",
+    description: "Premium plan fee",
+    amount: 12.5,
+    type: "expense",
+    currency: "EUR",
+    category: "Wants",
+    source: "statement",
+    categorySource: "auto",
+    excluded: false,
+    ...over,
+  });
+  const between = (statement: Transaction[]) =>
+    billsBetween([fee], "2026-05-01", "2026-06-30", "2026-01-01", 1, "EUR", statement).map((t) => t.date);
+
+  it("isn't counted again in the period the statement already shows it", () => {
+    expect(between([stmt()])).toEqual(["2026-06-15"]);
+  });
+
+  it("matches a statement row a few days either side of the bill's day", () => {
+    expect(between([stmt({ date: "2026-05-12" })])).toEqual(["2026-06-15"]);
+    expect(between([stmt({ date: "2026-05-18" })])).toEqual(["2026-06-15"]);
+    expect(between([stmt({ date: "2026-05-19" })])).toEqual(["2026-05-15", "2026-06-15"]);
+  });
+
+  it("still counts a bill paid from another bank", () => {
+    // Same amount and day, but nothing in the name in common.
+    expect(between([stmt({ description: "Corner Shop" })])).toEqual(["2026-05-15", "2026-06-15"]);
+    // Same name, different amount.
+    expect(between([stmt({ amount: 12.49 })])).toEqual(["2026-05-15", "2026-06-15"]);
+  });
+
+  it("ignores income, manual entries and rows the user left out", () => {
+    expect(between([stmt({ type: "income" })])).toHaveLength(2);
+    expect(between([stmt({ source: "manual" })])).toHaveLength(2);
+    expect(between([stmt({ excluded: true })])).toHaveLength(2);
+  });
+
+  it("works as before when no statement rows are given", () => {
+    expect(billsBetween([fee], "2026-05-01", "2026-06-30", "2026-01-01", 1, "EUR").map((t) => t.date)).toEqual(["2026-05-15", "2026-06-15"]);
+  });
+});
+
+describe("billStatus", () => {
+  it("is active inside its months, upcoming before and ended after", () => {
+    const b = bill({ startMonth: "2026-03", endMonth: "2026-08" });
+    expect(billStatus(b, "2026-02")).toBe("upcoming");
+    expect(billStatus(b, "2026-03")).toBe("active");
+    expect(billStatus(b, "2026-08")).toBe("active");
+    expect(billStatus(b, "2026-09")).toBe("ended");
+  });
+
+  it("a bill with no months is always active", () => {
+    expect(billStatus(bill(), "2030-01")).toBe("active");
   });
 });

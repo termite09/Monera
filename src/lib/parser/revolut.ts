@@ -1,13 +1,15 @@
-import { Transaction, ParsedCSV, StatementCoverage } from "@/types";
+import { Transaction, ParsedCSV, StatementCoverage, CurrencyExchange } from "@/types";
 import { parseStatementDate } from "./dates";
 import { splitCsvLine, csvLines, parseMoney } from "./csv";
 import { occurrenceId } from "@/lib/utils";
 
 // Only these transaction types are imported, plus every kind of refund ("Card
-// Refund", "Rev Payment Refund"…). Everything else (Topup, Interest, Exchange…)
+// Refund", "Rev Payment Refund"…). ATM is cash taken out, which is spending.
+// Everything else (Topup, Interest, Exchange…)
 // is ignored. Normalized by uppercasing and stripping spaces/underscores so
 // both "Card payment" and "CARD_PAYMENT" match.
 const ALLOWED_TYPES = new Set([
+  "ATM",
   "CARDPAYMENT",
   "CARDREFUND",
   "CHARGE",
@@ -71,6 +73,9 @@ export function parseRevolutCSV(csvContent: string): ParsedCSV {
   // Every settled row of the main account moves its balance, top-ups included,
   // so coverage is read from all of them, not just the ones imported.
   const coverage = new Map<string, StatementCoverage>();
+  // Exchanges are neither spending nor income, so they aren't transactions; the
+  // money moved out of a currency is listed apart so Monera can say it isn't counted.
+  const exchanges: CurrencyExchange[] = [];
 
   for (let i = 1; i < lines.length; i++) {
     const values = splitCsvLine(lines[i]);
@@ -97,6 +102,12 @@ export function parseRevolutCSV(csvContent: string): ParsedCSV {
     }
 
     const type = normalizeType(field(typeIdx));
+    if (type === "EXCHANGE" && state === "COMPLETED" && (product === "Current" || productIdx < 0)) {
+      const started = field(dateIdx).trim();
+      const date = parseStatementDate(started);
+      const listed = parseMoney(field(amountIdx));
+      if (date && listed < 0) exchanges.push({ started, date, amount: cents(-listed), currency: field(currencyIdx) || "EUR" });
+    }
     if (!ALLOWED_TYPES.has(type) && !type.endsWith("REFUND")) continue;
     // Declined, failed or reverted: never happened, but kept to cancel a pending
     // copy of the same payment imported from an earlier export.
@@ -158,7 +169,11 @@ export function parseRevolutCSV(csvContent: string): ParsedCSV {
     // One payment across overlapping exports: its start time, account, currency
     // and direction. Not its amount or name, which can change between a pending
     // row and the settled one (a fuel pre-authorisation, a renamed shop).
-    const matchKey = occurrenceId(`${r.started}|${r.product}|${r.currency}|${r.amount < 0 ? "out" : "in"}`, matchCounts);
+    // Kept as readable text, not hashed: a hash collision would merge two real payments.
+    const baseKey = `${r.started}|${r.product}|${r.currency}|${r.amount < 0 ? "out" : "in"}`;
+    const repeat = matchCounts.get(baseKey) ?? 0;
+    matchCounts.set(baseKey, repeat + 1);
+    const matchKey = repeat === 0 ? baseKey : `${baseKey}#${repeat}`;
     if (r.cancelled) {
       cancelled.push(matchKey);
       continue;
@@ -184,5 +199,5 @@ export function parseRevolutCSV(csvContent: string): ParsedCSV {
     });
   }
 
-  return { transactions, errors, cancelled, coverage: [...coverage.values()] };
+  return { transactions, errors, cancelled, coverage: [...coverage.values()], exchanges };
 }

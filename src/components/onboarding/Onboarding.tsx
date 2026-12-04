@@ -6,26 +6,26 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAppData } from "@/contexts/AppDataContext";
-import { readStatement, saveStatement, statementErrorMessage } from "@/lib/statements";
+import { readStatement, saveStatement, statementErrorMessage, type StatementPreview } from "@/lib/statements";
+import { StatementCheck } from "@/components/statements/StatementCheck";
 import { formatCurrency, getDisplayCurrency, ordinal, plural } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { RevolutExportHelp } from "@/components/onboarding/RevolutExportHelp";
+import { BUDGET_SPLIT_ROWS } from "@/config/constants";
+import { getCategorySwatchClass } from "@/lib/categories";
 import { markOnboardedThisSession } from "@/components/onboarding/AppTour";
 
 const STEPS = ["payday", "pay", "split", "statement"] as const;
 type Step = (typeof STEPS)[number];
 
-const SPLIT_ROWS = [
-  { key: "needs", label: "Needs", hint: "Rent, groceries, bills, transport", swatch: "bg-cat-needs" },
-  { key: "wants", label: "Wants", hint: "Eating out, shopping, subscriptions", swatch: "bg-cat-wants" },
-  { key: "savings", label: "Savings", hint: "Money you put aside or invest", swatch: "bg-cat-savings" },
-] as const;
 
 export function Onboarding() {
   const { accessToken, structure, settings, transactions, updateSettings, refetch } = useAppData();
 
   const [step, setStep] = useState<Step>("payday");
-  const [uploadState, setUploadState] = useState<"idle" | "uploading" | "done" | "error">("idle");
+  const [uploadState, setUploadState] = useState<"idle" | "reading" | "uploading" | "done" | "error">("idle");
+  // The chosen statement, waiting for "Add to Monera": nothing is saved before that.
+  const [pending, setPending] = useState<StatementPreview | null>(null);
   const [uploadMsg, setUploadMsg] = useState("");
   // A fresh account's payday is the default 1; leave it empty so it's a real choice.
   const [payday, setPayday] = useState(settings.onboarded || settings.paydayOfMonth > 1 ? String(settings.paydayOfMonth) : "");
@@ -45,11 +45,24 @@ export function Onboarding() {
   const symbol = getDisplayCurrency().trim();
 
   const handleFile = async (file?: File | null) => {
-    if (!file || !accessToken || !structure) return;
-    setUploadState("uploading");
+    if (!file) return;
+    setUploadState("reading");
     setUploadMsg("");
     try {
-      const statement = await readStatement(file);
+      setPending(await readStatement(file));
+      setUploadState("idle");
+    } catch (err) {
+      setUploadState("error");
+      setUploadMsg(statementErrorMessage(err));
+    }
+  };
+
+  const addPending = async () => {
+    if (!pending || !accessToken || !structure) return;
+    const statement = pending;
+    setPending(null);
+    setUploadState("uploading");
+    try {
       await saveStatement(accessToken, structure, statement);
       setUploadState("done");
       setUploadMsg(`Added ${plural(statement.count, "transaction")}.`);
@@ -112,7 +125,7 @@ export function Onboarding() {
 
       <form
         className="flex flex-col flex-1 mt-8"
-        onSubmit={(e) => { e.preventDefault(); if (step === "statement") finish(); else next(); }}
+        onSubmit={(e) => { e.preventDefault(); if (step === "statement") { if (!pending) finish(); } else next(); }}
       >
         {step === "payday" && (
           <section className="flex flex-col gap-2">
@@ -174,11 +187,11 @@ export function Onboarding() {
               Monera checks your spending against this each pay period. Most people start with 50 / 30 / 20 and adjust later.
             </p>
             <div className="mt-4 rounded-xl border border-border bg-card divide-y divide-border">
-              {SPLIT_ROWS.map(({ key, label, hint, swatch }) => (
+              {BUDGET_SPLIT_ROWS.map(({ key, label, hint }) => (
                 <div key={key} className="flex items-center gap-3 px-4 py-3">
                   <div className="flex-1 min-w-0">
                     <Label htmlFor={`ob-${key}`} className="flex items-center gap-2 text-base font-semibold">
-                      <span className={cn("size-2.5 rounded-sm", swatch)} aria-hidden />
+                      <span className={cn("size-2.5 rounded-sm", getCategorySwatchClass(label))} aria-hidden />
                       {label}
                     </Label>
                     <p className="text-sm text-muted-foreground mt-0.5">{hint}</p>
@@ -229,7 +242,11 @@ export function Onboarding() {
               className="hidden"
               onChange={(e) => { handleFile(e.target.files?.[0]); e.target.value = ""; }}
             />
-            {uploaded ? (
+            {pending ? (
+              <div className="mt-4">
+                <StatementCheck statement={pending} onAdd={addPending} onCancel={() => setPending(null)} cancelLabel="Choose another" />
+              </div>
+            ) : uploaded ? (
               <p className="mt-4 flex items-center gap-2 text-sm text-foreground" role="status">
                 <Check size={16} className="text-foreground" aria-hidden /> {uploadMsg || "Statement added."}
               </p>
@@ -238,11 +255,11 @@ export function Onboarding() {
                 <Button
                   type="button"
                   className="mt-4 h-12 self-start px-6"
-                  disabled={uploadState === "uploading"}
+                  disabled={uploadState === "reading" || uploadState === "uploading"}
                   onClick={() => fileRef.current?.click()}
                 >
-                  {uploadState === "uploading" ? (
-                    <><Loader2 size={16} className="mr-1.5 animate-spin" aria-hidden /> Adding…</>
+                  {uploadState === "reading" || uploadState === "uploading" ? (
+                    <><Loader2 size={16} className="mr-1.5 animate-spin" aria-hidden /> {uploadState === "reading" ? "Reading…" : "Adding…"}</>
                   ) : (
                     <><Upload size={16} className="mr-1.5" aria-hidden /> Choose a file</>
                   )}
@@ -259,7 +276,7 @@ export function Onboarding() {
         )}
 
         <div className="mt-auto pt-8 flex flex-col gap-3">
-          {step === "statement" && !uploaded && (
+          {step === "statement" && !uploaded && !pending && (
             <p className="text-center text-sm text-muted-foreground">
               No statement yet? You can add one later from Statements.
             </p>
@@ -270,7 +287,7 @@ export function Onboarding() {
                 Back
               </Button>
             )}
-            {step === "statement" ? (
+            {step === "statement" && pending ? null /* answer the check first, so a chosen statement is never skipped by accident */ : step === "statement" ? (
               <Button type="submit" variant={uploaded ? "default" : "outline"} className="h-12" disabled={finishing || !splitValid}>
                 {finishing && <Loader2 size={16} className="mr-1.5 animate-spin" aria-hidden />}
                 {uploaded ? "Go to my dashboard" : "Skip for now"}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -16,9 +16,10 @@ const sameList = (a: string[], b: string[]) => a.length === b.length && a.every(
 const incomeText = (n: number | undefined) => (n ? String(n) : "");
 
 /** Basics: payday, standing pay, budget split and the keywords that recognise pay. Mount with a `key` to reset. */
-export function DefaultsForm({ settings, updateSettings }: {
+export function DefaultsForm({ settings, updateSettings, onDirtyChange }: {
   settings: Settings;
   updateSettings: (change: SettingsChange) => Promise<void>;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const [payday, setPayday] = useState(String(settings.paydayOfMonth));
   const [split, setSplit] = useState(() => toSplitDraft(settings.defaultBudgetRule));
@@ -56,6 +57,12 @@ export function DefaultsForm({ settings, updateSettings }: {
       }))
     );
   };
+
+  // Tells the page about unsaved changes, so leaving can ask first.
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+    return () => onDirtyChange?.(false);
+  }, [dirty, onDirtyChange]);
 
   return (
     <div className="flex flex-col gap-4">

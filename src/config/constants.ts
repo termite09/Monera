@@ -39,6 +39,13 @@ export const DEFAULT_SETTINGS: Settings = {
 /** The categories a person can file spending under. */
 export const BUDGET_CATEGORIES: Exclude<Category, "Uncategorized">[] = ["Needs", "Wants", "Savings"];
 
+/** The three parts of a budget split, as onboarding and Settings describe them. */
+export const BUDGET_SPLIT_ROWS = [
+  { key: "needs", label: "Needs", hint: "Rent, groceries, bills, transport", placeholder: "50" },
+  { key: "wants", label: "Wants", hint: "Eating out, shopping, subscriptions", placeholder: "30" },
+  { key: "savings", label: "Savings", hint: "Money you put aside or invest", placeholder: "20" },
+] as const;
+
 export const MONTH_NAMES = [
   "January","February","March","April","May","June",
   "July","August","September","October","November","December"

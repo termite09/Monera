@@ -46,3 +46,25 @@ export function statementCoverage(coverage: StatementCoverage[], currency: strin
   }
   return { from: ranges[0].from, to, gaps };
 }
+
+/** What Monera knows about one statement file's dates. */
+export interface FileSpan {
+  coverage: StatementCoverage[];
+  /** Its first and last transaction dates ("YYYY-MM-DD"), or null when it has none. */
+  first: string | null;
+  last: string | null;
+}
+
+/**
+ * The days one statement covers, for the Statements list: when payments in
+ * the main currency settled, or, for a statement without Revolut's balance
+ * column, its first and last transaction. Null when nothing is known.
+ */
+export function statementDates(span: FileSpan | undefined, currency: string): DateRange | null {
+  if (!span) return null;
+  const own = span.coverage.filter((c) => c.currency === currency);
+  if (own.length > 0) {
+    return { from: own.reduce((m, c) => (c.from < m ? c.from : m), own[0].from), to: own.reduce((m, c) => (c.to > m ? c.to : m), own[0].to) };
+  }
+  return span.first && span.last ? { from: span.first, to: span.last } : null;
+}

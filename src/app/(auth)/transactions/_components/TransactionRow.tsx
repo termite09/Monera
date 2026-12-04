@@ -149,7 +149,7 @@ export const TransactionRow = memo(function TransactionRow({
             <button
               type="button"
               onClick={(e) => { stop(e); onCategory(tx); }}
-              aria-label={`Category of ${name}: ${tx.category === "Uncategorized" ? "none" : tx.category}. Change`}
+              aria-label={`Category of ${name}: ${tx.category}. Change`}
               className="-mx-1 -my-0.5 px-1 py-0.5 rounded-md hover:bg-secondary transition-colors"
             >
               <CategoryLabel tx={tx} />
@@ -192,7 +192,8 @@ function CategoryLabel({ tx }: { tx: Transaction }) {
     <span className={cn("text-xs font-medium whitespace-nowrap inline-flex items-center gap-1 sm:gap-1.5", getCategoryTextClass(tx.category))}>
       <span className={cn("size-2 rounded-sm shrink-0", getCategorySwatchClass(tx.category))} aria-hidden />
       {tx.category === "Uncategorized" ? (
-        <><span className="sm:hidden">None</span><span className="hidden sm:inline">No category</span></>
+        // The longest name: on a phone's narrow column it breaks over two lines rather than running into the amount.
+        <span className="whitespace-normal min-w-0 sm:whitespace-nowrap">Uncate&shy;gorized</span>
       ) : tx.category}
       {tx.categorySource === "override" && (
         <Pencil size={10} className="hidden sm:inline text-muted-foreground" aria-label="Set by you — rules won't change it" role="img" />

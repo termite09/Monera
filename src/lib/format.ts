@@ -55,9 +55,15 @@ const monthShortFormat = new Intl.DateTimeFormat("en-GB", { month: "short" });
 const weekdayShortFormat = new Intl.DateTimeFormat("en-GB", { weekday: "short" });
 const longDateFormat = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long" });
 
+/**
+ * "€1,234.50". Negative amounts read "−€45.00", with a true minus sign (U+2212)
+ * before the symbol, never "€-45.00". Anything that rounds to zero has no sign.
+ */
 export function formatCurrency(amount: number, currency?: string): string {
   const symbol = currency ? currencySymbol(currency) : displayCurrency;
-  return `${symbol}${moneyFormat.format(amount)}`;
+  const digits = moneyFormat.format(Math.abs(amount));
+  const negative = amount < 0 && digits !== moneyFormat.format(0);
+  return `${negative ? "\u2212" : ""}${symbol}${digits}`;
 }
 
 // en-GB abbreviates September as "Sept"; every other month is three letters.
@@ -130,4 +136,10 @@ export function ordinal(n: number): string {
 
 export function plural(n: number, word: string): string {
   return `${n} ${word}${n === 1 ? "" : "s"}`;
+}
+
+/** "1 Nov – 29 Nov 2026", "24 Dec 2025 – 31 Jan 2026", or "5 Mar 2026": a span that stands alone, so it names the year. */
+export function formatDateSpan(from: string, to: string): string {
+  if (from === to) return formatDate(to);
+  return from.slice(0, 4) === to.slice(0, 4) ? `${formatShortDate(from)} – ${formatDate(to)}` : `${formatDate(from)} – ${formatDate(to)}`;
 }

@@ -35,6 +35,12 @@ test.describe("statements", () => {
     await expect(page.getByText("Cafe Nero")).toBeVisible();
   });
 
+  test("lists each statement by the days it covers", async ({ page }) => {
+    // Its rows settle from 5 Mar to 14 Jun; the file name and upload day move underneath.
+    await expect(page.getByText("5 Mar – 14 Jun 2026", { exact: true })).toBeVisible();
+    await expect(page.getByText(/^revolut-2026-06\.csv · added /)).toBeVisible();
+  });
+
   test("cancelling the preview saves nothing", async ({ page, drive }) => {
     await chooseFile(page, csvFile("june-extra.csv", NEW_STATEMENT));
     await page.getByRole("button", { name: "Cancel" }).click();
@@ -72,7 +78,7 @@ test.describe("statements", () => {
     await expect(page.getByText("copy-of-june.csv")).toBeVisible();
 
     await page.getByRole("link", { name: "Transactions" }).click();
-    await expect(page.getByText(/\d+ transactions? · /)).toHaveText("4 transactions · €187.99");
+    await expect(page.getByText(/\d+ transactions? · /)).toHaveText("4 transactions · Spent €187.99");
   });
 
   test("removes a statement after confirming", async ({ page, drive }) => {

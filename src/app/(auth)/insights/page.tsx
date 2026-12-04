@@ -2,7 +2,7 @@
 
 import { useState, useMemo } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { toast } from "sonner";
+import { notifyUndo } from "@/lib/notify";
 import { PageShell } from "@/components/layout/PageShell";
 import { Header } from "@/components/layout/Header";
 import { ErrorState } from "@/components/layout/ErrorState";
@@ -10,7 +10,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { AppTour } from "@/components/onboarding/AppTour";
 import { useAppData } from "@/contexts/AppDataContext";
 import { useToday } from "@/hooks/useToday";
-import { buildPeriodInsights, detectSubscriptions, groupByMerchant } from "@/lib/insights";
+import { buildPeriodInsights, detectSubscriptions, groupByMerchant, isHiddenName, withoutHidden } from "@/lib/insights";
 import { addMonths, getCurrentPeriodKey, getPeriodRange, inRange, parseDateStr, toDateStr } from "@/lib/periods";
 import { addOnce, roundMoney } from "@/lib/utils";
 import { Segmented, TabPanel } from "@/components/ui/segmented";
@@ -26,7 +26,7 @@ const INSIGHTS_SLIDES = [
   },
   {
     title: "Dig into the detail",
-    body: "Subscriptions lists your bills and the regular charges Monera found. Year shows the whole year by pay period.",
+    body: "Bills & subscriptions lists your bills and the regular charges Monera found. Year shows the whole year by pay period.",
   },
 ];
 
@@ -34,7 +34,7 @@ type InsightsTab = "merchants" | "subscriptions" | "year";
 
 const INSIGHTS_TABS: { value: InsightsTab; label: string }[] = [
   { value: "merchants", label: "Merchants" },
-  { value: "subscriptions", label: "Subscriptions" },
+  { value: "subscriptions", label: "Bills & subscriptions" },
   { value: "year", label: "Year" },
 ];
 
@@ -77,8 +77,9 @@ export default function InsightsPage() {
     return roundMoney(due.reduce((s, t) => s + t.amount, 0));
   }, [bills, today, paydayOfMonth]);
 
-  // Every bill charged so far, for "paid since" on Subscriptions.
-  const billsPaid = useMemo(() => bills(billsStart, today), [bills, billsStart, today]);
+  // Every bill charged so far, for "paid since" on Subscriptions: charges the
+  // statement also shows count too, since this is the bill's own history.
+  const billsPaid = useMemo(() => bills(billsStart, today, { evenIfInStatement: true }), [bills, billsStart, today]);
 
   const insights = useMemo(
     () => buildPeriodInsights(currentTxs, periodKey, paydayOfMonth, parseDateStr(today)),
@@ -94,7 +95,7 @@ export default function InsightsPage() {
     return groupByMerchant(spending);
   }, [currentTxs, periodKey, paydayOfMonth]);
   const hiddenMerchants = useMemo(() => settings.hiddenMerchants ?? [], [settings.hiddenMerchants]);
-  const merchants = useMemo(() => allMerchants.filter((m) => !hiddenMerchants.includes(m.name)), [allMerchants, hiddenMerchants]);
+  const merchants = useMemo(() => withoutHidden(allMerchants, hiddenMerchants), [allMerchants, hiddenMerchants]);
   // Merchant rows are charges; "spent" takes refunds off. The gap is shown so the two add up.
   const charged = roundMoney(allMerchants.reduce((s, m) => s + m.total, 0));
   const refunded = roundMoney(charged - insights.spending);
@@ -102,7 +103,7 @@ export default function InsightsPage() {
   // Subscriptions span all history, not just the selected period.
   const allSubscriptions = useMemo(() => detectSubscriptions(transactions), [transactions]);
   const subscriptions = useMemo(
-    () => allSubscriptions.filter((s) => !settings.excludedSubscriptions?.includes(s.name)),
+    () => withoutHidden(allSubscriptions, settings.excludedSubscriptions ?? []),
     [allSubscriptions, settings.excludedSubscriptions]
   );
 
@@ -110,16 +111,15 @@ export default function InsightsPage() {
   // straight away along with what hiding does (and doesn't) change.
   type HiddenList = "hiddenMerchants" | "excludedSubscriptions";
   const show = (list: HiddenList, name: string) =>
-    updateSettings((s) => ({ ...s, [list]: (s[list] ?? []).filter((n) => n !== name) })).catch(() => {});
+    updateSettings((s) => ({ ...s, [list]: (s[list] ?? []).filter((n) => !isHiddenName(n, [name])) })).catch(() => {});
   const showAll = (list: HiddenList) => updateSettings((s) => ({ ...s, [list]: [] })).catch(() => {});
   const hide = (list: HiddenList, name: string) => {
     updateSettings((s) => ({ ...s, [list]: addOnce(s[list], name) })).catch(() => {});
-    toast(`${name} hidden`, {
-      description: list === "hiddenMerchants" ? "It still counts in your spending totals." : "Your spending figures don't change.",
-      action: { label: "Undo", onClick: () => show(list, name) },
-      // Long enough to read and reach for Undo.
-      duration: 8000,
-    });
+    notifyUndo(
+      `${name} hidden`,
+      () => show(list, name),
+      list === "hiddenMerchants" ? "It still counts in your spending totals." : "Your spending figures don't change."
+    );
   };
   // Only the hidden ones that would otherwise be listed.
   const hiddenSubscriptions = allSubscriptions.filter((s) => !subscriptions.includes(s)).map((s) => s.name);
@@ -157,7 +157,7 @@ export default function InsightsPage() {
               <Skeleton className="h-24 w-full" />
               <Skeleton className="h-48 w-full" />
             </div>
-          ) : (
+          ) : txError && transactions.length === 0 ? null /* the error above says why; "no spending" would mislead */ : (
             <>
               {tab === "merchants" && (
                 <MerchantsTab
@@ -181,6 +181,7 @@ export default function InsightsPage() {
                   subscriptions={subscriptions}
                   transactions={transactions}
                   today={today}
+                  currentPeriodKey={getCurrentPeriodKey(paydayOfMonth)}
                   hiddenNames={hiddenSubscriptions}
                   onHide={(name) => hide("excludedSubscriptions", name)}
                   onShow={(name) => show("excludedSubscriptions", name)}

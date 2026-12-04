@@ -84,7 +84,7 @@ export function WeekdayChart({ data, onDayClick, emptyLabel }: WeekdayChartProps
               type="button"
               onClick={() => onDayClick(entry)}
               aria-label={`${spoken}. Show transactions`}
-              className={cn(cls, "hover:text-foreground hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring")}
+              className={cn(cls, "relative after:absolute after:inset-x-0 after:-inset-y-2.5 after:content-[''] hover:text-foreground hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring")}
             >
               {entry.day}
             </button>

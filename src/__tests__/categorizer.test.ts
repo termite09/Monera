@@ -75,3 +75,24 @@ describe("applyCategorizationRules", () => {
     expect(result.categorySource).toBe("manual");
   });
 });
+
+describe("money in from other people, with no salary keywords set", () => {
+  const deposit = (description: string, amount: number): Transaction => ({
+    id: description, date: "2026-04-01", description, amount, type: "income", currency: "EUR",
+    category: "Uncategorized", source: "statement", categorySource: "auto", excluded: false,
+  });
+
+  it("never treats pay as a repayment, judged against the pay the user expects", () => {
+    const [pay, friend] = applyCategorizationRules(
+      [deposit("Payment from Employer Ltd", 2100), deposit("Transfer from a friend", 15)],
+      [], {}, { repaymentsReduceSpending: true, expectedPay: 2000 }
+    );
+    expect(pay.category).toBe("Uncategorized");
+    expect(friend.category).toBe("Wants");
+  });
+
+  it("works as before when no pay is expected", () => {
+    const [big] = applyCategorizationRules([deposit("Transfer from a friend", 2100)], [], {}, { repaymentsReduceSpending: true });
+    expect(big.category).toBe("Wants");
+  });
+});

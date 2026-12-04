@@ -3,6 +3,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
+import { BUDGET_SPLIT_ROWS } from "@/config/constants";
 
 /** Needs / Wants / Savings percentages as typed (strings, so a field can be empty mid-edit). */
 export interface SplitDraft {
@@ -28,12 +29,6 @@ export const splitTotal = (d: SplitDraft) => {
   return s.needs + s.wants + s.savings;
 };
 
-const ROWS = [
-  { key: "needs", label: "Needs", hint: "rent, groceries, bills, transport", placeholder: "50" },
-  { key: "wants", label: "Wants", hint: "eating out, shopping, subscriptions", placeholder: "30" },
-  { key: "savings", label: "Savings", hint: "money you put aside or invest", placeholder: "20" },
-] as const;
-
 /** The three percentage fields and their running total. */
 export function BudgetSplitFields({ idPrefix, value, onChange, showHints = false }: {
   idPrefix: string;
@@ -44,12 +39,12 @@ export function BudgetSplitFields({ idPrefix, value, onChange, showHints = false
   const total = splitTotal(value);
   return (
     <>
-      {ROWS.map(({ key, label, hint, placeholder }, i) => (
+      {BUDGET_SPLIT_ROWS.map(({ key, label, hint, placeholder }, i) => (
         <Fragment key={key}>
           {i > 0 && <Separator />}
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={`${idPrefix}-${key}`}>
-              {label} %{showHints && <span className="font-normal text-muted-foreground"> · {hint}</span>}
+              {label} %{showHints && <span className="font-normal text-muted-foreground"> · {hint.toLowerCase()}</span>}
             </Label>
             <Input
               id={`${idPrefix}-${key}`}

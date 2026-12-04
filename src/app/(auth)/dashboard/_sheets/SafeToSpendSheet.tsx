@@ -60,7 +60,7 @@ export function SafeToSpendSheet({ safeInfo }: Props) {
         )}
 
         <p className="text-xs text-muted-foreground">
-          What&apos;s left of your pay once your spending so far, what you&apos;ve saved, and the bills still to come before payday are taken out.
+          Your pay, minus your spending so far, what you&apos;ve saved, and the bills still to come before payday.
         </p>
       </div>
     </>

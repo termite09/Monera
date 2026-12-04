@@ -4,7 +4,7 @@ import { Settings } from "@/types";
 import { DriveStructure, readAppFile, updateAppFile } from "@/lib/google/folders";
 import { DEFAULT_SETTINGS } from "@/config/constants";
 import { DriveAuthError } from "@/lib/errors";
-import { notifySaveFailed } from "@/lib/notify";
+import { notifySaveFailed, refuseSaveSignedOut } from "@/lib/notify";
 import { migrateSettings } from "@/lib/migrateSettings";
 import { useWriteQueue } from "@/hooks/useWriteQueue";
 
@@ -33,7 +33,8 @@ export function useSettings(accessToken: string | undefined, structure: DriveStr
 
   const updateSettings = useCallback(
     (change: SettingsChange): Promise<void> => {
-      if (!accessToken || !fileId) return Promise.resolve();
+      // Without a token nothing can be written: refuse, never report "Saved".
+      if (!accessToken || !fileId) return refuseSaveSignedOut();
       // Saving before the real settings have loaded would write the defaults
       // over them (bills, budgets, keywords), so refuse instead.
       if (!qc.getQueryData(queryKey)) {

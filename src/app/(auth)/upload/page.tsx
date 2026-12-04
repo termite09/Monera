@@ -6,13 +6,13 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Upload, FileText, CheckCircle, AlertCircle, Trash2, Loader2, X } from "lucide-react";
 import { PageShell } from "@/components/layout/PageShell";
 import { Card, CardContent } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
 import { useAppData } from "@/contexts/AppDataContext";
 import { deleteFile } from "@/lib/google/drive";
 import { listStatementFiles } from "@/lib/google/folders";
 import { readStatement, saveStatement, statementErrorMessage, type StatementPreview } from "@/lib/statements";
-import { formatDate, formatDateRange, formatShortDate, plural } from "@/lib/format";
+import { formatDate, formatDateRange, formatDateSpan, plural } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { StatementCheck } from "@/components/statements/StatementCheck";
 import { RevolutExportHelp } from "@/components/onboarding/RevolutExportHelp";
 import { LoadMore } from "@/components/ui/LoadMore";
 
@@ -21,7 +21,7 @@ const PAGE_SIZE = 5;
 type Status = { kind: "idle" } | { kind: "working" | "success" | "error"; message: string };
 
 export default function UploadPage() {
-  const { accessToken, structure, settings, coverage, updateSettings, refetch } = useAppData();
+  const { accessToken, structure, settings, coverage, statementDatesOf, updateSettings, refetch } = useAppData();
   const qc = useQueryClient();
   const [dragging, setDragging] = useState(false);
   const [status, setStatus] = useState<Status>({ kind: "idle" });
@@ -147,27 +147,7 @@ export default function UploadPage() {
         </button>
 
         {/* Preview — confirm before writing to Drive */}
-        {pending && (
-          <Card className="border-primary/40">
-            <CardContent className="p-4 flex flex-col gap-3">
-              <div>
-                <p className="text-sm font-semibold text-foreground">
-                  Found <span className="font-mono tabular-nums">{pending.count}</span> transaction{pending.count === 1 ? "" : "s"}
-                  {pending.from && pending.to && <> from {formatShortDate(pending.from)} to {formatShortDate(pending.to)}</>}
-                </p>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  {pending.name}
-                  {pending.skipped > 0 && ` · ${plural(pending.skipped, "row")} we couldn't read will be skipped`}
-                  . Transactions you&apos;ve already added won&apos;t be counted twice.
-                </p>
-              </div>
-              <div className="flex gap-2">
-                <Button onClick={confirmImport} className="flex-1 sm:flex-none">Add to Monera</Button>
-                <Button variant="outline" onClick={() => setPending(null)}>Cancel</Button>
-              </div>
-            </CardContent>
-          </Card>
-        )}
+        {pending && <StatementCheck statement={pending} onAdd={confirmImport} onCancel={() => setPending(null)} />}
 
         <RevolutExportHelp />
 
@@ -223,12 +203,28 @@ export default function UploadPage() {
                 <p className="text-sm text-muted-foreground text-center py-4">No statements added yet</p>
               ) : (
                 <div className="divide-y divide-border">
-                  {visibleFiles.map((file) => (
+                  {visibleFiles.map((file) => {
+                    // The days it covers say more than when it was added (newer iPhone exports have random names).
+                    const dates = statementDatesOf(file.id);
+                    return (
                     <div key={file.id} className="flex items-center gap-3 py-3 px-2">
                       <FileText size={16} className="text-muted-foreground shrink-0" aria-hidden />
                       <div className="flex-1 min-w-0">
-                        <p className="text-sm text-foreground truncate">{file.name}</p>
-                        <p className="text-xs text-muted-foreground">{formatDate(file.createdTime)}</p>
+                        {dates ? (
+                          <>
+                            <p className="text-sm font-medium text-foreground">{formatDateSpan(dates.from, dates.to)}</p>
+                            {/* Long file names shorten; the day it was added always shows. */}
+                            <p className="text-xs text-muted-foreground flex min-w-0">
+                              <span className="truncate">{file.name}</span>
+                              <span className="shrink-0 whitespace-pre"> · added {formatDate(file.createdTime)}</span>
+                            </p>
+                          </>
+                        ) : (
+                          <>
+                            <p className="text-sm text-foreground truncate">{file.name}</p>
+                            <p className="text-xs text-muted-foreground">{formatDate(file.createdTime)}</p>
+                          </>
+                        )}
                       </div>
                       {confirmDeleteId === file.id ? (
                         <button type="button"
@@ -249,7 +245,8 @@ export default function UploadPage() {
                         </button>
                       )}
                     </div>
-                  ))}
+                    );
+                  })}
                   <LoadMore remaining={existingFiles.length - visibleFiles.length} onClick={() => setPage((p) => p + 1)} className="rounded-md" />
                 </div>
               )}

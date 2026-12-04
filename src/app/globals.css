@@ -144,6 +144,17 @@ body {
   }
 }
 
+/* Toasts sit above the bottom bar wherever it shows (below lg), not just on
+   the phone widths Sonner's own mobile offset covers (600px and under). */
+:root {
+  --toast-bottom: calc(5rem + env(safe-area-inset-bottom));
+}
+@media (min-width: 64rem) {
+  :root {
+    --toast-bottom: 16px;
+  }
+}
+
 .safe-area-pb {
   padding-bottom: env(safe-area-inset-bottom);
 }

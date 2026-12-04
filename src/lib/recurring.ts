@@ -1,13 +1,14 @@
 import { Transaction, RecurringPayment } from "@/types";
-import { getPeriodBounds, getPeriodKey, getPeriodRange, parseDateStr, periodKeysBetween, toDateStr, clampDayToMonth } from "@/lib/periods";
+import { getPeriodBounds, getPeriodKey, getPeriodRange, parseDateStr, periodKeysBetween, toDateStr, clampDayToMonth, MS_PER_DAY } from "@/lib/periods";
 import { formatMonthYear } from "@/lib/format";
 import { generateId } from "@/lib/utils";
+import { sameChargeName } from "@/lib/insights";
 
 /**
  * Expands configured recurring payments into synthetic expense transactions
- * for a given budget period. These are paid outside the imported account (from
- * another bank) so they never appear in a statement — we generate one occurrence
- * per period.
+ * for a given budget period, one occurrence per period. Bills are mostly paid
+ * outside the imported account; one that also shows in a statement is dropped
+ * later, by billsBetween.
  */
 export function getRecurringTransactions(
   recurring: RecurringPayment[],
@@ -50,9 +51,7 @@ export function getRecurringTransactions(
 /**
  * Recurring occurrences across an arbitrary date span — generated per payday
  * period the span overlaps, then clamped to `[from, to]` (inclusive, date-only)
- * and de-duped by id. Used by the transactions page (custom range + cross-period
- * search) and the year overview, so recurring bills appear consistently
- * wherever spending is shown over more than one period.
+ * and de-duped by id. Screens get bills through billsBetween, which uses this.
  */
 export function getRecurringInRange(
   recurring: RecurringPayment[],
@@ -88,18 +87,50 @@ export function billsStartDate(transactions: Transaction[], paydayOfMonth: numbe
   return getPeriodRange(getPeriodKey(first, paydayOfMonth), paydayOfMonth).from;
 }
 
-/** The bills falling between `from` and `to` ("YYYY-MM-DD", inclusive), never before `start`. */
+const PAID_IN_STATEMENT_DAYS = 3;
+const daysApart = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / MS_PER_DAY;
+
+/**
+ * Bills are meant for payments made outside the imported account, but a bill
+ * can also appear in the statement (a bank's own plan fee, say). The statement
+ * row is the real payment, so that occurrence of the bill is left out. Matched
+ * on all three: the same amount to the cent, within a few days, and a word of
+ * the bill's name in the description, so an unrelated purchase that happens to
+ * cost the same never hides a bill. Each statement row covers one occurrence.
+ */
+function withoutPaidInStatement(bills: Transaction[], statement: Transaction[]): Transaction[] {
+  const candidates = statement.filter((t) => t.source === "statement" && t.type === "expense" && !t.excluded);
+  if (candidates.length === 0) return bills;
+  const used = new Set<Transaction>();
+  return bills.filter((b) => {
+    const paid = candidates.find((t) =>
+      !used.has(t) &&
+      Math.round(t.amount * 100) === Math.round(b.amount * 100) &&
+      daysApart(t.date, b.date) <= PAID_IN_STATEMENT_DAYS &&
+      sameChargeName(t.description, b.description)
+    );
+    if (!paid) return true;
+    used.add(paid);
+    return false;
+  });
+}
+
+/**
+ * The bills falling between `from` and `to` ("YYYY-MM-DD", inclusive), never
+ * before `start`, minus any occurrence the statement already shows as paid.
+ */
 export function billsBetween(
   recurring: RecurringPayment[],
   from: string,
   to: string,
   start: string,
   paydayOfMonth: number,
-  currency: string
+  currency: string,
+  statement: Transaction[] = []
 ): Transaction[] {
   const first = from > start ? from : start;
   if (first > to) return [];
-  return getRecurringInRange(recurring, parseDateStr(first), parseDateStr(to), paydayOfMonth, currency);
+  return withoutPaidInStatement(getRecurringInRange(recurring, parseDateStr(first), parseDateStr(to), paydayOfMonth, currency), statement);
 }
 
 /** "Sep 2025 – Mar 2026", "From Sep 2025", "Until Mar 2026", or null when a bill applies to every period. */
@@ -108,4 +139,11 @@ export function billPeriodLabel(r: Pick<RecurringPayment, "startMonth" | "endMon
   if (r.startMonth) return `From ${formatMonthYear(r.startMonth)}`;
   if (r.endMonth) return `Until ${formatMonthYear(r.endMonth)}`;
   return null;
+}
+
+/** Where a bill stands in a pay period: not started yet, charging, or finished. */
+export function billStatus(r: Pick<RecurringPayment, "startMonth" | "endMonth">, periodKey: string): "upcoming" | "active" | "ended" {
+  if (r.startMonth && periodKey < r.startMonth) return "upcoming";
+  if (r.endMonth && periodKey > r.endMonth) return "ended";
+  return "active";
 }

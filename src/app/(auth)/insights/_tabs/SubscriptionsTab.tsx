@@ -8,7 +8,7 @@ import { getCategoryTextClass, getCategorySwatchClass } from "@/lib/categories";
 import { cn, roundMoney } from "@/lib/utils";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { merchantKey, monthlyCost, type Subscription } from "@/lib/insights";
-import { billPeriodLabel } from "@/lib/recurring";
+import { billPeriodLabel, billStatus } from "@/lib/recurring";
 import { HiddenItems } from "../_components/HiddenItems";
 
 /** A hidden subscription leaves the monthly total on this card, but not your spending. */
@@ -23,6 +23,8 @@ interface Props {
   transactions: Transaction[];
   /** "YYYY-MM-DD" */
   today: string;
+  /** The running pay period, for telling current bills from ended or future ones. */
+  currentPeriodKey: string;
   /** How many detected subscriptions are currently hidden. */
   /** Detected subscriptions the user has hidden. */
   hiddenNames: string[];
@@ -31,7 +33,7 @@ interface Props {
   onShowAll: () => void;
 }
 
-export function SubscriptionsTab({ recurringPayments, billsPaid, subscriptions, transactions, today, hiddenNames, onHide, onShow, onShowAll }: Props) {
+export function SubscriptionsTab({ recurringPayments, billsPaid, subscriptions, transactions, today, currentPeriodKey, hiddenNames, onHide, onShow, onShowAll }: Props) {
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
   // Hiding removes the row that had focus; the heading takes it instead of the page.
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -55,7 +57,9 @@ export function SubscriptionsTab({ recurringPayments, billsPaid, subscriptions, 
   const thisYear = (date: string) => date.slice(0, 4) === today.slice(0, 4);
   const since = (date: string) => (thisYear(date) ? formatMonthShort(date) : formatMonthYear(date.slice(0, 7)));
 
-  const billsMonthly = roundMoney(recurringPayments.reduce((s, p) => s + p.amount, 0));
+  // The monthly total only counts bills charging now, not ended or future ones.
+  const activeBills = recurringPayments.filter((p) => billStatus(p, currentPeriodKey) === "active");
+  const billsMonthly = roundMoney(activeBills.reduce((s, p) => s + p.amount, 0));
   const subsMonthly = roundMoney(subscriptions.reduce((s, sub) => s + monthlyCost(sub), 0));
 
   return (
@@ -65,7 +69,7 @@ export function SubscriptionsTab({ recurringPayments, billsPaid, subscriptions, 
           <CardTitle className="flex items-center gap-2 text-lg font-semibold text-foreground">
             <CalendarClock size={13} aria-hidden /> <h2>Your regular bills</h2>
           </CardTitle>
-          {recurringPayments.length > 1 && (
+          {activeBills.length > 1 && (
             <span className="text-xs text-muted-foreground">
               <span className="font-mono tabular-nums">{formatCurrency(billsMonthly)}</span> a month
             </span>
@@ -92,7 +96,9 @@ export function SubscriptionsTab({ recurringPayments, billsPaid, subscriptions, 
                           <span className="text-xs text-muted-foreground bg-secondary px-1.5 py-0.5 rounded-md shrink-0">{badge}</span>
                         )}
                       </div>
-                      <p className="text-xs text-muted-foreground mt-0.5 max-w-[65ch]">Due on the {ordinal(p.dayOfMonth)}</p>
+                      <p className="text-xs text-muted-foreground mt-0.5 max-w-[65ch]">
+                        {{ active: `Due on the ${ordinal(p.dayOfMonth)}`, upcoming: "Not started yet", ended: "Ended" }[billStatus(p, currentPeriodKey)]}
+                      </p>
                     </div>
                     <span className="text-right shrink-0">
                       <span className="block text-sm font-medium tabular-nums text-foreground font-mono">

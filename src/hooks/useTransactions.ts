@@ -1,19 +1,21 @@
 import { useCallback, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Transaction, Category, CategoryRule, Settings, StatementCoverage } from "@/types";
+import { Transaction, Category, CategoryRule, Settings, StatementCoverage, CurrencyExchange } from "@/types";
 import { DriveStructure, listStatementFiles, readAppFile, updateAppFile } from "@/lib/google/folders";
 import { readFile, writeFile } from "@/lib/google/drive";
 import { parseCSV } from "@/lib/parser";
-import { applyCategorizationRules } from "@/lib/categorizer";
 import { filterInternalTransfers } from "@/lib/transfers";
-import { isLeftOut, mergeTransactions } from "@/lib/dedup";
+import { mergeTransactions, nextExcludedIds } from "@/lib/dedup";
 import { DriveAuthError } from "@/lib/errors";
 import { currencyCode } from "@/lib/format";
+import type { FileSpan } from "@/lib/coverage";
 import { generateId } from "@/lib/utils";
+import { expectedPayOf, userChangesApplier } from "@/lib/pipeline";
 import { useWriteQueue } from "@/hooks/useWriteQueue";
+import { refuseSaveSignedOut } from "@/lib/notify";
 
 /** A statement file, parsed: its transactions, the payments it shows as cancelled, and what it covers. */
-type ParsedFile = { transactions: Transaction[]; cancelled: string[]; coverage: StatementCoverage[] };
+type ParsedFile = { transactions: Transaction[]; cancelled: string[]; coverage: StatementCoverage[]; exchanges: CurrencyExchange[] };
 type ParseCache = Record<string, ParsedFile>;
 type Overrides = Record<string, Category>;
 export type NewTransaction = Omit<Transaction, "id" | "source" | "categorySource">;
@@ -21,6 +23,10 @@ export type NewTransaction = Omit<Transaction, "id" | "source" | "categorySource
 interface TxData {
   rawTxs: Transaction[];
   coverage: StatementCoverage[];
+  /** Each statement file's dates, by file id. */
+  fileSpans: Record<string, FileSpan>;
+  /** Money exchanged out of a currency, from every statement (copies included; exchangedOut counts each once). */
+  exchanges: CurrencyExchange[];
   overrides: Overrides;
   excludedIds: string[];
 }
@@ -33,7 +39,9 @@ interface TxData {
 //     reverted payments cancel pending copies, vault moves paired, and each
 //     entry stores { transactions, cancelled, coverage } instead of a bare list.
 //     (v5 was used briefly with a different entry shape, so it's skipped.)
-const CACHE_VERSION = "v6";
+// v7: ATM withdrawals counted; match keys stored as text instead of a hash.
+// v8: entries also list currency exchanges (shown as a note, never counted).
+const CACHE_VERSION = "v8";
 
 /**
  * A cached entry, if it has the shape this version expects. The cache only
@@ -42,11 +50,12 @@ const CACHE_VERSION = "v6";
  */
 export function fromCache(entry: unknown): ParsedFile | null {
   if (!entry || typeof entry !== "object" || !Array.isArray((entry as ParsedFile).transactions)) return null;
-  const { transactions, cancelled, coverage } = entry as Partial<ParsedFile>;
+  const { transactions, cancelled, coverage, exchanges } = entry as Partial<ParsedFile>;
   return {
     transactions: transactions as Transaction[],
     cancelled: Array.isArray(cancelled) ? cancelled : [],
     coverage: Array.isArray(coverage) ? coverage : [],
+    exchanges: Array.isArray(exchanges) ? exchanges : [],
   };
 }
 
@@ -55,6 +64,8 @@ function cacheKey(f: { id: string; size?: string }): string {
 }
 
 const NO_COVERAGE: StatementCoverage[] = [];
+const NO_SPANS: Record<string, FileSpan> = {};
+const NO_EXCHANGES: CurrencyExchange[] = [];
 
 const without = <T,>(record: Record<string, T>, ids: Set<string>) =>
   Object.fromEntries(Object.entries(record).filter(([id]) => !ids.has(id)));
@@ -81,8 +92,8 @@ async function loadTxData(accessToken: string, structure: DriveStructure): Promi
     csvFiles.map(async (f, i): Promise<ParsedFile> => {
       const cached = fromCache(cache[liveKeys[i]]);
       if (cached) return cached;
-      const { transactions, cancelled = [], coverage = [] } = parseCSV(await readFile(accessToken, f.id));
-      return { transactions, cancelled, coverage };
+      const { transactions, cancelled = [], coverage = [], exchanges = [] } = parseCSV(await readFile(accessToken, f.id));
+      return { transactions, cancelled, coverage, exchanges };
     })
   );
   const nextCache: ParseCache = Object.fromEntries(liveKeys.map((key, i) => [key, parsed[i]]));
@@ -101,7 +112,11 @@ async function loadTxData(accessToken: string, structure: DriveStructure): Promi
 
   // Overrides for transactions that aren't loaded (a removed statement) are kept
   // on purpose: adding that statement again brings its categories back.
-  return { rawTxs, coverage: parsed.flatMap((p) => p.coverage), overrides, excludedIds };
+  const fileSpans = Object.fromEntries(csvFiles.map((f, i): [string, FileSpan] => {
+    const dates = parsed[i].transactions.map((t) => t.date).sort();
+    return [f.id, { coverage: parsed[i].coverage, first: dates[0] ?? null, last: dates[dates.length - 1] ?? null }];
+  }));
+  return { rawTxs, coverage: parsed.flatMap((p) => p.coverage), fileSpans, exchanges: parsed.flatMap((p) => p.exchanges), overrides, excludedIds };
 }
 
 export function useTransactions(
@@ -123,23 +138,25 @@ export function useTransactions(
   });
 
   const data = query.data;
-  const { selfTransferKeywords, savingsVaultKeywords, salaryKeywords, repaymentsReduceSpending } = settings;
+  const { selfTransferKeywords, savingsVaultKeywords, salaryKeywords, repaymentsReduceSpending, defaultIncome, monthlyBudgets } = settings;
+  const expectedPay = useMemo(() => expectedPayOf({ defaultIncome, monthlyBudgets }), [defaultIncome, monthlyBudgets]);
   /**
    * Applies rules and the user's own changes (category moves, leave-outs). Also
    * used for bills, which are made from Settings rather than loaded, so a bill
    * can be moved or left out for one period like any other transaction.
    */
-  const applyUserChanges = useCallback(
-    (txs: Transaction[]): Transaction[] => {
-      if (!data) return txs;
-      const excluded = new Set(data.excludedIds);
-      return applyCategorizationRules(txs, rules, data.overrides, {
-        savingsKeywords: savingsVaultKeywords,
-        repaymentsReduceSpending,
-        salaryKeywords,
-      }).map((tx) => (isLeftOut(tx, excluded) ? { ...tx, excluded: true } : tx));
-    },
-    [data, rules, savingsVaultKeywords, repaymentsReduceSpending, salaryKeywords]
+  const applyUserChanges = useMemo(
+    (): ((txs: Transaction[]) => Transaction[]) =>
+      data
+        ? userChangesApplier({
+            rules,
+            overrides: data.overrides,
+            excludedIds: data.excludedIds,
+            settings: { savingsVaultKeywords, repaymentsReduceSpending, salaryKeywords },
+            expectedPay,
+          })
+        : (txs) => txs,
+    [data, rules, savingsVaultKeywords, repaymentsReduceSpending, salaryKeywords, expectedPay]
   );
 
   /** The ids plus any each transaction had in other exports, so undoing a change clears it everywhere. */
@@ -171,7 +188,8 @@ export function useTransactions(
    */
   const mutate = useCallback(
     (optimistic: (d: TxData) => TxData, write: (token: string, s: DriveStructure) => Promise<unknown>): Promise<void> => {
-      if (!accessToken || !structure) return Promise.resolve();
+      // Without a token nothing can be written: refuse, never report "Saved".
+      if (!accessToken || !structure) return refuseSaveSignedOut();
       return save(optimistic, () => write(accessToken, structure).then(() => undefined));
     },
     [accessToken, structure, save]
@@ -253,10 +271,8 @@ export function useTransactions(
     (ids: string[], shouldExclude: boolean) => {
       if (ids.length === 0) return Promise.resolve();
       const idSet = withAliases(ids);
-      const apply = (all: string[]) => {
-        const rest = all.filter((id) => !idSet.has(id));
-        return shouldExclude ? [...rest, ...ids] : rest;
-      };
+      // Every copy of a merged payment is listed, or it would still count.
+      const apply = (all: string[]) => nextExcludedIds(all, idSet, shouldExclude);
       return mutate(
         (d) => ({ ...d, excludedIds: apply(d.excludedIds) }),
         (token, s) => updateAppFile<string[]>(token, s.fileIds.excludedTransactions, apply)
@@ -287,6 +303,10 @@ export function useTransactions(
     transactions,
     /** What each statement covers, for spotting missing ones. */
     coverage: data?.coverage ?? NO_COVERAGE,
+    /** Each statement file's dates, by file id, for the Statements list. */
+    fileSpans: data?.fileSpans ?? NO_SPANS,
+    /** Money exchanged out of a currency, for the dashboard's note. */
+    exchanges: data?.exchanges ?? NO_EXCHANGES,
     applyUserChanges,
     isLoading: query.isPending,
     hasLoaded: query.isSuccess,

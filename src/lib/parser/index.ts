@@ -5,9 +5,10 @@ import { splitCsvLine, csvLines, parseMoney } from "./csv";
 import { occurrenceId } from "@/lib/utils";
 
 // Find the first header index whose name contains any of the candidates
-function findCol(headers: string[], candidates: string[]): number {
+// (and none of `unless`, so "value" never picks up a "Value Date" column).
+function findCol(headers: string[], candidates: string[], unless: string[] = []): number {
   for (const cand of candidates) {
-    const idx = headers.findIndex((h) => h.includes(cand));
+    const idx = headers.findIndex((h) => h.includes(cand) && !unless.some((u) => h.includes(u)));
     if (idx >= 0) return idx;
   }
   return -1;
@@ -23,7 +24,7 @@ function parseGenericCSV(lines: string[]): ParsedCSV {
 
   const dateIdx = findCol(headers, ["completed date", "transaction date", "date posted", "posted", "date"]);
   const descIdx = findCol(headers, ["description", "name", "details", "merchant", "payee", "narrative", "reference", "memo"]);
-  const amountIdx = findCol(headers, ["amount", "value"]);
+  const amountIdx = findCol(headers, ["amount", "value"], ["date"]);
   const debitIdx = findCol(headers, ["debit", "paid out", "money out", "withdrawal"]);
   const creditIdx = findCol(headers, ["credit", "paid in", "money in", "deposit"]);
   const currencyIdx = findCol(headers, ["currency"]);
@@ -44,9 +45,15 @@ function parseGenericCSV(lines: string[]): ParsedCSV {
     if (!date) continue;
 
     let amount = NaN;
+    // Many banks fill both columns, writing 0.00 in the one not used, so a
+    // column only counts when it holds a non-zero amount.
+    const nonZero = (idx: number) => {
+      const n = idx >= 0 && v[idx] ? parseMoney(v[idx]) : NaN;
+      return isNaN(n) || n === 0 ? NaN : Math.abs(n);
+    };
     if (amountIdx >= 0 && v[amountIdx]) amount = parseMoney(v[amountIdx]);
-    else if (debitIdx >= 0 && v[debitIdx]) amount = -Math.abs(parseMoney(v[debitIdx]));
-    else if (creditIdx >= 0 && v[creditIdx]) amount = Math.abs(parseMoney(v[creditIdx]));
+    else if (!isNaN(nonZero(debitIdx))) amount = -nonZero(debitIdx);
+    else if (!isNaN(nonZero(creditIdx))) amount = nonZero(creditIdx);
     if (isNaN(amount) || amount === 0) continue;
 
     const description = (descIdx >= 0 ? v[descIdx] : "") || "Unknown";

@@ -49,6 +49,10 @@ test.describe("first run", () => {
 
     await expect(page.getByRole("heading", { name: "Add your first statement" })).toBeVisible();
     await page.locator('input[type="file"]').setInputFiles({ name: "revolut.csv", mimeType: "text/csv", buffer: Buffer.from(STATEMENT_CSV) });
+    // A check before anything is saved, like the Statements page.
+    await expect(page.getByText(/^Found 12 transactions from /)).toBeVisible();
+    expect(drive.statements()).toEqual([]);
+    await page.getByRole("button", { name: "Add to Monera" }).click();
     await expect(page.getByText("Added 12 transactions.")).toBeVisible();
     await page.getByRole("button", { name: "Go to my dashboard" }).click();
 
@@ -72,8 +76,23 @@ test.describe("first run", () => {
     for (let i = 0; i < 3; i++) await page.getByRole("button", { name: "Continue" }).click();
     const mayOnly = STATEMENT_CSV.split("\n").filter((line) => !line.includes("2026-06")).join("\n");
     await page.locator('input[type="file"]').setInputFiles({ name: "may.csv", mimeType: "text/csv", buffer: Buffer.from(mayOnly) });
+    await page.getByRole("button", { name: "Add to Monera" }).click();
     await page.getByRole("button", { name: "Go to my dashboard" }).click();
     await expect(page.getByText("Past pay period · ended Sunday 31 May")).toBeVisible();
+  });
+
+  test("choosing another file at the check saves nothing", async ({ page, drive }) => {
+    await page.getByLabel("Day of the month").fill("1");
+    for (let i = 0; i < 3; i++) await page.getByRole("button", { name: "Continue" }).click();
+    await page.locator('input[type="file"]').setInputFiles({ name: "wrong.csv", mimeType: "text/csv", buffer: Buffer.from(STATEMENT_CSV) });
+    await expect(page.getByText(/^Found 12 transactions/)).toBeVisible();
+    // Skipping would drop the chosen file, so it waits for an answer to the check.
+    await expect(page.getByRole("button", { name: "Skip for now" })).toBeHidden();
+    await page.getByRole("button", { name: "Choose another" }).click();
+    await expect(page.getByRole("button", { name: "Skip for now" })).toBeVisible();
+    await expect(page.getByText(/^Found /)).toBeHidden();
+    await expect(page.getByRole("button", { name: "Choose a file" })).toBeVisible();
+    expect(drive.statements()).toEqual([]);
   });
 
   test("can go back a step", async ({ page }) => {
