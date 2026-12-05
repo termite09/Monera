@@ -10,7 +10,7 @@ import { readStatement, saveStatement, statementErrorMessage, type StatementPrev
 import { StatementCheck } from "@/components/statements/StatementCheck";
 import { cleanDescription, formatCurrency, formatShortDate, getDisplayCurrency, ordinal, plural } from "@/lib/format";
 import { addOnce, cn } from "@/lib/utils";
-import { getPeriodKey, getPeriodRange, inRange } from "@/lib/periods";
+import { findPayCandidate } from "@/lib/budget";
 import { RevolutExportHelp } from "@/components/onboarding/RevolutExportHelp";
 import { BUDGET_SPLIT_ROWS } from "@/config/constants";
 import { getCategorySwatchClass } from "@/lib/categories";
@@ -35,8 +35,9 @@ export function Onboarding() {
   const [salary, setSalary] = useState(settings.defaultIncome ? String(settings.defaultIncome) : "");
   // New accounts start from the 50 / 30 / 20 split the copy recommends.
   const [split, setSplit] = useState(settings.onboarded ? settings.defaultBudgetRule : { needs: 50, wants: 30, savings: 20 });
-  // The pay step, when the statement has a likely pay deposit: is it, or not?
-  const [payChoice, setPayChoice] = useState<"yes" | "no" | null>(null);
+  // The pay step's answer, tied to the deposit it was given for: if that deposit
+  // changes (a different statement), the old answer doesn't carry over.
+  const [choice, setChoice] = useState<{ id: string; value: "yes" | "no" } | null>(null);
   const [finishing, setFinishing] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -46,15 +47,10 @@ export function Onboarding() {
   const splitValid = splitTotal === 100;
   const paydayNum = parseInt(payday, 10);
   const paydayValid = paydayNum >= 1 && paydayNum <= 31;
-  // The deposit most likely to be pay: the largest money-in, not a refund, in the
-  // newest pay period the statement reaches. The same pick the dashboard makes.
-  const payCandidate = useMemo(() => {
-    const deposits = transactions.filter((t) => !t.excluded && t.type === "income" && t.category === "Uncategorized" && t.source !== "manual");
-    if (deposits.length === 0 || !paydayValid) return null;
-    const newest = deposits.reduce((d, t) => (t.date > d ? t.date : d), deposits[0].date);
-    const range = getPeriodRange(getPeriodKey(newest, paydayNum), paydayNum);
-    return deposits.filter((t) => inRange(t.date, range)).sort((a, b) => b.amount - a.amount)[0] ?? null;
-  }, [transactions, paydayValid, paydayNum]);
+  const payCandidate = useMemo(() => findPayCandidate(transactions), [transactions]);
+  const payChoice = choice && payCandidate && choice.id === payCandidate.id ? choice.value : null;
+  const setPayChoice = (value: "yes" | "no") => payCandidate && setChoice({ id: payCandidate.id, value });
+  const busy = uploadState === "reading" || uploadState === "uploading";
   const confirmedPay = payCandidate && payChoice === "yes" ? payCandidate.amount : null;
   const pay = confirmedPay ?? Math.max(0, parseFloat(salary) || 0);
   const symbol = getDisplayCurrency().trim();
@@ -80,11 +76,15 @@ export function Onboarding() {
     try {
       await saveStatement(accessToken, structure, statement);
       // Wait for the transactions, so the pay step can show the deposit it found.
-      await refetch();
+      const loaded = await refetch();
       setUploadState("done");
-      setUploadMsg(`Added ${plural(statement.count, "transaction")}.`);
-      // Straight on: the confirmation shows at the top of the next step.
-      setStep("pay");
+      setUploadMsg(
+        loaded.isError
+          ? `Added ${plural(statement.count, "transaction")}, but they couldn't be loaded just now. They'll show on your dashboard.`
+          : `Added ${plural(statement.count, "transaction")}.`
+      );
+      // Straight on, unless they've already moved: the confirmation shows on the next step.
+      setStep((s) => (s === "statement" ? "pay" : s));
     } catch (err) {
       setUploadState("error");
       setUploadMsg(statementErrorMessage(err));
@@ -111,6 +111,8 @@ export function Onboarding() {
         salaryKeywords: keyword ? addOnce(s.salaryKeywords, keyword) : s.salaryKeywords,
         onboarded: true,
       }));
+    } catch {
+      // The app-wide "Couldn't save" message explains it; setup stays open to try again.
     } finally {
       setFinishing(false);
     }
@@ -339,7 +341,7 @@ export function Onboarding() {
         <div className="mt-auto pt-8">
           <div className={cn("grid gap-2", index > 0 ? "grid-cols-[1fr_2fr]" : "grid-cols-1")}>
             {index > 0 && (
-              <Button type="button" variant="outline" className="h-12" onClick={() => setStep(STEPS[index - 1])}>
+              <Button type="button" variant="outline" className="h-12" disabled={busy} onClick={() => setStep(STEPS[index - 1])}>
                 Back
               </Button>
             )}
@@ -347,7 +349,7 @@ export function Onboarding() {
               // Answer the check first, so a chosen statement is never skipped by accident;
               // otherwise skipping is offered, but quietly: adding one is the point.
               pending ? null : (
-                <Button key="skip" type="submit" variant="ghost" className="h-12 text-muted-foreground">
+                <Button key="skip" type="submit" variant="ghost" className="h-12 text-muted-foreground" disabled={busy}>
                   I&apos;ll add one later
                 </Button>
               )

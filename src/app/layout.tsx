@@ -27,16 +27,16 @@ const dmMono = DM_Mono({
 
 // Google reads up to ~155 chars in SERPs — use the full version.
 const META_DESCRIPTION =
-  "Turn your Revolut export into payday-aware budgets and spending insights — stored privately in your own Google Drive. Free, open-source, no bank login.";
+  "See what's safe to spend until payday from your Revolut statement. Free, open-source, no bank login. Your data stays in your own Google Drive.";
 
 // Social previews (Twitter, LinkedIn, WhatsApp) truncate around 125 chars on mobile.
 const OG_DESCRIPTION =
-  "Turn your Revolut export into payday-aware budgets — stored in your own Google Drive. Free, open-source, no bank login.";
+  "See what's safe to spend until payday from your Revolut statement. No bank login; your data stays in your own Google Drive.";
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://mymonera.com"),
   title: {
-    default: "Monera — Private Budgeting for Revolut Users",
+    default: "Monera: know what's safe to spend until payday",
     template: "%s · Monera",
   },
   description: META_DESCRIPTION,
@@ -58,14 +58,14 @@ export const metadata: Metadata = {
   openGraph: {
     type: "website",
     siteName: "Monera",
-    title: "Monera — Private Budgeting for Revolut Users",
+    title: "Monera: know what's safe to spend until payday",
     description: OG_DESCRIPTION,
     url: "https://mymonera.com",
     locale: "en_US",
   },
   twitter: {
     card: "summary_large_image",
-    title: "Monera — Private Budgeting for Revolut Users",
+    title: "Monera: know what's safe to spend until payday",
     description: OG_DESCRIPTION,
   },
   robots: { index: true, follow: true },

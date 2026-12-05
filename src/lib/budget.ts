@@ -1,5 +1,5 @@
 import { Transaction, Settings, PeriodSummary } from "@/types";
-import { getPeriodRange, inRange } from "@/lib/periods";
+import { getPeriodRange, inRange, parseDateStr, toDateStr } from "@/lib/periods";
 import { roundMoney } from "@/lib/utils";
 import { getPeriodSpend } from "@/lib/finance";
 
@@ -26,6 +26,30 @@ function findSalaryTxs(incomeTxs: Transaction[], keywords: string[], expectedPay
     return likely ? [likely] : [];
   }
   return largestFirst.slice(0, 1);
+}
+
+/** How far back from a statement's last day setup looks for pay: a full month and a few days. */
+const PAY_LOOKBACK_DAYS = 35;
+
+/**
+ * The deposit most likely to be the user's pay, for setup to ask "Is this your
+ * pay?": the largest money-in from a statement in the last 35 days it covers.
+ * Looking back a whole month, not just the newest pay period, keeps pay that
+ * arrived a day or two early (weekends, bank holidays) in view when a small
+ * transfer lands after payday. Refunds don't count (they carry the category of
+ * what they refund), and neither do entries typed in by hand or regular bills.
+ */
+export function findPayCandidate(transactions: Transaction[]): Transaction | null {
+  const fromStatements = transactions.filter((t) => t.source === "statement");
+  if (fromStatements.length === 0) return null;
+  const lastDay = fromStatements.reduce((d, t) => (t.date > d ? t.date : d), fromStatements[0].date);
+  const start = parseDateStr(lastDay);
+  start.setDate(start.getDate() - PAY_LOOKBACK_DAYS);
+  const window = { from: toDateStr(start), to: lastDay };
+  const deposits = fromStatements.filter(
+    (t) => !t.excluded && t.type === "income" && t.category === "Uncategorized" && inRange(t.date, window)
+  );
+  return deposits.reduce<Transaction | null>((best, t) => (!best || t.amount > best.amount ? t : best), null);
 }
 
 /** Income, spending and budget allocations for one pay period. */

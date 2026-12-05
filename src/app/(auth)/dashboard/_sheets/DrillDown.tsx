@@ -48,6 +48,7 @@ export function DrillDown({ sheet, onClose, dash, configuredIncome, dayPick, exp
       {sheet === "expenses" && (
         <ExpensesSheet
           summary={summary}
+          total={noStatement ? null : summary.totalExpenses - summary.savings}
           uncategorizedExpense={uncategorizedExpense}
           periodExpenseTxs={periodExpenseTxs}
           expandedCat={expandedCat}
@@ -58,7 +59,7 @@ export function DrillDown({ sheet, onClose, dash, configuredIncome, dayPick, exp
         />
       )}
       {sheet === "savings" && (
-        <SavingsSheet total={summary.savings} periodSavingsTxs={periodSavingsTxs} onSettings={() => goTo("/settings?tab=basics")} />
+        <SavingsSheet total={noStatement ? null : summary.savings} periodSavingsTxs={periodSavingsTxs} onSettings={() => goTo("/settings?tab=basics")} />
       )}
       {sheet === "remaining" && (
         <RemainingSheet

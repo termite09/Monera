@@ -8,6 +8,8 @@ import { ChevronRight } from "lucide-react";
 
 interface Props {
   summary: PeriodSummary;
+  /** The Spent card's figure; null when no statement covers the period yet. */
+  total: number | null;
   uncategorizedExpense: number;
   periodExpenseTxs: Transaction[];
   expandedCat: "Needs" | "Wants" | null;
@@ -20,7 +22,7 @@ interface Props {
   due: { Needs: number; Wants: number };
 }
 
-export function ExpensesSheet({ summary, uncategorizedExpense, periodExpenseTxs, expandedCat, setExpandedCat, onSort, budget, due }: Props) {
+export function ExpensesSheet({ summary, total, uncategorizedExpense, periodExpenseTxs, expandedCat, setExpandedCat, onSort, budget, due }: Props) {
   // Not-yet-sorted spending counts as Wants (the flexible budget), as it does on
   // the dashboard circle — so the numbers match wherever you look.
   const categories: { key: "Needs" | "Wants"; amount: number; includes: Category[] }[] = [
@@ -33,7 +35,7 @@ export function ExpensesSheet({ summary, uncategorizedExpense, periodExpenseTxs,
       <SheetHeader className="shrink-0 mb-0.5">
         <SheetTitle>Spent this period</SheetTitle>
       </SheetHeader>
-      <SheetTotal amount={summary.totalExpenses - summary.savings} />
+      <SheetTotal amount={total} />
       <div className="flex-1 overflow-y-auto min-h-0 flex flex-col gap-0.5 pb-1">
         {categories.map((cat) => {
           const isOpen = expandedCat === cat.key;

@@ -100,8 +100,8 @@ const softwareLd = {
   operatingSystem: "Web",
   url: "https://mymonera.com",
   description:
-    "Private budgeting for Revolut — import your statement and get payday-aware budgets and insights, stored in your own Google Drive.",
-  offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+    "See what's safe to spend until payday from your Revolut statement. Free, open-source, no bank login; your data stays in your own Google Drive.",
+  offers: { "@type": "Offer", price: "0", priceCurrency: "EUR" },
 };
 
 const faqLd = {
@@ -151,19 +151,19 @@ export default async function Home() {
               Know what&apos;s safe to spend until payday.
             </h1>
             <p className="text-lg text-muted-foreground leading-relaxed max-w-[44ch]">
-              Monera reads your Revolut statements and counts each month from one payday to the next, after the
-              bills still to come. Everything stays in a folder in your own Google Drive.
+              Add your Revolut statement and see what&apos;s left until your next payday, after the bills still to
+              come. Everything stays in your own Google Drive.
             </p>
             <div className="flex flex-wrap items-center gap-x-6 gap-y-3 mt-1">
               <Button asChild size="lg">
-                <Link href="/login">Get started, it&apos;s free</Link>
+                <Link href="/login">See what&apos;s safe to spend</Link>
               </Button>
               <a href="#how-it-works" className="tap-area text-base text-primary underline underline-offset-4 hover:text-foreground">
                 See how it works
               </a>
             </div>
             <p className="text-sm text-muted-foreground max-w-[48ch]">
-              No bank login. Open-source. There&apos;s no Monera server, so your data can&apos;t be on one.
+              Free and open-source. No bank login. There&apos;s no Monera server, so your data can&apos;t be on one.
             </p>
           </div>
           <PaydayCard />
@@ -173,7 +173,7 @@ export default async function Home() {
         <section id="how-it-works" className="px-6 py-16 max-w-5xl mx-auto w-full scroll-mt-6">
           <h2 className="text-3xl font-serif text-foreground text-balance">One month, payday to payday</h2>
           <p className="mt-3 mb-8 text-base text-muted-foreground leading-relaxed max-w-[60ch]">
-            What Monera does on each day of a pay period.
+            Your bank app shows what you&apos;ve spent. Monera shows what&apos;s left to spend before payday.
           </p>
           <div className="h-2.5 rounded-full bg-primary mb-5" aria-hidden />
           <ol className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
@@ -302,7 +302,7 @@ export default async function Home() {
               subscription.
             </p>
             <Button asChild size="lg" className="self-start">
-              <Link href="/login">Get started, it&apos;s free</Link>
+              <Link href="/login">See what&apos;s safe to spend</Link>
             </Button>
           </div>
           <div className="flex flex-col gap-2.5" aria-hidden>

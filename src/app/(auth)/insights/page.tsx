@@ -90,7 +90,8 @@ export default function InsightsPage() {
       const latest = latestStatementDay(transactions, coverage);
       const { from } = getPeriodRange(periodKey, paydayOfMonth);
       const upTo = latest && latest >= from && latest < today ? latest : today;
-      return buildPeriodInsights(currentTxs, periodKey, paydayOfMonth, parseDateStr(upTo));
+      // Bills are known up to today either way, so they're compared up to today.
+      return buildPeriodInsights(currentTxs, periodKey, paydayOfMonth, parseDateStr(upTo), parseDateStr(today));
     },
     [currentTxs, periodKey, paydayOfMonth, today, transactions, coverage]
   );

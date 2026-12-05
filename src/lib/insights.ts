@@ -211,11 +211,18 @@ export interface PeriodInsights {
 }
 
 /** One pay period's spending, compared with the period before. */
+/**
+ * `now` is how far this period is known: today, or the statement's last day when
+ * statements end earlier. Regular bills are known up to today regardless
+ * (`billsNow`), so on last period's side they're cut at today's point too:
+ * a bill counted this period is then also counted on the same day last period.
+ */
 export function buildPeriodInsights(
   transactions: Transaction[],
   periodKey: string,
   paydayOfMonth: number,
-  now: Date = new Date()
+  now: Date = new Date(),
+  billsNow: Date = now
 ): PeriodInsights {
   const spend = getPeriodSpend(transactions, periodKey, paydayOfMonth);
 
@@ -229,10 +236,16 @@ export function buildPeriodInsights(
     // Counted in whole days (safe across clock changes), and never past the end of
     // last period: day 31 of March compares with all of February, not 3 days of March.
     const prev = getPeriodBounds(prevKey, paydayOfMonth);
-    const daysIn = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() - start.getTime()) / MS_PER_DAY);
-    const cutoff = new Date(prev.start.getFullYear(), prev.start.getMonth(), prev.start.getDate() + daysIn);
-    const prevRange = { from: toDateStr(prev.start), to: toDateStr(cutoff < prev.end ? cutoff : prev.end) };
-    prevByCategory = netExpenseByCategory(transactions.filter((t) => inRange(t.date, prevRange)));
+    const rangeUpTo = (day: Date) => {
+      const daysIn = Math.round((new Date(day.getFullYear(), day.getMonth(), day.getDate()).getTime() - start.getTime()) / MS_PER_DAY);
+      const cutoff = new Date(prev.start.getFullYear(), prev.start.getMonth(), prev.start.getDate() + daysIn);
+      return { from: toDateStr(prev.start), to: toDateStr(cutoff < prev.end ? cutoff : prev.end) };
+    };
+    const prevRange = rangeUpTo(now);
+    const prevBillsRange = rangeUpTo(billsNow > now ? billsNow : now);
+    prevByCategory = netExpenseByCategory(
+      transactions.filter((t) => inRange(t.date, t.source === "recurring" ? prevBillsRange : prevRange))
+    );
   } else {
     prevByCategory = getPeriodSpend(transactions, prevKey, paydayOfMonth).byCategory;
   }

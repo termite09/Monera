@@ -4,8 +4,8 @@ import { SheetTotal } from "./SheetTotal";
 import { formatCurrency, formatDate, cleanDescription } from "@/lib/format";
 
 interface Props {
-  /** Saved this period, as the Saved card shows it. */
-  total: number;
+  /** Saved this period, as the Saved card shows it; null when no statement covers the period yet. */
+  total: number | null;
   periodSavingsTxs: Transaction[];
   onSettings: () => void;
 }

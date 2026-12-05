@@ -67,8 +67,8 @@ interface AppDataContextValue {
   /** Takes a change to the latest settings, e.g. `(s) => ({ ...s, onboarded: true })`. */
   updateSettings: (change: SettingsChange) => Promise<void>;
   updateRules: (r: CategoryRule[]) => Promise<void>;
-  /** Reloads transactions; resolves once they have arrived. */
-  refetch: () => Promise<unknown>;
+  /** Reloads transactions; resolves once done, with `isError` if the reload failed (it never throws). */
+  refetch: () => Promise<{ isError: boolean }>;
 }
 
 const AppDataContext = createContext<AppDataContextValue | null>(null);

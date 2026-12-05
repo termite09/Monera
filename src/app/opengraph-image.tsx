@@ -4,7 +4,7 @@ import { ImageResponse } from "next/og";
 // time and injects the og:image + twitter:image tags automatically, so any link to
 // mymonera.com gets a real card instead of a bare grey box.
 export const alt =
-  "Monera — private budgeting for Revolut, stored in your own Google Drive";
+  "Monera: know what's safe to spend until payday. From your Revolut statement, stored in your own Google Drive.";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
@@ -38,7 +38,7 @@ export default function Image() {
             letterSpacing: -1,
           }}
         >
-          Finally know where your money goes.
+          Know what&apos;s safe to spend until payday.
         </div>
         <div
           style={{
@@ -50,7 +50,7 @@ export default function Image() {
             fontFamily: "sans-serif",
           }}
         >
-          Private budgeting for Revolut — stored in your own Google Drive.
+          From your Revolut statement. Your data stays in your own Google Drive.
         </div>
         <div style={{ display: "flex", gap: 18, marginTop: 52, fontFamily: "sans-serif" }}>
           {["Free", "Open-source", "No bank login"].map((t) => (

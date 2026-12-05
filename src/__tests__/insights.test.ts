@@ -164,6 +164,20 @@ describe("buildPeriodInsights — fair comparison", () => {
     expect(report.prevSpending).toBe(580);
   });
 
+  it("counts a regular bill on both sides when statements end before today", () => {
+    // Statement ends 5 June, today is 15 June, rent (a regular bill) is due on the 10th.
+    const txs = [
+      tx({ amount: 50, type: "expense", category: "Wants", date: "2024-06-03" }),
+      tx({ amount: 500, type: "expense", category: "Needs", date: "2024-06-10", source: "recurring" }),
+      tx({ amount: 40, type: "expense", category: "Wants", date: "2024-05-03" }),
+      tx({ amount: 30, type: "expense", category: "Wants", date: "2024-05-08" }), // after the statement's point
+      tx({ amount: 500, type: "expense", category: "Needs", date: "2024-05-10", source: "recurring" }),
+    ];
+    const report = buildPeriodInsights(txs, "2024-06", 1, new Date(2024, 5, 5), new Date(2024, 5, 15));
+    expect(report.spending).toBe(550);
+    expect(report.prevSpending).toBe(540); // 40 up to 5 May, plus May's rent
+  });
+
   it("never reaches past the end of a shorter last period", () => {
     // 31 March, payday 1: compare with all of February, not 1–3 March.
     const txs = [

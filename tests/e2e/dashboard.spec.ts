@@ -113,6 +113,10 @@ test.describe("dashboard states", () => {
     await expect(page.getByText("Today · Monday 15 June")).toBeVisible();
     await expect(page.getByText(/Add this pay period's statement to see what's safe to spend/)).toBeVisible();
     await expect(page.getByText("Your latest statement ends 10 May.")).toBeVisible();
+    // With no statement, Spent's panel shows a dash like its card, not €0.00.
+    await page.getByRole("button", { name: "Spent. Show details" }).click();
+    await expect(page.getByLabel("No statement for this period yet")).toBeVisible();
+    await page.keyboard.press("Escape");
     await page.getByRole("link", { name: "Add this period's statement" }).click();
     await expect(page).toHaveURL(/\/upload$/);
   });
