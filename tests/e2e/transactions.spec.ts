@@ -30,7 +30,7 @@ test.describe("transactions list", () => {
   test("a bill can be left out for one period, and safe to spend counts it", async ({ page, drive }) => {
     await page.getByRole("checkbox", { name: "Select Rent, −€800.00" }).click();
     await page.getByRole("region", { name: "Selected transactions" }).getByRole("button", { name: "Leave out" }).click();
-    await expect.poll(() => drive.appFile<string[]>("excludedTransactions").length).toBe(1);
+    await expect.poll(() => drive.appFile<string[]>("excludedTransactions").filter((id) => !id.startsWith("all:")).length).toBe(1);
     await page.goto("/dashboard");
     // €1,012.01 + the €800 rent no longer due.
     await expect(page.getByRole("button", { name: "Safe to spend: €1,812.01. Show details" })).toBeVisible();
@@ -119,11 +119,11 @@ test.describe("transactions list", () => {
     await page.getByRole("checkbox", { name: "Select Zara, −€100.00" }).click();
     await page.getByRole("region", { name: "Selected transactions" }).getByRole("button", { name: "Leave out" }).click();
     await expect(summary(page)).toHaveText("4 transactions · Spent €87.99");
-    await expect.poll(() => drive.appFile<string[]>("excludedTransactions").length).toBe(1);
+    await expect.poll(() => drive.appFile<string[]>("excludedTransactions").filter((id) => !id.startsWith("all:")).length).toBe(1);
 
     await page.getByRole("button", { name: "Undo" }).click();
     await expect(summary(page)).toHaveText("4 transactions · Spent €187.99");
-    await expect.poll(() => drive.appFile<string[]>("excludedTransactions").length).toBe(0);
+    await expect.poll(() => drive.appFile<string[]>("excludedTransactions").filter((id) => !id.startsWith("all:")).length).toBe(0);
   });
 
   test("reset puts a changed transaction back how the statement had it", async ({ page, drive }) => {
@@ -258,10 +258,10 @@ test.describe("refunds", () => {
     const toast = page.locator("[data-sonner-toast]").filter({ hasText: "Left out Gadget Store" });
     await expect(toast).toContainText("Its €150.00 refund still counts.");
     await expect(toast.getByRole("button", { name: "Undo" })).toBeVisible();
-    await expect.poll(() => drive.appFile<string[]>("excludedTransactions").length).toBe(1);
+    await expect.poll(() => drive.appFile<string[]>("excludedTransactions").filter((id) => !id.startsWith("all:")).length).toBe(1);
 
     await toast.getByRole("button", { name: "Leave out refund" }).click();
-    await expect.poll(() => drive.appFile<string[]>("excludedTransactions").length).toBe(2);
+    await expect.poll(() => drive.appFile<string[]>("excludedTransactions").filter((id) => !id.startsWith("all:")).length).toBe(2);
     await expect(page.getByText("Left out Gadget Store").last()).toBeVisible();
   });
 

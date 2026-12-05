@@ -5,7 +5,8 @@ export function splitCsvLine(line: string): string[] {
   let inQuotes = false;
   for (let i = 0; i < line.length; i++) {
     const ch = line[i];
-    if (ch === '"') {
+    if (ch === '"' && (inQuotes || current.trim() === "")) {
+      // Quoting starts only at the start of a field; a quote inside one is kept as text.
       if (inQuotes && line[i + 1] === '"') { current += '"'; i++; }
       else inQuotes = !inQuotes;
     } else if (ch === "," && !inQuotes) {
@@ -20,8 +21,28 @@ export function splitCsvLine(line: string): string[] {
 }
 
 /** Non-blank lines of a CSV file. */
+/**
+ * The file's non-empty lines. A line break inside a quoted field (a note
+ * written over two lines) belongs to that field, not a new row; every other
+ * line splits exactly as a plain split on line breaks would, so ids built from
+ * the fields don't change.
+ */
 export function csvLines(content: string): string[] {
-  return content.split("\n").filter((l) => l.trim());
+  const lines: string[] = [];
+  let start = 0;
+  let quoted = false;
+  for (let i = 0; i < content.length; i++) {
+    const c = content[i];
+    // A quote opens a quoted field only at the start of one; inside a field it's
+    // just a character (an inch mark, a typo), so it can't swallow later rows.
+    if (c === '"' && (quoted || i === start || content[i - 1] === ",")) quoted = !quoted;
+    else if (c === "\n" && !quoted) {
+      lines.push(content.slice(start, i));
+      start = i + 1;
+    }
+  }
+  lines.push(content.slice(start));
+  return lines.filter((l) => l.trim());
 }
 
 /**

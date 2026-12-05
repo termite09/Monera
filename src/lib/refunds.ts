@@ -26,13 +26,23 @@ export function partnersStillCounted(leavingOut: Transaction[], all: Transaction
   const leaving = new Set(leavingOut.map((t) => t.id));
   const purchases = all.filter((t) => t.type === "expense");
   const counted = (t: Transaction | undefined): t is Transaction => !!t && !t.excluded && !leaving.has(t.id);
+  // Each refund is paired once, up front, rather than again for every row being
+  // left out: leaving out a whole year at once stays quick.
+  const refundsOf = new Map<string, Transaction[]>();
+  const purchaseOf = new Map<string, Transaction | undefined>();
+  for (const r of all) {
+    if (!r.refund) continue;
+    const p = refundedPurchase(r, purchases);
+    purchaseOf.set(r.id, p);
+    if (p) refundsOf.set(p.id, [...(refundsOf.get(p.id) ?? []), r]);
+  }
   const partners = new Map<string, Transaction>();
   for (const t of leavingOut) {
     if (t.refund) {
-      const purchase = refundedPurchase(t, purchases);
+      const purchase = purchaseOf.has(t.id) ? purchaseOf.get(t.id) : refundedPurchase(t, purchases);
       if (counted(purchase)) partners.set(purchase.id, purchase);
     } else if (t.type === "expense") {
-      for (const r of all) if (r.refund && counted(r) && refundedPurchase(r, purchases) === t) partners.set(r.id, r);
+      for (const r of refundsOf.get(t.id) ?? []) if (counted(r)) partners.set(r.id, r);
     }
   }
   return [...partners.values()];

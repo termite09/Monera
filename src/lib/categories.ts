@@ -3,7 +3,7 @@ import { Category } from "@/types";
 /**
  * Category colour as a CSS value. Categories share one navy family told apart by
  * lightness, with Savings in amber; green and red are reserved for budget status. Resolves through
- * theme tokens so it follows dark mode (works for SVG strokes and inline styles).
+ * the theme's CSS variables, so it works for SVG strokes and inline styles too.
  */
 const CATEGORY_COLORS: Record<Category, string> = {
   Needs: "var(--cat-needs)",

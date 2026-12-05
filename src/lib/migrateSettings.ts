@@ -14,7 +14,10 @@ export function migrateSettings(
   loaded: Partial<Settings>,
   defaults: Settings
 ): { migrated: Settings; changed: boolean } {
-  const merged: Settings = { ...defaults, ...loaded, settingsVersion: SETTINGS_VERSION };
+  // Never lowered: settings saved by a newer version keep their number, so that
+  // version's own migrations don't run again when it next loads them.
+  const version = Math.max(loaded.settingsVersion ?? 0, SETTINGS_VERSION);
+  const merged: Settings = { ...defaults, ...loaded, settingsVersion: version };
   const migrated: Settings = { ...merged, currency: currencyCode(merged.currency) };
   // Version 3: money moved to an investment account is saving, not spending.
   // Added once to existing lists; if the user removes it later, it stays removed.
@@ -23,7 +26,7 @@ export function migrateSettings(
   }
 
   const changed =
-    loaded.settingsVersion !== SETTINGS_VERSION ||
+    loaded.settingsVersion !== version ||
     migrated.currency !== loaded.currency ||
     (Object.keys(defaults) as (keyof Settings)[]).some((key) => !(key in loaded));
 

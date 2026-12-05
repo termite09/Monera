@@ -32,6 +32,11 @@ export interface Transaction {
   savingsMove?: boolean;
   /** Ids this transaction had in other exports, so changes made under them still apply. */
   aliases?: string[];
+  /**
+   * Pay that arrived a few days before payday: the payday it counts from, which
+   * places it in that pay period. Worked out on load, never saved.
+   */
+  countsFrom?: string;
 }
 
 /** Pay and split for one pay period, overriding the defaults. */

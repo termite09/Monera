@@ -98,6 +98,8 @@ export const TransactionRow = memo(function TransactionRow({
         {tx.pending && (
           <span className="text-xs font-medium text-muted-foreground" title="Not settled yet when exported: the amount can still change">Pending</span>
         )}
+        {/* Pay that came a few days early is counted in the pay period it's for. */}
+        {tx.countsFrom && <span className="text-xs text-muted-foreground">Counts from payday, {formatShortDate(tx.countsFrom)}</span>}
         {tx.notes && <span className="text-xs text-muted-foreground wrap-break-word">{tx.notes}</span>}
         {tx.source === "manual" && (
           <span className="text-xs text-muted-foreground flex flex-wrap items-center gap-x-2" onClick={stop}>

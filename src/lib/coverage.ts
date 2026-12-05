@@ -69,6 +69,11 @@ export function statementDates(span: FileSpan | undefined, currency: string): Da
   return span.first && span.last ? { from: span.first, to: span.last } : null;
 }
 
+/** The date of the newest row from a statement (not a bill or typed-in entry); null with none. */
+export function newestStatementRow(transactions: { date: string; source: string }[]): string | null {
+  return transactions.reduce<string | null>((latest, t) => (t.source === "statement" && (!latest || t.date > latest) ? t.date : latest), null);
+}
+
 /**
  * The last day Monera has statement data for: the later of the newest statement
  * row and the last day a statement covers (a top-up on an export's last day
@@ -76,6 +81,6 @@ export function statementDates(span: FileSpan | undefined, currency: string): Da
  * count: they can be dated ahead. Null with no statements.
  */
 export function latestStatementDay(transactions: { date: string; source: string }[], coverage: CoverageSummary | null): string | null {
-  const newest = transactions.reduce<string | null>((latest, t) => (t.source === "statement" && (!latest || t.date > latest) ? t.date : latest), null);
+  const newest = newestStatementRow(transactions);
   return coverage && (!newest || coverage.to > newest) ? coverage.to : newest;
 }

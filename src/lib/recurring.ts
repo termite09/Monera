@@ -6,7 +6,9 @@ import { sameChargeName } from "@/lib/insights";
 
 /**
  * Expands configured recurring payments into synthetic expense transactions
- * for a given budget period, one occurrence per period. Bills are mostly paid
+ * for a given budget period: each day the bill falls on inside it, usually one
+ * (two when a month-end payday makes a period span two of the bill's days, e.g.
+ * payday 31 and a bill on the 30th: 28 Feb and 30 Mar). Bills are mostly paid
  * outside the imported account; one that also shows in a statement is dropped
  * later, by billsBetween.
  */
@@ -26,13 +28,16 @@ export function getRecurringTransactions(
     if (r.startMonth && periodKey < r.startMonth) continue;
     if (r.endMonth && periodKey > r.endMonth) continue;
 
-    // A budget period can span two calendar months; try the occurrence in each.
-    const occurrence = [onDay(start, r.dayOfMonth), onDay(end, r.dayOfMonth)].find((d) => d >= start && d <= end);
-    if (!occurrence) continue;
+    // A budget period spans two calendar months; keep the bill's day in each that
+    // falls inside it. The first keeps the id it always had, so saved category
+    // changes and leave-outs still apply; a second gets its own.
+    const days = [...new Set([onDay(start, r.dayOfMonth), onDay(end, r.dayOfMonth)].map(toDateStr))]
+      .filter((d) => d >= toDateStr(start) && d <= toDateStr(end))
+      .sort();
 
-    txs.push({
-      id: generateId(`recurring-${r.id}-${periodKey}`),
-      date: toDateStr(occurrence),
+    days.forEach((date, n) => txs.push({
+      id: generateId(n === 0 ? `recurring-${r.id}-${periodKey}` : `recurring-${r.id}-${periodKey}-${n + 1}`),
+      date,
       description: r.name,
       amount: r.amount,
       type: "expense",
@@ -42,7 +47,7 @@ export function getRecurringTransactions(
       categorySource: "manual",
       excluded: false,
       billId: r.id,
-    });
+    }));
   }
 
   return txs;

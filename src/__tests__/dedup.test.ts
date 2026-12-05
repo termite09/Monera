@@ -114,6 +114,39 @@ describe("nextExcludedIds", () => {
   });
 
   it("never lists an id twice", () => {
-    expect(nextExcludedIds(["new"], new Set(["new", "old"]), true).sort()).toEqual(["new", "old"]);
+    expect(nextExcludedIds(["new"], new Set(["new", "old"]), true).sort()).toEqual(["all:new|old", "new", "old"]);
+  });
+
+  it("keeps a payment left out when a later export renames or re-amounts it", () => {
+    // Left out while pending; the settled copy arrives later under a new id.
+    const left = nextExcludedIds([], new Set(["pending"]), true);
+    const settled = { ...makeTx("settled", "2026-03-10"), aliases: ["pending"] };
+    expect(isLeftOut(settled, new Set(left))).toBe(true);
+  });
+
+  it("keeps it left out when a settled payment absorbs the pending copy that was left out", () => {
+    const left = nextExcludedIds([], new Set(["hold"]), true);
+    const settled = { ...makeTx("final", "2026-03-10"), aliases: ["hold"] };
+    expect(isLeftOut(settled, new Set(left))).toBe(true);
+  });
+
+  it("still counts a merged purchase when only one copy was left out before whole-payment marks", () => {
+    // An older saved choice: one copy of a double count, listed as a plain id.
+    const merged = { ...makeTx("a", "2026-03-10"), aliases: ["b"] };
+    expect(isLeftOut(merged, new Set(["b"]))).toBe(false);
+  });
+
+  it("counting it again from one copy clears the mark for every copy", () => {
+    // Left out as a merged payment (a, b); the statement with b is then removed.
+    const left = nextExcludedIds([], new Set(["a", "b"]), true);
+    const counted = nextExcludedIds(left, new Set(["a"]), false);
+    // b comes back in a later export: it must count, not be left out again.
+    const merged = { ...makeTx("a", "2026-03-10"), aliases: ["b"] };
+    expect(isLeftOut(merged, new Set(counted))).toBe(false);
+  });
+
+  it("counting it again clears the marks as well as the ids", () => {
+    const left = nextExcludedIds(["other"], new Set(["x"]), true);
+    expect(nextExcludedIds(left, new Set(["x"]), false)).toEqual(["other"]);
   });
 });

@@ -41,7 +41,9 @@ interface TxData {
 //     (v5 was used briefly with a different entry shape, so it's skipped.)
 // v7: ATM withdrawals counted; match keys stored as text instead of a hash.
 // v8: entries also list currency exchanges (shown as a note, never counted).
-const CACHE_VERSION = "v8";
+// v9: other banks' files: one date order per file, currency from the amount
+//     heading or symbol, quoted line breaks kept (ids unchanged).
+const CACHE_VERSION = "v9";
 
 /**
  * A cached entry, if it has the shape this version expects. The cache only
@@ -138,7 +140,7 @@ export function useTransactions(
   });
 
   const data = query.data;
-  const { selfTransferKeywords, savingsVaultKeywords, salaryKeywords, repaymentsReduceSpending, defaultIncome, monthlyBudgets } = settings;
+  const { selfTransferKeywords, savingsVaultKeywords, salaryKeywords, repaymentsReduceSpending, defaultIncome, monthlyBudgets, paydayOfMonth } = settings;
   const expectedPay = useMemo(() => expectedPayOf({ defaultIncome, monthlyBudgets }), [defaultIncome, monthlyBudgets]);
   /**
    * Applies rules and the user's own changes (category moves, leave-outs). Also
@@ -152,11 +154,11 @@ export function useTransactions(
             rules,
             overrides: data.overrides,
             excludedIds: data.excludedIds,
-            settings: { savingsVaultKeywords, repaymentsReduceSpending, salaryKeywords },
+            settings: { savingsVaultKeywords, repaymentsReduceSpending, salaryKeywords, paydayOfMonth },
             expectedPay,
           })
         : (txs) => txs,
-    [data, rules, savingsVaultKeywords, repaymentsReduceSpending, salaryKeywords, expectedPay]
+    [data, rules, savingsVaultKeywords, repaymentsReduceSpending, salaryKeywords, paydayOfMonth, expectedPay]
   );
 
   /** The ids plus any each transaction had in other exports, so undoing a change clears it everywhere. */
@@ -195,8 +197,9 @@ export function useTransactions(
     [accessToken, structure, save]
   );
 
+  /** Adds an entry typed in by the user; resolves with its id. */
   const addManualTransaction = useCallback(
-    (tx: NewTransaction) => {
+    (tx: NewTransaction): Promise<string> => {
       const newTx: Transaction = {
         ...tx,
         id: generateId(`manual-${tx.date}-${tx.description}-${tx.amount}-${Date.now()}`),
@@ -206,7 +209,7 @@ export function useTransactions(
       return mutate(
         (d) => ({ ...d, rawTxs: [newTx, ...d.rawTxs] }),
         (token, s) => updateAppFile<Transaction[]>(token, s.fileIds.manualTransactions, (all) => [newTx, ...all])
-      );
+      ).then(() => newTx.id);
     },
     [mutate]
   );
@@ -219,13 +222,13 @@ export function useTransactions(
           ...d,
           rawTxs: d.rawTxs.filter((t) => t.id !== txId),
           overrides: without(d.overrides, ids),
-          excludedIds: d.excludedIds.filter((id) => id !== txId),
+          excludedIds: nextExcludedIds(d.excludedIds, ids, false),
         }),
         (token, s) =>
           Promise.all([
             updateAppFile<Transaction[]>(token, s.fileIds.manualTransactions, (all) => all.filter((t) => t.id !== txId)),
             updateAppFile<Overrides>(token, s.fileIds.categoryOverrides, (o) => without(o, ids)),
-            updateAppFile<string[]>(token, s.fileIds.excludedTransactions, (all) => all.filter((id) => id !== txId)),
+            updateAppFile<string[]>(token, s.fileIds.excludedTransactions, (all) => nextExcludedIds(all, ids, false)),
           ])
       );
     },
@@ -286,7 +289,7 @@ export function useTransactions(
     (ids: string[]) => {
       if (ids.length === 0) return Promise.resolve();
       const idSet = withAliases(ids);
-      const include = (all: string[]) => all.filter((id) => !idSet.has(id));
+      const include = (all: string[]) => nextExcludedIds(all, idSet, false);
       return mutate(
         (d) => ({ ...d, overrides: without(d.overrides, idSet), excludedIds: include(d.excludedIds) }),
         (token, s) =>

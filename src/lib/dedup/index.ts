@@ -98,23 +98,50 @@ function dropStalePending(transactions: Transaction[]): Transaction[] {
 }
 
 /**
- * The excluded-id list after leaving out (or bringing back) `ids`, which must
- * already include every alias: a merged payment only counts as left out when
- * every one of its ids is listed (see isLeftOut).
+ * Marks a leave-out of the whole payment: "all:" and every id it had when left
+ * out ("all:a|b"). A payment left out this way stays left out when a later
+ * export adds a copy under a new id (Revolut renamed it, or it settled at a
+ * different amount). Plain ids are kept too, so older saved choices and older
+ * versions of the app read the list as before.
  */
-export function nextExcludedIds(current: string[], ids: Set<string>, shouldExclude: boolean): string[] {
-  const rest = current.filter((id) => !ids.has(id));
-  return shouldExclude ? [...rest, ...ids] : rest;
+const WHOLE_PAYMENT = "all:";
+const markIds = (entry: string) => entry.slice(WHOLE_PAYMENT.length).split("|");
+
+/** Every id covered by a whole-payment mark, worked out once per list. */
+const markedCache = new WeakMap<Set<string>, Set<string>>();
+function markedIds(excludedIds: Set<string>): Set<string> {
+  let marked = markedCache.get(excludedIds);
+  if (!marked) {
+    marked = new Set([...excludedIds].filter((e) => e.startsWith(WHOLE_PAYMENT)).flatMap(markIds));
+    markedCache.set(excludedIds, marked);
+  }
+  return marked;
 }
 
 /**
- * Whether the user left a transaction out. A payment merged from several
- * exports counts as left out only if every copy was: leaving out one copy of a
- * double-counted purchase was a way round the duplicate, not a wish to drop it.
- * (Leaving one out now marks every copy.)
+ * The excluded-id list after leaving out (or bringing back) `ids`, which must
+ * already include every alias. Leaving out writes each id and one mark naming
+ * them all; bringing back removes the ids and every mark naming any of them,
+ * so a copy no longer on screen can't keep the payment left out.
+ */
+export function nextExcludedIds(current: string[], ids: Set<string>, shouldExclude: boolean): string[] {
+  const rest = current.filter((e) =>
+    e.startsWith(WHOLE_PAYMENT) ? !markIds(e).some((id) => ids.has(id)) : !ids.has(e)
+  );
+  return shouldExclude && ids.size ? [...rest, ...ids, WHOLE_PAYMENT + [...ids].join("|")] : rest;
+}
+
+/**
+ * Whether the user left a transaction out. Left out as a whole payment (any of
+ * its ids in a mark), it stays out whatever copies later exports add. A
+ * plain-id entry (saved before whole-payment marks) counts only if every copy
+ * is listed: leaving out one copy of a double-counted purchase was a way round
+ * the duplicate, not a wish to drop the purchase.
  */
 export function isLeftOut(tx: Transaction, excludedIds: Set<string>): boolean {
-  return [tx.id, ...(tx.aliases ?? [])].every((id) => excludedIds.has(id));
+  const ids = [tx.id, ...(tx.aliases ?? [])];
+  const marked = markedIds(excludedIds);
+  return ids.some((id) => marked.has(id)) || ids.every((id) => excludedIds.has(id));
 }
 
 /**

@@ -4,7 +4,8 @@ import { useBudget } from "@/hooks/useBudget";
 import { latestStatementDay, type CoverageSummary } from "@/lib/coverage";
 import { computeSafeToSpend, expectedSubscriptionCharges, nextPayday } from "@/lib/safeToSpend";
 import { detectSubscriptions, withoutHidden } from "@/lib/insights";
-import { getCurrentPeriodKey, getPeriodRange, inRange, parseDateStr } from "@/lib/periods";
+import { getCurrentPeriodKey, getPeriodRange, inRange, parseDateStr, toDateStr } from "@/lib/periods";
+import { periodDate } from "@/lib/earlyPay";
 
 /** Everything the dashboard shows for one pay period, derived from the app's data. */
 export function useDashboardData({ transactions, bills, coverage, settings, periodKey, today }: {
@@ -25,6 +26,17 @@ export function useDashboardData({ transactions, bills, coverage, settings, peri
   // so far counts towards the figures (later bills are "still due").
   const allTxs = useMemo(() => [...transactions, ...bills(range.from, range.to)], [transactions, bills, range]);
   const currentTxs = useMemo(() => allTxs.filter((tx) => tx.date <= today), [allTxs, today]);
+
+  // Spending by day can show this week or the whole year, not just this period,
+  // so it gets the bills for everything it can show (so far), not just this period's.
+  const chartTxs = useMemo(() => {
+    const year = periodKey.slice(0, 4);
+    const t = parseDateStr(today);
+    const monday = new Date(t.getFullYear(), t.getMonth(), t.getDate() - ((t.getDay() + 6) % 7));
+    const from = [`${year}-01-01`, range.from, toDateStr(monday)].sort()[0];
+    const to = [`${year}-12-31`, range.to, today].sort().reverse()[0];
+    return [...transactions, ...bills(from, to)].filter((tx) => tx.date <= today);
+  }, [transactions, bills, periodKey, range, today]);
 
   const budget = useBudget(currentTxs, settings, periodKey);
 
@@ -47,7 +59,7 @@ export function useDashboardData({ transactions, bills, coverage, settings, peri
   const { expenses, income, savings } = useMemo(() => {
     const out = { expenses: [] as Transaction[], income: [] as Transaction[], savings: [] as Transaction[] };
     for (const tx of currentTxs) {
-      if (tx.excluded || !inRange(tx.date, range)) continue;
+      if (tx.excluded || !inRange(periodDate(tx), range)) continue;
       if (tx.type === "income") out.income.push(tx);
       else {
         out.expenses.push(tx);
@@ -85,6 +97,7 @@ export function useDashboardData({ transactions, bills, coverage, settings, peri
   return {
     range,
     currentTxs,
+    chartTxs,
     budget,
     safeInfo,
     periodExpenseTxs: expenses,

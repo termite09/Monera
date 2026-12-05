@@ -30,6 +30,13 @@ describe("migrateSettings", () => {
     expect(changed).toBe(true);
   });
 
+  it("never lowers the version of settings saved by a newer app", () => {
+    const loaded: Settings = { ...defaults, settingsVersion: SETTINGS_VERSION + 1 };
+    const { migrated, changed } = migrateSettings(loaded, defaults);
+    expect(migrated.settingsVersion).toBe(SETTINGS_VERSION + 1);
+    expect(changed).toBe(false);
+  });
+
   it("marks changed=true when settingsVersion differs", () => {
     // Simulate a stored settings object that has all keys but an old version stamp.
     const loaded: Settings = { ...defaults, settingsVersion: 0 };

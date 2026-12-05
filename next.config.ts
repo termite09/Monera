@@ -1,11 +1,5 @@
 import type { NextConfig } from "next";
 
-const isDev = process.env.NODE_ENV === "development";
-// Dev-only allowance so impeccable live mode can load.
-const impeccableLiveOrigin = isDev ? " http://localhost:8400" : "";
-// Only the dev server (React Refresh) needs eval; production never does.
-const devEval = isDev ? " 'unsafe-eval'" : "";
-
 const nextConfig: NextConfig = {
   turbopack: {
     root: __dirname,
@@ -14,23 +8,21 @@ const nextConfig: NextConfig = {
   redirects: async () => [{ source: "/year-overview", destination: "/insights?tab=year", permanent: true }],
   headers: async () => [
     {
+      // API responses (sign-in redirects, JSON) aren't pages, but still can't be framed or run plugins.
+      source: "/api/(.*)",
+      headers: [{ key: "Content-Security-Policy", value: "frame-ancestors 'none'; object-src 'none'; base-uri 'none'" }],
+    },
+    {
       source: "/(.*)",
       headers: [
-        {
-          key: "Content-Security-Policy",
-          value: [
-            "default-src 'self'",
-            `script-src 'self' 'unsafe-inline'${devEval}${impeccableLiveOrigin}`,
-            "style-src 'self' 'unsafe-inline'",
-            "font-src 'self'",
-            "img-src 'self' data: https:",
-            `connect-src 'self' https://googleapis.com https://*.googleapis.com https://accounts.google.com${impeccableLiveOrigin}`,
-            "frame-src https://accounts.google.com",
-          ].join("; "),
-        },
+        // The Content-Security-Policy is set per page, with a nonce, in src/proxy.ts.
         { key: "X-Frame-Options", value: "DENY" },
         { key: "X-Content-Type-Options", value: "nosniff" },
         { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+        // HTTPS only, for two years (browsers ignore this on localhost).
+        { key: "Strict-Transport-Security", value: "max-age=63072000" },
+        // The app uses none of these, so no script on the page can ask for them.
+        { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=(), usb=()" },
       ],
     },
   ],

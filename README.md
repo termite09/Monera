@@ -28,14 +28,14 @@ Export a statement from Revolut, drop it in, and see where your pay went — cou
 | | |
 |---|---|
 | **Your data, your Drive** | Everything lives in a `Monera/` folder you own. The `drive.file` permission means Monera can only see files it created. |
-| **Payday-aware budgets** | Periods run payday to payday (e.g. the 24th), not by calendar month. Change pay or the Needs / Wants / Savings split for any single period. |
+| **Payday-aware budgets** | Periods run payday to payday (e.g. the 24th), not by calendar month. Change pay or the Needs / Wants / Savings split for any single period. Pay that lands up to 5 days early (a weekend, a bank holiday) counts for the period it's for. |
 | **Safe to spend** | What you can still spend before payday: your pay, minus what you've spent, saved and the bills still due. |
 | **Budget circles** | One ring per category. Spent money is a solid arc and bills still to pay are ticks, so a month that's mostly rent-to-come never looks overspent. |
 | **Upcoming bills** | Everything due before payday: your regular bills on their dates, plus estimates from detected subscriptions. |
 | **Tap any number** | Every figure opens the transactions and the sum behind it, as a side panel on desktop or a bottom sheet on phones. |
 | **Import CSV or Excel** | Drop in a Revolut `.csv` or `.xlsx` export. Excel is converted in your browser. Fees count, refunds come off what they refund, pending payments are marked, and declined or reverted ones are skipped. |
 | **Duplicate-safe imports** | Upload overlapping exports as often as you like: each payment counts once, even if Revolut renamed the shop or the amount settled differently. |
-| **Missing statements** | The Statements page says what your statements cover, and names any days your balance changed that no statement covers. |
+| **Missing statements** | The Statements page says what your statements cover, and names any days your balance changed that no statement covers. A removed statement goes to your Google Drive bin, so it can be restored. |
 | **Categories that learn** | Keyword rules sort transactions. Move one, and similar ones follow, with a one-tap Undo. |
 | **Transaction list** | Separate Spending, Savings, Income and All lists, with search, sort, filters, custom dates, CSV export and bulk edits. Every change can be undone. |
 | **Insights** | Where your money went this period compared with the last, your bills and detected subscriptions, and each pay period across the year. |
@@ -187,6 +187,7 @@ Monera/
 - **No server-side storage.** Data never leaves your Google Drive. Monera has no backend database.
 - **No browser storage of financial data.** Transaction data is kept only in memory during the session. Transaction-list filter preferences are stored in sessionStorage, which clears when the tab closes. The IDs of Monera's own Drive folders and files are kept in localStorage so return visits open faster — IDs only, no financial data. The offline cache holds only the app's own files and public pages, never signed-in screens, and is cleared on sign-out.
 - **Minimal OAuth scope.** `drive.file` grants access only to the files Monera creates — it cannot read the rest of your Drive.
+- **Strict Content Security Policy.** Every page gets a fresh nonce (`src/proxy.ts`): only Monera's own scripts can run, so an injected script can't reach the access token in the page. HSTS and a Permissions-Policy are set too.
 - **Persistent sessions.** Google OAuth is configured to always issue a refresh token, so the server renews the 1-hour access token 5 minutes before it expires — users stay signed in without being interrupted.
 - **Encrypted, HttpOnly session cookie.** The refresh token never leaves it and is used only by the server. The short-lived access token is also handed to the page in your browser, which uses it to talk to Google Drive directly — so your financial data goes straight between your browser and Google and never passes through Monera's servers. Tokens are never logged.
 - **No third-party sharing of personal data.** Authentication and storage are handled entirely by Google. The only other third party is Vercel Analytics, which receives anonymous, aggregated usage metrics (page views, performance) — never your name, email, or financial data.

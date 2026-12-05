@@ -85,6 +85,8 @@ test.describe("statements", () => {
     await page.getByRole("button", { name: "Remove revolut-2026-06.csv" }).click();
     await page.getByRole("button", { name: "Remove", exact: true }).click();
     await expect(page.getByText("No statements added yet")).toBeVisible();
+    // Moved to the Drive bin, not deleted, so it can be restored.
+    await expect(page.getByText("Statement removed. It's in your Google Drive bin if you need it back.")).toBeVisible();
     expect(drive.statements()).toHaveLength(0);
   });
 

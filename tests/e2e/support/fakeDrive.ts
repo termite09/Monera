@@ -18,6 +18,8 @@ interface DriveItem {
   parents: string[];
   content: string;
   createdTime: string;
+  /** In the Drive bin: hidden from listings that ask for trashed=false. */
+  trashed?: boolean;
 }
 
 const CORS = {
@@ -98,7 +100,7 @@ export class FakeDrive {
   }
 
   statements(): { name: string; content: string }[] {
-    return [...this.items.values()].filter((i) => i.mimeType === "text/csv").map(({ name, content }) => ({ name, content }));
+    return [...this.items.values()].filter((i) => i.mimeType === "text/csv" && !i.trashed).map(({ name, content }) => ({ name, content }));
   }
 
   // ── Request handling ──────────────────────────────────────────────────
@@ -133,7 +135,8 @@ export class FakeDrive {
     if (method === "PATCH" && fileId) {
       const item = this.items.get(fileId);
       if (!item) return this.json(route, 404, { error: { code: 404, message: "File not found" } });
-      item.content = request.postData() ?? "";
+      if (isUpload) item.content = request.postData() ?? "";
+      else if (JSON.parse(request.postData() ?? "{}").trashed === true) item.trashed = true;
       return this.json(route, 200, { id: fileId });
     }
     if (method === "DELETE" && fileId) {
@@ -150,6 +153,7 @@ export class FakeDrive {
     const mimeType = q.match(/mimeType='([^']*)'/)?.[1];
     const matches = [...this.items.values()]
       .filter((i) => (name === undefined || i.name === name) && (!parent || i.parents.includes(parent)) && (!mimeType || i.mimeType === mimeType))
+      .filter((i) => !(q.includes("trashed=false") && i.trashed))
       .sort((a, b) => b.createdTime.localeCompare(a.createdTime));
 
     const pageSize = Math.min(Number(url.searchParams.get("pageSize") ?? 100), this.maxPageSize);

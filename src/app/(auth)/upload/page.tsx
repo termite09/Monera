@@ -8,7 +8,7 @@ import { PageShell } from "@/components/layout/PageShell";
 import { Header } from "@/components/layout/Header";
 import { Card, CardContent } from "@/components/ui/card";
 import { useAppData } from "@/contexts/AppDataContext";
-import { deleteFile } from "@/lib/google/drive";
+import { trashFile } from "@/lib/google/drive";
 import { listStatementFiles } from "@/lib/google/folders";
 import { readStatement, saveStatement, statementErrorMessage, type StatementPreview } from "@/lib/statements";
 import { formatDate, formatDateRange, formatDateSpan, plural } from "@/lib/format";
@@ -71,7 +71,8 @@ export default function UploadPage() {
     if (!accessToken) return;
     setDeletingId(fileId);
     try {
-      await deleteFile(accessToken, fileId);
+      await trashFile(accessToken, fileId);
+      setStatus({ kind: "success", message: "Statement removed. It's in your Google Drive bin if you need it back." });
       qc.invalidateQueries({ queryKey: filesKey });
       refetch();
     } catch (err) {
@@ -230,14 +231,23 @@ export default function UploadPage() {
                         )}
                       </div>
                       {confirmDeleteId === file.id ? (
-                        <button type="button"
-                          onClick={() => handleDelete(file.id)}
-                          disabled={deletingId === file.id}
-                          className="shrink-0 flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-destructive bg-destructive/10 hover:bg-destructive/20 disabled:cursor-wait transition-colors"
-                        >
-                          {deletingId === file.id ? <Loader2 size={12} className="animate-spin" aria-hidden /> : <Trash2 size={12} aria-hidden />}
-                          Remove
-                        </button>
+                        <div className="shrink-0 flex items-center gap-1">
+                          <button type="button"
+                            onClick={() => setConfirmDeleteId(null)}
+                            disabled={deletingId === file.id}
+                            className="min-h-11 sm:min-h-8 px-3 rounded-md text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
+                          >
+                            Keep
+                          </button>
+                          <button type="button"
+                            onClick={() => handleDelete(file.id)}
+                            disabled={deletingId === file.id}
+                            className="min-h-11 sm:min-h-8 px-3 flex items-center gap-1 rounded-md text-xs font-medium text-destructive bg-destructive/10 hover:bg-destructive/20 disabled:cursor-wait transition-colors"
+                          >
+                            {deletingId === file.id ? <Loader2 size={12} className="animate-spin" aria-hidden /> : <Trash2 size={12} aria-hidden />}
+                            Remove
+                          </button>
+                        </div>
                       ) : (
                         <button type="button"
                           onClick={() => setConfirmDeleteId(file.id)}

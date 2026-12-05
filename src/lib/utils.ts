@@ -40,3 +40,15 @@ export function roundMoney(amount: number): number {
 export function addOnce(list: string[] | undefined, item: string): string[] {
   return list?.includes(item) ? list : [...(list ?? []), item];
 }
+
+/**
+ * Applies an edit of a list (from `before` to `after`) to the latest saved copy,
+ * so additions and removals made on another device meanwhile are kept: what was
+ * removed here is removed there, what was added here is added there.
+ */
+export function applyListChange(latest: string[] | undefined, before: string[], after: string[]): string[] {
+  const removed = new Set(before.filter((x) => !after.includes(x)));
+  const added = after.filter((x) => !before.includes(x));
+  const kept = (latest ?? []).filter((x) => !removed.has(x));
+  return [...kept, ...added.filter((x) => !kept.includes(x))];
+}

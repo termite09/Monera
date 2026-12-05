@@ -178,9 +178,15 @@ export async function createFile(
   return data.id;
 }
 
-export async function deleteFile(accessToken: string, fileId: string): Promise<void> {
+/**
+ * Moves a file to the user's Google Drive bin rather than deleting it, so a
+ * statement removed by mistake can be restored from Drive (for 30 days).
+ */
+export async function trashFile(accessToken: string, fileId: string): Promise<void> {
   const res = await driveRequest(`${DRIVE_API}/files/${fileId}`, accessToken, {
-    method: "DELETE",
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ trashed: true }),
   });
-  if (!res.ok && res.status !== 204) throw new Error(`Drive deleteFile failed: ${res.statusText}`);
+  if (!res.ok) throw new Error(`Drive trashFile failed: ${res.statusText}`);
 }

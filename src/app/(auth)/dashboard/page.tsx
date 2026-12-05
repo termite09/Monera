@@ -13,9 +13,10 @@ import { Onboarding } from "@/components/onboarding/Onboarding";
 import { AppTour } from "@/components/onboarding/AppTour";
 import { UpcomingChargesCard } from "./_components/UpcomingChargesCard";
 import { useAppData } from "@/contexts/AppDataContext";
+import { payKeywordFor } from "@/lib/earlyPay";
 import { useToday } from "@/hooks/useToday";
 import { parseDateStr, toDateStr } from "@/lib/periods";
-import { cleanDescription, formatCurrency, formatLongDate, formatShortDate, plural } from "@/lib/format";
+import { formatCurrency, formatLongDate, formatShortDate, plural } from "@/lib/format";
 import { addOnce } from "@/lib/utils";
 import { useDashboardData } from "./useDashboardData";
 import { DrillDown, type SheetKind } from "./_sheets/DrillDown";
@@ -51,7 +52,7 @@ export default function DashboardPage() {
   const { paydayOfMonth } = settings;
   const today = useToday();
   const dash = useDashboardData({ transactions, bills, coverage, settings, periodKey, today });
-  const { range, currentTxs, budget, safeInfo, latestImported, periodGaps, timing, noStatement, dueBy, payday } = dash;
+  const { range, budget, safeInfo, latestImported, periodGaps, timing, noStatement, dueBy, payday } = dash;
   const { summary, budgetAllocations, uncategorizedExpense, unconfirmedSalaryTx } = budget;
 
   const [sheet, setSheet] = useState<SheetKind | null>(null);
@@ -75,7 +76,7 @@ export default function DashboardPage() {
   // recognised every period; dismissing hides it for this visit.
   const confirmSalary = async () => {
     if (!unconfirmedSalaryTx) return;
-    const keyword = cleanDescription(unconfirmedSalaryTx.description).toLowerCase();
+    const keyword = payKeywordFor(unconfirmedSalaryTx.description);
     await updateSettings((s) => ({ ...s, salaryKeywords: addOnce(s.salaryKeywords, keyword) }));
   };
 
@@ -252,7 +253,7 @@ export default function DashboardPage() {
           />
 
           <SpendingByDayCard
-            transactions={currentTxs}
+            transactions={dash.chartTxs}
             periodKey={periodKey}
             paydayOfMonth={paydayOfMonth}
             today={today}

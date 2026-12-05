@@ -2,6 +2,7 @@ import { useCallback, useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CategoryRule } from "@/types";
 import { DriveStructure, readAppFile, writeAppFile } from "@/lib/google/folders";
+import { applyRuleChange } from "@/lib/ruleChanges";
 import { DriveAuthError } from "@/lib/errors";
 import { notifySaveFailed, refuseSaveSignedOut } from "@/lib/notify";
 import { useWriteQueue } from "@/hooks/useWriteQueue";
@@ -15,6 +16,12 @@ type StoredRulesFile = { v: 1; customized: boolean; rules: CategoryRule[] };
 
 const NO_RULES: CategoryRule[] = [];
 
+/** The rules in a saved file, whichever format it was written in. */
+function rulesIn(raw: StoredRulesFile | CategoryRule[] | null): CategoryRule[] {
+  if (Array.isArray(raw)) return raw.some((r) => r.keyword === LEGACY_MARKER) ? raw : NO_RULES;
+  return raw?.v === 1 && raw.customized ? raw.rules : NO_RULES;
+}
+
 export function useRules(accessToken: string | undefined, structure: DriveStructure | null) {
   const qc = useQueryClient();
   const fileId = structure?.fileIds.categoryRules;
@@ -25,11 +32,7 @@ export function useRules(accessToken: string | undefined, structure: DriveStruct
   const query = useQuery({
     queryKey,
     queryFn: () =>
-      afterSaves(async () => {
-        const raw = await readAppFile<StoredRulesFile | CategoryRule[]>(accessToken as string, fileId as string);
-        if (Array.isArray(raw)) return raw.some((r) => r.keyword === LEGACY_MARKER) ? raw : NO_RULES;
-        return raw?.v === 1 && raw.customized ? raw.rules : NO_RULES;
-      }),
+      afterSaves(async () => rulesIn(await readAppFile<StoredRulesFile | CategoryRule[]>(accessToken as string, fileId as string))),
     enabled: !!accessToken && !!fileId,
     // Small file, so re-read on coming back to the app: picks up another device's changes.
     staleTime: 0,
@@ -37,8 +40,13 @@ export function useRules(accessToken: string | undefined, structure: DriveStruct
     retry: (count, err) => !(err instanceof DriveAuthError) && count < 1,
   });
 
+  /**
+   * Saves an edit of the list (from `before` to `next`): Drive's latest copy is
+   * read first and only this edit is applied to it, so rules changed on another
+   * device meanwhile are kept. Resolves with the rules as saved.
+   */
   const updateRules = useCallback(
-    (next: CategoryRule[]): Promise<void> => {
+    (next: CategoryRule[], before: CategoryRule[]): Promise<CategoryRule[]> => {
       // Without a token nothing can be written: refuse, never report "Saved".
       if (!accessToken || !fileId) return refuseSaveSignedOut();
       // Saving before the real rules have loaded would replace them, so refuse instead.
@@ -46,8 +54,16 @@ export function useRules(accessToken: string | undefined, structure: DriveStruct
         notifySaveFailed();
         return Promise.reject(new Error("Rules haven't loaded yet"));
       }
-      // The Rules form edits the whole list, so a save is the whole list.
-      return save(() => next, () => writeAppFile(accessToken, fileId, { v: 1, customized: true, rules: next } satisfies StoredRulesFile));
+      let saved = next;
+      return save(
+        () => next,
+        async () => {
+          const latest = rulesIn(await readAppFile<StoredRulesFile | CategoryRule[]>(accessToken, fileId));
+          saved = applyRuleChange(latest, before, next);
+          await writeAppFile(accessToken, fileId, { v: 1, customized: true, rules: saved } satisfies StoredRulesFile);
+          return saved;
+        }
+      ).then(() => saved);
     },
     [accessToken, fileId, qc, queryKey, save]
   );

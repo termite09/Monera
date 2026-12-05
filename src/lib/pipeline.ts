@@ -1,6 +1,7 @@
 import type { Category, CategoryRule, CurrencyExchange, Settings, Transaction } from "@/types";
 import { applyCategorizationRules } from "@/lib/categorizer";
 import { isLeftOut } from "@/lib/dedup";
+import { withEarlyPay } from "@/lib/earlyPay";
 import { currencyCode, dominantCurrency } from "@/lib/format";
 
 /**
@@ -27,17 +28,20 @@ export function userChangesApplier({ rules, overrides, excludedIds, settings, ex
   rules: CategoryRule[];
   overrides: Record<string, Category>;
   excludedIds: string[];
-  settings: Pick<Settings, "savingsVaultKeywords" | "repaymentsReduceSpending" | "salaryKeywords">;
+  settings: Pick<Settings, "savingsVaultKeywords" | "repaymentsReduceSpending" | "salaryKeywords" | "paydayOfMonth">;
   expectedPay: number;
 }): (txs: Transaction[]) => Transaction[] {
   const excluded = new Set(excludedIds);
   return (txs) =>
-    applyCategorizationRules(txs, rules, overrides, {
-      savingsKeywords: settings.savingsVaultKeywords,
-      repaymentsReduceSpending: settings.repaymentsReduceSpending,
-      salaryKeywords: settings.salaryKeywords,
-      expectedPay,
-    }).map((tx) => (isLeftOut(tx, excluded) ? { ...tx, excluded: true } : tx));
+    withEarlyPay(
+      applyCategorizationRules(txs, rules, overrides, {
+        savingsKeywords: settings.savingsVaultKeywords,
+        repaymentsReduceSpending: settings.repaymentsReduceSpending,
+        salaryKeywords: settings.salaryKeywords,
+        expectedPay,
+      }).map((tx) => (isLeftOut(tx, excluded) ? { ...tx, excluded: true } : tx)),
+      { paydayOfMonth: settings.paydayOfMonth ?? 1, salaryKeywords: settings.salaryKeywords ?? [], expectedPay }
+    );
 }
 
 /**

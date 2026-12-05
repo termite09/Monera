@@ -1,12 +1,11 @@
 import { Transaction, Settings, PeriodSummary } from "@/types";
 import { getPeriodRange, inRange, parseDateStr, toDateStr } from "@/lib/periods";
+import { newestStatementRow } from "@/lib/coverage";
+import { matchesPayKeyword, periodDate } from "@/lib/earlyPay";
 import { roundMoney } from "@/lib/utils";
 import { getPeriodSpend } from "@/lib/finance";
 
-function matchesKeyword(tx: Transaction, keywords: string[]): boolean {
-  const desc = tx.description.toLowerCase();
-  return keywords.some((k) => k.trim() !== "" && desc.includes(k.toLowerCase()));
-}
+const matchesKeyword = matchesPayKeyword;
 
 /**
  * Which of the period's deposits are the user's pay.
@@ -40,9 +39,9 @@ const PAY_LOOKBACK_DAYS = 35;
  * what they refund), and neither do entries typed in by hand or regular bills.
  */
 export function findPayCandidate(transactions: Transaction[]): Transaction | null {
+  const lastDay = newestStatementRow(transactions);
+  if (!lastDay) return null;
   const fromStatements = transactions.filter((t) => t.source === "statement");
-  if (fromStatements.length === 0) return null;
-  const lastDay = fromStatements.reduce((d, t) => (t.date > d ? t.date : d), fromStatements[0].date);
   const start = parseDateStr(lastDay);
   start.setDate(start.getDate() - PAY_LOOKBACK_DAYS);
   const window = { from: toDateStr(start), to: lastDay };
@@ -60,7 +59,7 @@ export function computeBudget(transactions: Transaction[], settings: Settings, p
   // Money in this period. Refunds are income tagged to a spending category and are
   // already netted against that category's spend, so they are not income too.
   const periodIncomeTxs = transactions.filter(
-    (tx) => !tx.excluded && tx.type === "income" && tx.category === "Uncategorized" && inRange(tx.date, range)
+    (tx) => !tx.excluded && tx.type === "income" && tx.category === "Uncategorized" && inRange(periodDate(tx), range)
   );
 
   const periodBudget = settings.monthlyBudgets[periodKey];

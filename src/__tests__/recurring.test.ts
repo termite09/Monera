@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { billsBetween, billsStartDate, billStatus, getRecurringInRange } from "@/lib/recurring";
 import { periodKeysBetween } from "@/lib/periods";
+import { generateId } from "@/lib/utils";
 import { RecurringPayment, Transaction } from "@/types";
 
 const bill = (over: Partial<RecurringPayment> = {}): RecurringPayment => ({
@@ -133,5 +134,24 @@ describe("billStatus", () => {
 
   it("a bill with no months is always active", () => {
     expect(billStatus(bill(), "2030-01")).toBe("active");
+  });
+});
+
+describe("month-end paydays", () => {
+  it("keeps all 12 bills a year with payday 31 and a bill on the 30th", () => {
+    const all = getRecurringInRange([bill({ dayOfMonth: 30 })], new Date(2026, 0, 1), new Date(2026, 11, 31), 31);
+    const dates = all.map((t) => t.date).sort();
+    expect(dates).toEqual([
+      "2026-01-30", "2026-02-28", "2026-03-30", "2026-04-30", "2026-05-30", "2026-06-30",
+      "2026-07-30", "2026-08-30", "2026-09-30", "2026-10-30", "2026-11-30", "2026-12-30",
+    ]);
+    expect(new Set(all.map((t) => t.id)).size).toBe(12);
+  });
+
+  it("keeps the id it always had for the usual one-a-period bill", () => {
+    const [jan] = getRecurringInRange([bill({ dayOfMonth: 5 })], new Date(2026, 0, 1), new Date(2026, 0, 31), 1);
+    expect(jan.date).toBe("2026-01-05");
+    // The recipe saved category changes and leave-outs are keyed to.
+    expect(jan.id).toBe(generateId("recurring-rent-2026-01"));
   });
 });

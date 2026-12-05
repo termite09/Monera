@@ -28,7 +28,7 @@ const withId = (rule: CategoryRule): DraftRule => ({ ...rule, id: nextId++ });
  */
 export function RulesForm({ rules, updateRules }: {
   rules: CategoryRule[];
-  updateRules: (r: CategoryRule[]) => Promise<void>;
+  updateRules: (next: CategoryRule[], before: CategoryRule[]) => Promise<CategoryRule[]>;
 }) {
   const [items, setItems] = useState(() => rules.map(withId));
   const [search, setSearch] = useState("");
@@ -49,14 +49,31 @@ export function RulesForm({ rules, updateRules }: {
   });
 
   /** Applies a change to the latest list and saves the result. */
+  // The list as last saved from here: what a save's edit is worked out against
+  // (typing changes the rows on screen before the keyword is saved).
+  const committedRef = useRef<CategoryRule[]>(rules);
   const commit = (change: (prev: DraftRule[]) => DraftRule[]) => {
     const next = change(itemsRef.current);
     itemsRef.current = next;
     setItems(next);
-    updateRules(next.map(({ keyword, category }) => ({ keyword, category }))).catch(() => {
-      // useRules has put the saved rules back and said so; show those again.
-      setItems(rulesRef.current.map(withId));
-    });
+    const plain = (list: DraftRule[]) => list.map(({ keyword, category }) => ({ keyword, category }));
+    const before = committedRef.current;
+    committedRef.current = plain(next);
+    updateRules(plain(next), before)
+      .then((saved) => {
+        if (itemsRef.current === next) committedRef.current = saved;
+        // Show what was saved (it can include another device's rules), unless more changes came since.
+        if (itemsRef.current === next && JSON.stringify(plain(next)) !== JSON.stringify(saved)) {
+          const shown = saved.map(withId);
+          itemsRef.current = shown;
+          setItems(shown);
+        }
+      })
+      .catch(() => {
+        // useRules has put the saved rules back and said so; show those again.
+        committedRef.current = rulesRef.current;
+        setItems(rulesRef.current.map(withId));
+      });
   };
   /** Changes a row on screen only (typing), saved later by commitKeyword. */
   const edit = (change: (prev: DraftRule[]) => DraftRule[]) => setItems(change);

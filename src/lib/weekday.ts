@@ -22,6 +22,9 @@ export interface WeekdayPoint {
 // Refunds are income tagged to an expense bucket (Needs/Wants/Savings). Salary
 // lands as Uncategorized income and must never count as a negative spend.
 const isRefund = (t: Transaction) => t.type === "income" && t.category !== "Uncategorized";
+// Money moved to savings isn't spending, here as everywhere else in the app:
+// neither the move nor money coming back from savings shows on the chart.
+const isSpendingRow = (t: Transaction) => t.category !== "Savings" && (t.type === "expense" || isRefund(t));
 
 /** Monday = 0 … Sunday = 6. */
 const weekdayIndex = (dateStr: string) => (parseDateStr(dateStr).getDay() + 6) % 7;
@@ -59,7 +62,7 @@ export function buildWeekdayData(
   const spent = [0, 0, 0, 0, 0, 0, 0];
   const refunded = [0, 0, 0, 0, 0, 0, 0];
   for (const t of transactions) {
-    if (t.excluded || !inRange(t.date, range)) continue;
+    if (t.excluded || !isSpendingRow(t) || !inRange(t.date, range)) continue;
     const i = weekdayIndex(t.date);
     if (t.type === "expense") spent[i] += t.amount;
     else if (isRefund(t)) refunded[i] += t.amount;
@@ -105,6 +108,6 @@ export function weekdayTransactions(
   const dayIdx = WEEKDAY_LABELS.indexOf(point.day);
   const range = point.dateStr ? { from: point.dateStr, to: point.dateStr } : chartRange(mode, key, paydayOfMonth, today);
   return transactions
-    .filter((t) => !t.excluded && inRange(t.date, range) && (point.dateStr !== null || weekdayIndex(t.date) === dayIdx))
+    .filter((t) => !t.excluded && isSpendingRow(t) && inRange(t.date, range) && (point.dateStr !== null || weekdayIndex(t.date) === dayIdx))
     .sort((a, b) => b.date.localeCompare(a.date));
 }

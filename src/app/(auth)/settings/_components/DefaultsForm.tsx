@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { ordinal, getDisplayCurrency } from "@/lib/format";
 import { useSaveStatus } from "@/hooks/useSaveStatus";
 import type { Settings } from "@/types";
+import { applyListChange } from "@/lib/utils";
 import type { SettingsChange } from "@/hooks/useSettings";
 import { RecognisingPay } from "./RecognisingPay";
 import { SaveButton } from "./SaveButton";
@@ -29,6 +30,10 @@ export function DefaultsForm({ settings, updateSettings, onDirtyChange }: {
   const [savingsVault, setSavingsVault] = useState(settings.savingsVaultKeywords);
   const [repayments, setRepayments] = useState(settings.repaymentsReduceSpending ?? false);
   const { status, run } = useSaveStatus();
+  // The keyword lists as this form loaded or last saved them: what a save's edit
+  // is worked out against. Not the live settings, which reload in the background
+  // and can hold keywords added elsewhere since (removing those would be wrong).
+  const [base, setBase] = useState({ salary: settings.salaryKeywords, selfTransfer: settings.selfTransferKeywords, savingsVault: settings.savingsVaultKeywords });
 
   const paydayNum = Math.min(31, Math.max(1, parseInt(payday, 10) || 1));
   const total = splitTotal(split);
@@ -37,24 +42,34 @@ export function DefaultsForm({ settings, updateSettings, onDirtyChange }: {
     payday !== String(settings.paydayOfMonth) ||
     split.needs !== savedSplit.needs || split.wants !== savedSplit.wants || split.savings !== savedSplit.savings ||
     defaultIncome !== incomeText(settings.defaultIncome) ||
-    !sameList(salary, settings.salaryKeywords) ||
-    !sameList(selfTransfer, settings.selfTransferKeywords) ||
-    !sameList(savingsVault, settings.savingsVaultKeywords) ||
+    !sameList(salary, base.salary) ||
+    !sameList(selfTransfer, base.selfTransfer) ||
+    !sameList(savingsVault, base.savingsVault) ||
     repayments !== (settings.repaymentsReduceSpending ?? false);
 
   const handleSave = () => {
     if (total !== 100) return;
+    let saved: Settings | null = null;
     run(() =>
-      updateSettings((s) => ({
+      // Keyword lists save as this form's edit applied to the latest copy, so
+      // keywords added elsewhere meanwhile (e.g. "Is this your pay?") are kept.
+      updateSettings((s) => (saved = {
         ...s,
         paydayOfMonth: paydayNum,
         defaultIncome: Math.max(0, parseFloat(defaultIncome) || 0),
         defaultBudgetRule: fromSplitDraft(split),
-        salaryKeywords: salary,
-        selfTransferKeywords: selfTransfer,
-        savingsVaultKeywords: savingsVault,
+        salaryKeywords: applyListChange(s.salaryKeywords, base.salary, salary),
+        selfTransferKeywords: applyListChange(s.selfTransferKeywords, base.selfTransfer, selfTransfer),
+        savingsVaultKeywords: applyListChange(s.savingsVaultKeywords, base.savingsVault, savingsVault),
         repaymentsReduceSpending: repayments,
-      }))
+      })).then(() => {
+        // Show the lists as saved: they can include keywords added elsewhere meanwhile.
+        const done = saved ?? settings;
+        setSalary(done.salaryKeywords);
+        setSelfTransfer(done.selfTransferKeywords);
+        setSavingsVault(done.savingsVaultKeywords);
+        setBase({ salary: done.salaryKeywords, selfTransfer: done.selfTransferKeywords, savingsVault: done.savingsVaultKeywords });
+      })
     );
   };
 

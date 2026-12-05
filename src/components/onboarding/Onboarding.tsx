@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAppData } from "@/contexts/AppDataContext";
+import { payKeywordFor } from "@/lib/earlyPay";
 import { readStatement, saveStatement, statementErrorMessage, type StatementPreview } from "@/lib/statements";
 import { StatementCheck } from "@/components/statements/StatementCheck";
 import { cleanDescription, formatCurrency, formatShortDate, getDisplayCurrency, ordinal, plural } from "@/lib/format";
@@ -102,7 +103,7 @@ export function Onboarding() {
       markOnboardedThisSession();
       // A confirmed deposit is saved as a pay keyword, exactly as "Is this your
       // pay?" on the dashboard does, so that question isn't asked again.
-      const keyword = confirmedPay && payCandidate ? cleanDescription(payCandidate.description).toLowerCase() : null;
+      const keyword = confirmedPay && payCandidate ? payKeywordFor(payCandidate.description) : null;
       await updateSettings((s) => ({
         ...s,
         paydayOfMonth: day,

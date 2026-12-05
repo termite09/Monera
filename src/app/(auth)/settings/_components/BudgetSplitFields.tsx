@@ -18,10 +18,12 @@ export const toSplitDraft = (rule: { needs: number; wants: number; savings: numb
   savings: String(rule.savings),
 });
 
+/** A share can't be negative: "-10" counts as 0, so the total can't reach 100 with one. */
+const share = (text: string) => Math.max(0, parseFloat(text) || 0);
 export const fromSplitDraft = (d: SplitDraft) => ({
-  needs: parseFloat(d.needs) || 0,
-  wants: parseFloat(d.wants) || 0,
-  savings: parseFloat(d.savings) || 0,
+  needs: share(d.needs),
+  wants: share(d.wants),
+  savings: share(d.savings),
 });
 
 export const splitTotal = (d: SplitDraft) => {
@@ -50,6 +52,7 @@ export function BudgetSplitFields({ idPrefix, value, onChange, showHints = false
               id={`${idPrefix}-${key}`}
               type="number"
               inputMode="decimal"
+              min={0}
               value={value[key]}
               onChange={(e) => onChange({ ...value, [key]: e.target.value })}
               placeholder={placeholder}

@@ -1,6 +1,6 @@
 import { Transaction, ParsedCSV } from "@/types";
 import { parseRevolutCSV, isRevolutHeader } from "./revolut";
-import { parseStatementDate } from "./dates";
+import { detectDateOrder, parseStatementDate } from "./dates";
 import { splitCsvLine, csvLines, parseMoney } from "./csv";
 import { occurrenceId } from "@/lib/utils";
 
@@ -12,6 +12,18 @@ function findCol(headers: string[], candidates: string[], unless: string[] = [])
     if (idx >= 0) return idx;
   }
   return -1;
+}
+
+/**
+ * The currency of a file with no currency column: a code in the amount column's
+ * heading ("Amount (GBP)"), else a symbol in its values (£, $, €), else EUR.
+ */
+function currencyOf(amountHeader: string, amounts: string[]): string {
+  const code = amountHeader.match(/\b(eur|gbp|usd|chf|pln|sek|nok|dkk|czk|huf|ron|bgn)\b/i)?.[1];
+  if (code) return code.toUpperCase();
+  const symbols: Record<string, string> = { "£": "GBP", "$": "USD", "€": "EUR" };
+  for (const a of amounts) for (const [sym, iso] of Object.entries(symbols)) if (a.includes(sym)) return iso;
+  return "EUR";
 }
 
 /**
@@ -34,14 +46,17 @@ function parseGenericCSV(lines: string[]): ParsedCSV {
   if (amountIdx < 0 && debitIdx < 0 && creditIdx < 0) errors.push("Could not find an amount column");
   if (errors.length) return { transactions: [], errors };
 
+  // Read without quote characters, as they always have been, so ids stay stable.
+  const rows = lines.slice(1).map((line) => splitCsvLine(line).map((x) => x.replace(/"/g, "")));
+  const order = detectDateOrder(rows.map((v) => v[dateIdx] ?? ""));
+  const fileCurrency = currencyOf(headers[amountIdx >= 0 ? amountIdx : debitIdx >= 0 ? debitIdx : creditIdx] ?? "", rows.map((v) => v[amountIdx >= 0 ? amountIdx : debitIdx >= 0 ? debitIdx : creditIdx] ?? ""));
+
   const transactions: Transaction[] = [];
   const counts = new Map<string, number>();
-  for (let i = 1; i < lines.length; i++) {
-    // Quote characters are dropped, as they always have been, so ids stay stable.
-    const v = splitCsvLine(lines[i]).map((x) => x.replace(/"/g, ""));
+  for (const v of rows) {
     if (v.length < headers.length) continue;
 
-    const date = parseStatementDate(v[dateIdx]);
+    const date = parseStatementDate(v[dateIdx], order);
     if (!date) continue;
 
     let amount = NaN;
@@ -57,8 +72,12 @@ function parseGenericCSV(lines: string[]): ParsedCSV {
     if (isNaN(amount) || amount === 0) continue;
 
     const description = (descIdx >= 0 ? v[descIdx] : "") || "Unknown";
-    const currency = (currencyIdx >= 0 ? v[currencyIdx] : "") || "EUR";
-    const dedupKey = `${date}|${description}|${amount}|${currency}`;
+    const columnCurrency = currencyIdx >= 0 ? v[currencyIdx] : "";
+    const currency = columnCurrency || fileCurrency;
+    // The id is built exactly as before this file's date order and currency were
+    // worked out (each date read on its own, EUR when there's no currency
+    // column), so changes saved against these rows keep applying.
+    const dedupKey = `${parseStatementDate(v[dateIdx]) ?? date}|${description}|${amount}|${columnCurrency || "EUR"}`;
 
     transactions.push({
       id: occurrenceId(dedupKey, counts),

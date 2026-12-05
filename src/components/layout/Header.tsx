@@ -5,21 +5,25 @@ import { Button } from "@/components/ui/button";
 import { addMonths } from "@/lib/periods";
 import { getPeriodLabel } from "@/lib/format";
 
-interface HeaderProps {
-  /** Needed only where the pay-period switcher shows. */
-  periodKey?: string;
-  onPeriodChange?: (periodKey: string) => void;
+interface CommonProps {
   paydayOfMonth?: number;
   isLoading?: boolean;
   /** When set, replaces the prev/next arrows with a plain label. */
   navLabel?: string;
-  /** False swaps the pay-period navigator for `offLabel` (screens that aren't about one period). */
-  showPeriod?: boolean;
   /** What shows instead of the switcher; null leaves the place empty (the bar itself stays). */
   offLabel?: string | null;
   /** Steps through years instead of pay periods, in the same place. */
   yearNav?: { year: number; onChange: (year: number) => void };
 }
+
+/**
+ * Where the pay-period switcher can show, it needs the period and a way to change
+ * it; only a bar that never shows it (`showPeriod={false}`) may leave them out.
+ */
+type HeaderProps = CommonProps & (
+  | { showPeriod?: boolean; periodKey: string; onPeriodChange: (periodKey: string) => void }
+  | { showPeriod: false; periodKey?: undefined; onPeriodChange?: undefined }
+);
 
 export function Header({ periodKey, onPeriodChange, paydayOfMonth = 1, isLoading = false, navLabel, showPeriod = true, offLabel = "All pay periods", yearNav }: HeaderProps) {
   return (

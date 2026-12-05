@@ -52,7 +52,7 @@ export function IncomeSheet({ total, salaryBasis, salaryFromStatement, salaryTxI
                 <div className="flex-1 min-w-0">
                   <p className="text-sm text-foreground wrap-break-word">{cleanDescription(tx.description)}</p>
                   <div className="flex items-center gap-1.5">
-                    <span className="text-xs text-muted-foreground">{formatDate(tx.date)}</span>
+                    <span className="text-xs text-muted-foreground">{formatDate(tx.date)}{tx.countsFrom && <> · counts from payday</>}</span>
                     {payIds.has(tx.id) && (
                       <span className="text-xs font-medium bg-secondary text-foreground px-1.5 py-0.5 rounded-full">Pay</span>
                     )}

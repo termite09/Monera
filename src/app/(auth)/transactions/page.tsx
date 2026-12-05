@@ -19,6 +19,7 @@ import { compareBy, downloadCsv, inList, initialFilters, listTotals, saveFilters
 import { useListShortcuts } from "./useListShortcuts";
 import { notifyUndo } from "@/lib/notify";
 import { getPeriodRange, inRange } from "@/lib/periods";
+import { periodDate } from "@/lib/earlyPay";
 import { formatShortDate, cleanDescription, plural } from "@/lib/format";
 import { refundPairNote } from "./refundPairNote";
 import { useRowSelection } from "./useRowSelection";
@@ -109,7 +110,8 @@ export default function TransactionsPage() {
     const query = search.trim().toLowerCase();
     return [...transactions, ...bills(range.from, range.to)].filter(
       (t) =>
-        inRange(t.date, range) &&
+        // A pay period places early pay by the payday it counts from; custom dates go by the date itself.
+        inRange(customActive ? t.date : periodDate(t), range) &&
         (category === "All" || t.category === category) &&
         (!query || t.description.toLowerCase().includes(query))
     );
@@ -202,11 +204,13 @@ export default function TransactionsPage() {
     await deleteManualTransaction(id);
     if (!tx) return;
     const { date, description, amount, type, currency: txCurrency, category: cat, notes, excluded } = tx;
-    notifyUndo(
-      `Deleted ${cleanDescription(description)}`,
-      () => addManualTransaction({ date, description, amount, type, currency: txCurrency, category: cat, notes, excluded })
-    );
-  }, [deleteManualTransaction, addManualTransaction]);
+    // Added back counted, then left out again the usual way, so "Count again"
+    // can bring it back later (a left-out flag saved on the entry itself couldn't be cleared).
+    notifyUndo(`Deleted ${cleanDescription(description)}`, async () => {
+      const restoredId = await addManualTransaction({ date, description, amount, type, currency: txCurrency, category: cat, notes, excluded: false });
+      if (excluded) await bulkExclude([restoredId], true);
+    });
+  }, [deleteManualTransaction, addManualTransaction, bulkExclude]);
 
   const handleEdit = useCallback((id: string) => {
     setEditingTx(transactionsRef.current.find((t) => t.id === id) ?? null);
