@@ -78,25 +78,26 @@ export function TransactionFilters({
         </Button>
       </div>
 
-      {/* Row 2: List type */}
+      {/* Row 2: what to list, then which of it. One row from tablet up; every control
+          the same height (44px on phones, 36px on desktop) so they read as one set. */}
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
       <Segmented
         items={LIST_TYPES}
         value={listType}
         onChange={onListTypeChange}
         label="Show"
         kind="radio"
-        className="grid grid-cols-4 gap-0.5 p-0.5 rounded-lg bg-secondary"
-        itemClassName="min-h-11 sm:min-h-8 rounded-md text-xs"
+        className="grid grid-cols-4 gap-0.5 p-0.5 rounded-lg bg-secondary sm:w-88 sm:shrink-0"
+        itemClassName="min-h-10 sm:min-h-8 rounded-md text-xs"
       />
 
-      {/* Row 3: Category + Period/Custom */}
-      <div className="flex items-center gap-2">
-        <div className={cn("flex-1 min-w-0", (listType === "income" || listType === "savings") && "invisible pointer-events-none")}>
+      <div className="flex items-center gap-2 sm:justify-end sm:flex-1 sm:min-w-0">
+        <div className={cn("flex-1 min-w-0 sm:max-w-48", (listType === "income" || listType === "savings") && "invisible pointer-events-none")}>
           <NativeSelect
             value={category}
             onChange={(e) => onCategoryChange(e.target.value as CategoryFilter)}
             aria-label="Filter by category"
-            className="h-11 sm:h-8 text-xs w-full"
+            className="h-11 sm:h-9 text-xs w-full"
           >
             <option value="All">All categories</option>
             <option value="Needs">Needs</option>
@@ -113,9 +114,10 @@ export function TransactionFilters({
             label="Date range"
             kind="radio"
             className="flex gap-0.5 p-0.5 rounded-lg bg-secondary shrink-0"
-            itemClassName="px-2.5 min-h-10 sm:min-h-7 rounded-md text-xs whitespace-nowrap"
+            itemClassName="px-3 min-h-10 sm:min-h-8 rounded-md text-xs whitespace-nowrap"
           />
         )}
+      </div>
       </div>
 
       {/* Custom date range inputs */}

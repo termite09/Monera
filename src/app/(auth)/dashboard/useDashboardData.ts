@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import type { Transaction, Settings, PeriodTiming } from "@/types";
 import { useBudget } from "@/hooks/useBudget";
-import type { CoverageSummary } from "@/lib/coverage";
+import { latestStatementDay, type CoverageSummary } from "@/lib/coverage";
 import { computeSafeToSpend, expectedSubscriptionCharges, nextPayday } from "@/lib/safeToSpend";
 import { detectSubscriptions, withoutHidden } from "@/lib/insights";
 import { getCurrentPeriodKey, getPeriodRange, inRange, parseDateStr } from "@/lib/periods";
@@ -62,10 +62,7 @@ export function useDashboardData({ transactions, bills, coverage, settings, peri
   // later of its newest transaction and its last settled row of any kind (a
   // top-up on the export's last day still shows the export reaches that day),
   // so the dashboard and the Statements page give the same date.
-  const latestImported = useMemo(() => {
-    const newest = transactions.reduce<string | null>((latest, t) => (t.source === "statement" && (!latest || t.date > latest) ? t.date : latest), null);
-    return coverage && (!newest || coverage.to > newest) ? coverage.to : newest;
-  }, [transactions, coverage]);
+  const latestImported = useMemo(() => latestStatementDay(transactions, coverage), [transactions, coverage]);
 
   // Stretches of this pay period no statement covers although money moved.
   const periodGaps = useMemo(

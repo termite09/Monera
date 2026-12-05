@@ -2,13 +2,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { auth } from "@/auth";
 import { redirect } from "next/navigation";
-import {
-  Download,
-  Upload,
-  PieChart,
-  Check,
-  X,
-} from "lucide-react";
+import { Check, Folder, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 const GITHUB_URL = "https://github.com/termite09/Monera";
@@ -18,52 +12,79 @@ const GITHUB_URL = "https://github.com/termite09/Monera";
 const FAQ = [
   {
     q: "Is my data really private?",
-    a: "Yes. There's no Monera server or database. Your data is written only to your own Google Drive via the drive.file scope, which can't see the rest of your Drive. It's open-source, so you can verify it.",
+    a: "Yes. There's no Monera server or database. Your data is saved only in your own Google Drive.",
   },
   {
     q: "Does it only work with Revolut?",
-    a: "Today, yes. That focus is why the import and budgets fit Revolut life so well. More banks are on the roadmap.",
+    a: "Today, yes. More banks are on the roadmap.",
   },
   {
     q: "Is it free?",
-    a: "Yes, and there's no catch. Most free finance apps make money from your data. Monera can't, because we never see it. There's no account on our side. Everything you can use today stays free; if paid extras ever arrive, they'll be optional.",
+    a: "Yes. Monera never sees your data, so it can't make money from it. What's free today stays free.",
   },
   {
     q: "Why does it need Google Drive access?",
-    a: "That's where your private folder lives. Granting access is how your data gets saved to your account. Monera only ever sees files it creates.",
+    a: "To save your folder there. Monera can only see the files it creates, not the rest of your Drive.",
   },
   {
     q: "Is it open-source?",
-    a: "Yes, under AGPL v3. You can read every line of the code.",
+    a: "Yes, under AGPL v3. Anyone can read the code.",
   },
 ];
 
-const STEPS = [
-  {
-    icon: Download,
-    title: "Export from Revolut",
-    body: "Download a CSV or Excel statement from the Revolut app.",
-  },
-  {
-    icon: Upload,
-    title: "Add it to Monera",
-    body: "Drop the file in. You see what was found before anything is saved to your Drive.",
-  },
-  {
-    icon: PieChart,
-    title: "See where it went",
-    body: "Budgets that run payday to payday, not from the 1st of the month. Categories, subscriptions, and plain-English insights.",
-  },
+// One pay period, walked through (example dates, the same as the hero's).
+const MONTH = [
+  { when: "24 May · payday", title: "A new period starts", body: "Your pay sets the budget: Needs, Wants and Savings for the month ahead." },
+  { when: "1 Jun · rent day", title: "Bills are set aside", body: "Rent paid from another bank counts, and bills still to come are held back." },
+  { when: "Any day · export", title: "Drop in a statement", body: "Export a CSV or Excel file from Revolut. Overlapping exports are fine: every payment counts once." },
+  { when: "15 Jun · today", title: "You know what's safe", body: "Each statement updates what's left until payday, and about how much you can spend a day." },
 ];
 
 // Comparison cells: `true` → check, `false` → dim cross, string → text.
 const COMPARISON: { feature: string; monera: boolean | string; emma: boolean | string; snoop: boolean | string; revolut: boolean | string }[] = [
-  { feature: "Payday-to-payday budgets", monera: true, emma: "Calendar month", snoop: "Calendar month", revolut: "Calendar month" },
   { feature: "Where your data lives", monera: "Your Google Drive", emma: "Emma's servers", snoop: "Snoop's servers", revolut: "Revolut's servers" },
   { feature: "No bank login needed", monera: true, emma: false, snoop: false, revolut: "It's your bank" },
-  { feature: "Price", monera: "Free", emma: "Free – £14.99/mo", snoop: "Free / £47.99/yr", revolut: "Free" },
+  { feature: "Price", monera: "Free", emma: "Free, with paid plans", snoop: "Free, with paid plans", revolut: "Free" },
   { feature: "Open-source", monera: true, emma: false, snoop: false, revolut: false },
 ];
+
+/**
+ * An example pay period, as the dashboard shows it: what's safe to spend, and
+ * how far through the period today is. Example figures only.
+ */
+function PaydayCard() {
+  const progress = 71; // 15 Jun is 22 of the 31 days from 24 May to 24 Jun
+  return (
+    <figure className="flex flex-col gap-3" aria-label="Example: €982.13 safe to spend, about €109.12 a day for the 9 days until payday on 24 June">
+      <div className="bg-card border border-border rounded-xl p-6 sm:p-8 flex flex-col gap-2">
+        <span className="text-sm font-semibold text-foreground">Safe to spend</span>
+        <span className="font-mono text-5xl sm:text-6xl font-medium text-foreground tracking-tight leading-none">€982.13</span>
+        <span className="text-base text-muted-foreground">
+          About <span className="font-mono font-semibold text-foreground">€109.12</span> a day for the next 9 days, until payday on 24 June.
+        </span>
+        <div className="mt-6 flex flex-col gap-2.5" aria-hidden>
+          <div className="relative h-2.5 rounded-full bg-secondary">
+            <div className="absolute inset-y-0 left-0 rounded-full bg-primary" style={{ width: `${progress}%` }} />
+            <div className="absolute -top-1.5 h-5.5 w-1 -ml-0.5 rounded-full bg-foreground" style={{ left: `${progress}%` }} />
+          </div>
+          <div className="grid grid-cols-3 text-xs text-muted-foreground">
+            <span>Payday<br /><b className="font-semibold text-foreground">24 May</b></span>
+            <span className="text-center">Today<br /><b className="font-semibold text-foreground">15 Jun</b></span>
+            <span className="text-right">Next payday<br /><b className="font-semibold text-foreground">24 Jun</b></span>
+          </div>
+        </div>
+      </div>
+      <div className="grid grid-cols-3 gap-3" aria-hidden>
+        {[["Income", "€2,100.00"], ["Spent", "€838.87"], ["Saved", "€150.00"]].map(([label, value]) => (
+          <div key={label} className="bg-card border border-border rounded-lg px-4 py-3 flex flex-col gap-0.5">
+            <span className="text-xs text-muted-foreground">{label}</span>
+            <span className="font-mono text-lg font-medium text-foreground">{value}</span>
+          </div>
+        ))}
+      </div>
+    </figure>
+  );
+}
 
 function Cell({ value }: { value: boolean | string }) {
   if (value === true) return <Check size={18} className="text-primary mx-auto" aria-label="Yes" />;
@@ -123,57 +144,51 @@ export default async function Home() {
       </header>
 
       <main className="flex-1 w-full">
-        {/* Hero */}
-        <section className="px-6 pt-16 pb-12 text-center max-w-2xl mx-auto w-full flex flex-col items-center gap-6">
-          <h1 className="text-5xl font-serif text-foreground tracking-tight leading-tight text-balance">
-            Finally know where your money goes.
-          </h1>
-          <p className="text-base text-muted-foreground max-w-md leading-relaxed">
-            Import your Revolut statement and get a clear breakdown of your spending: budgets,
-            categories, and insights, all in one place. Your data stays in{" "}
-            <strong className="text-foreground font-medium">your own Google Drive</strong>. We never see it.
-          </p>
-          <Button asChild size="lg" className="mt-2">
-            <Link href="/login">Get started, it&apos;s free</Link>
-          </Button>
-          <p className="text-xs text-muted-foreground tracking-wide">
-            Free · Open-source · No bank login
-          </p>
-        </section>
-
-        {/* Trust strip */}
-        <section className="px-6 py-4 border-y border-border/60 bg-card/40">
-          <p className="max-w-md mx-auto text-center text-sm text-muted-foreground">
-            <strong className="text-foreground font-medium">No backend. No database. No bank login.</strong>{" "}
-            Your finances live in a private folder in your Google Drive, and Monera only ever sees the files
-            it creates.{" "}
-            <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer" className="text-foreground underline underline-offset-2 hover:text-primary">
-              View the source on GitHub →
-            </a>
-          </p>
+        {/* Hero: the one thing only Monera shows, a pay period from payday to payday. */}
+        <section className="px-6 pt-10 pb-8 max-w-5xl mx-auto w-full grid gap-12 lg:grid-cols-[5fr_6fr] lg:items-center lg:pt-16">
+          <div className="flex flex-col gap-6">
+            <h1 className="text-5xl lg:text-6xl font-serif text-foreground tracking-tight leading-[1.05] text-balance">
+              Know what&apos;s safe to spend until payday.
+            </h1>
+            <p className="text-lg text-muted-foreground leading-relaxed max-w-[44ch]">
+              Monera reads your Revolut statements and counts each month from one payday to the next, after the
+              bills still to come. Everything stays in a folder in your own Google Drive.
+            </p>
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-3 mt-1">
+              <Button asChild size="lg">
+                <Link href="/login">Get started, it&apos;s free</Link>
+              </Button>
+              <a href="#how-it-works" className="tap-area text-base text-primary underline underline-offset-4 hover:text-foreground">
+                See how it works
+              </a>
+            </div>
+            <p className="text-sm text-muted-foreground max-w-[48ch]">
+              No bank login. Open-source. There&apos;s no Monera server, so your data can&apos;t be on one.
+            </p>
+          </div>
+          <PaydayCard />
         </section>
 
         {/* How it works */}
-        <section className="px-6 py-16 max-w-4xl mx-auto w-full">
-          <h2 className="text-2xl font-serif text-foreground text-center mb-10 text-balance">How it works</h2>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
-            {STEPS.map((s, i) => (
-              <div key={s.title} className="bg-card border border-border rounded-xl p-6 flex flex-col gap-3">
-                <span className="text-xs font-mono font-medium text-primary tabular-nums">
-                  {String(i + 1).padStart(2, "0")}
-                </span>
-                <div className="flex items-center gap-2">
-                  <s.icon size={14} className="text-muted-foreground shrink-0" aria-hidden />
-                  <p className="text-sm font-semibold text-foreground">{s.title}</p>
-                </div>
-                <p className="text-sm text-muted-foreground leading-relaxed">{s.body}</p>
-              </div>
+        <section id="how-it-works" className="px-6 py-16 max-w-5xl mx-auto w-full scroll-mt-6">
+          <h2 className="text-3xl font-serif text-foreground text-balance">One month, payday to payday</h2>
+          <p className="mt-3 mb-8 text-base text-muted-foreground leading-relaxed max-w-[60ch]">
+            What Monera does on each day of a pay period.
+          </p>
+          <div className="h-2.5 rounded-full bg-primary mb-5" aria-hidden />
+          <ol className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+            {MONTH.map((m) => (
+              <li key={m.title} className="flex flex-col gap-1.5 border-l-2 border-primary pl-3.5">
+                <span className="text-sm text-muted-foreground">{m.when}</span>
+                <p className="text-base font-semibold text-foreground">{m.title}</p>
+                <p className="text-sm text-muted-foreground leading-relaxed max-w-[38ch]">{m.body}</p>
+              </li>
             ))}
-          </div>
+          </ol>
           {/* Phones get a phone-sized capture; the desktop one is unreadable at that width. */}
           <div className="mt-10 mx-auto max-w-72 rounded-xl border border-border overflow-hidden sm:hidden">
             <Image
-              src="/screenshot-dashboard-mobile-v6.png"
+              src="/screenshot-dashboard-mobile-v7.png"
               alt="Monera on a phone: €982.13 safe to spend, about €109.12 a day until payday"
               className="w-full"
               width={780}
@@ -182,10 +197,10 @@ export default async function Home() {
           </div>
           <div className="mt-10 rounded-xl border border-border overflow-hidden hidden sm:block">
             <Image
-              src="/screenshot-dashboard-v6.png"
+              src="/screenshot-dashboard-v7.png"
               alt="Monera dashboard: €982.13 safe to spend, about €109.12 a day until payday, with budget progress, a car insurance bill due and spending by day"
               className="w-full"
-              width={2984}
+              width={2528}
               height={2000}
             />
           </div>
@@ -193,27 +208,44 @@ export default async function Home() {
 
         {/* Privacy / open-source band */}
         <section className="px-6 py-16 bg-card/40 border-y border-border/60">
-          <div className="max-w-2xl mx-auto text-center flex flex-col items-center gap-4">
-            <h2 className="text-2xl font-serif text-foreground text-balance">
+          <div className="max-w-[61rem] mx-auto grid gap-10 lg:grid-cols-[3fr_2fr] lg:items-center">
+          <div className="flex flex-col gap-4">
+            <h2 className="text-3xl font-serif text-foreground text-balance">
               Your money is nobody&apos;s business but yours.
             </h2>
-            <p className="text-sm text-muted-foreground leading-relaxed max-w-md">
-              There&apos;s no Monera server and no database. Your data is written only to a private{" "}
-              <code className="font-mono text-xs text-foreground bg-secondary rounded px-1 py-0.5">Monera/</code> folder in your own Google Drive,
-              using the minimal <code className="font-mono text-xs text-foreground bg-secondary rounded px-1 py-0.5">drive.file</code> permission that
-              can&apos;t even see the rest of your Drive. It&apos;s open-source under AGPL, so you don&apos;t have to
-              take our word for it.
+            <p className="text-base text-muted-foreground leading-relaxed max-w-[60ch]">
+              There&apos;s no Monera server and no database. Everything is saved in a folder in your own Google
+              Drive, and Monera can&apos;t see anything else there. It&apos;s open-source, so you don&apos;t have to take
+              our word for it.
             </p>
-            <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer" className="tap-area text-sm text-foreground underline underline-offset-2 hover:text-primary">
-              Read the code →
+            <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer" className="tap-area self-start text-sm text-foreground underline underline-offset-2 hover:text-primary">
+              Read the code
             </a>
+          </div>
+          {/* What Monera writes, named as it appears in Drive. */}
+          <figure className="rounded-xl border border-border bg-card p-5">
+            <figcaption className="text-sm text-muted-foreground mb-3">Everything Monera saves, in your Google Drive</figcaption>
+            <ul className="flex flex-col gap-3 text-sm">
+              <li className="flex items-center gap-2 font-medium text-foreground">
+                <Folder size={16} className="shrink-0" aria-hidden /> Monera
+              </li>
+              <li className="ml-6 flex flex-col gap-0.5">
+                <span className="flex items-center gap-2 text-foreground"><Folder size={16} className="shrink-0" aria-hidden /> revolut-exports</span>
+                <span className="ml-6 text-muted-foreground">Your statements, as you exported them</span>
+              </li>
+              <li className="ml-6 flex flex-col gap-0.5">
+                <span className="flex items-center gap-2 text-foreground"><Folder size={16} className="shrink-0" aria-hidden /> app-data</span>
+                <span className="ml-6 text-muted-foreground">Your settings and edits, as plain files you can open</span>
+              </li>
+            </ul>
+          </figure>
           </div>
         </section>
 
         {/* Comparison */}
-        <section className="px-6 py-16 max-w-3xl mx-auto w-full">
-          <h2 className="text-2xl font-serif text-foreground text-center mb-10 text-balance">How Monera compares</h2>
-          <p className="sm:hidden text-xs text-muted-foreground text-center -mt-6 mb-4">Swipe sideways to see every app.</p>
+        <section className="px-6 py-16 max-w-5xl mx-auto w-full">
+          <h2 className="text-3xl font-serif text-foreground mb-10 text-balance">How Monera compares</h2>
+          <p className="sm:hidden text-xs text-muted-foreground -mt-6 mb-4">Swipe sideways to see every app.</p>
           <div className="overflow-x-auto -mx-6 px-6 sm:mx-0 sm:px-0">
             <table className="w-full min-w-[34rem] border-collapse text-sm">
               <caption className="sr-only">Monera compared with Emma, Snoop and Revolut&apos;s built-in budgeting</caption>
@@ -239,37 +271,49 @@ export default async function Home() {
               </tbody>
             </table>
           </div>
-          <p className="mt-4 text-xs text-muted-foreground text-center max-w-sm mx-auto">
-            Considering YNAB, Monarch, or Copilot? Great apps, but US-focused and paid. Not ideal for Revolut/EU users.
+          <p className="mt-4 text-xs text-muted-foreground max-w-[60ch]">
+            YNAB, Monarch and Copilot are good apps, but paid and built mainly for US users.
           </p>
         </section>
 
-        {/* FAQ */}
+        {/* FAQ: questions and answers side by side on wide screens */}
         <section className="px-6 py-16 bg-card/40 border-y border-border/60">
-          <div className="max-w-2xl mx-auto w-full">
-            <h2 className="text-2xl font-serif text-foreground text-center mb-10">Questions</h2>
-            <div className="flex flex-col gap-6">
+          <div className="max-w-[61rem] mx-auto w-full grid gap-8 lg:grid-cols-[1fr_2fr]">
+            <h2 className="text-3xl font-serif text-foreground">Questions</h2>
+            <dl className="grid gap-x-8 gap-y-5 sm:grid-cols-[2fr_3fr]">
               {FAQ.map((f) => (
-                <div key={f.q} className="flex flex-col gap-1.5">
-                  <h3 className="text-sm font-semibold text-foreground">{f.q}</h3>
-                  <p className="text-sm text-muted-foreground leading-relaxed max-w-md">{f.a}</p>
+                <div key={f.q} className="contents">
+                  <dt className="text-base font-semibold text-foreground">{f.q}</dt>
+                  <dd className="text-sm text-muted-foreground leading-relaxed -mt-3 sm:mt-0">{f.a}</dd>
                 </div>
               ))}
-            </div>
+            </dl>
           </div>
         </section>
 
-        {/* Close CTA */}
-        <section className="px-6 py-20 text-center max-w-xl mx-auto w-full flex flex-col items-center gap-5">
-          <h2 className="text-3xl font-serif text-foreground tracking-tight leading-tight text-balance">
-            Know where your money goes — without giving it away.
-          </h2>
-          <Button asChild size="lg">
-            <Link href="/login">Get started, it&apos;s free</Link>
-          </Button>
-          <p className="text-xs text-muted-foreground">
-            No bank login. No subscription. Your data stays in your Drive.
-          </p>
+        {/* Close: a period just begun, which is where a new user starts */}
+        <section className="px-6 py-20 max-w-5xl mx-auto w-full grid gap-10 lg:grid-cols-[6fr_5fr] lg:items-center">
+          <div className="flex flex-col gap-5">
+            <h2 className="text-4xl font-serif text-foreground tracking-tight leading-tight text-balance">
+              Start from your last payday.
+            </h2>
+            <p className="text-base text-muted-foreground leading-relaxed max-w-[46ch]">
+              Export one Revolut statement and see what&apos;s safe to spend before the next one. No bank login, no
+              subscription.
+            </p>
+            <Button asChild size="lg" className="self-start">
+              <Link href="/login">Get started, it&apos;s free</Link>
+            </Button>
+          </div>
+          <div className="flex flex-col gap-2.5" aria-hidden>
+            <div className="relative h-2.5 rounded-full bg-secondary">
+              <div className="absolute inset-y-0 left-0 w-[8%] rounded-full bg-primary" />
+            </div>
+            <div className="flex justify-between text-sm text-muted-foreground">
+              <span>Your last payday</span>
+              <span>Your next one</span>
+            </div>
+          </div>
         </section>
       </main>
 

@@ -31,8 +31,6 @@
   --color-cat-savings: var(--cat-savings);
   --color-status-ok: var(--status-ok);
   --color-status-ok-bg: var(--status-ok-bg);
-  --color-status-warn: var(--status-warn);
-  --color-status-warn-bg: var(--status-warn-bg);
   --color-status-over: var(--status-over);
   --color-status-over-bg: var(--status-over-bg);
   --color-chart-bar: var(--chart-bar);
@@ -66,12 +64,10 @@
   /* Categories: one navy family, told apart by lightness and always labelled. */
   --cat-needs: #1C3557;
   --cat-wants: #4A7EC7;
-  --cat-savings: #7891B6;
-  /* Budget status: the only job green/amber/red have in the product. */
+  --cat-savings: #B87A14;
+  /* Budget status: the only job green and red have in the product. (Amber is Savings.) */
   --status-ok: #047857;
   --status-ok-bg: #E8F5EF;
-  --status-warn: #B45309;
-  --status-warn-bg: #FEF3E2;
   --status-over: #B91C1C;
   --status-over-bg: #FDECEC;
   --chart-bar: #97928A;
@@ -130,7 +126,14 @@ body {
   }
 }
 
+/* Figures: DM Sans with fixed-width digits, so amounts line up in columns but
+   read like the words around them. ("font-mono" marks figures throughout the
+   app; real code below keeps DM Mono.) */
 .font-mono, [class*="tabular"] {
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+code, code.font-mono {
   font-family: var(--font-mono);
 }
 

@@ -122,7 +122,7 @@ export function DefaultsForm({ settings, updateSettings, onDirtyChange }: {
         repayments={repayments} setRepayments={setRepayments}
       />
 
-      <SaveButton status={status} onClick={handleSave} disabled={!dirty || total !== 100} />
+      <SaveButton status={status} onClick={handleSave} dirty={dirty} disabled={!dirty || total !== 100} />
     </div>
   );
 }

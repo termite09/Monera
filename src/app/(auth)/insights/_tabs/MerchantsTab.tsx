@@ -40,8 +40,10 @@ export function MerchantsTab({ hasSpending, periodSpending, charged, refunded, p
   const [showAllMerchants, setShowAllMerchants] = useState(false);
   // Hiding removes the row that had focus; the heading takes it instead of the page.
   const headingRef = useRef<HTMLHeadingElement>(null);
+  // It closes too, so an Undo brings it back as a plain row.
   const hide = (name: string) => {
     onHide(name);
+    setExpanded(null);
     headingRef.current?.focus();
   };
 
@@ -111,12 +113,11 @@ export function MerchantsTab({ hasSpending, periodSpending, charged, refunded, p
               const shown = showAllFor.has(m.key) ? m.transactions : m.transactions.slice(0, TXS_SHOWN);
               return (
                 <li key={m.key} className="border-b border-border last:border-0">
-                  <div className="flex items-center gap-1">
                     <button
                       type="button"
                       onClick={() => setExpanded(isOpen ? null : m.key)}
                       aria-expanded={isOpen}
-                      className="flex-1 flex flex-col gap-1.5 px-4 py-3 hover:bg-secondary/50 transition-colors text-left"
+                      className="w-full flex flex-col gap-1.5 px-4 py-3 hover:bg-secondary/50 transition-colors text-left"
                     >
                       <span className="flex items-center gap-2 w-full">
                         <span className="flex-1 min-w-0 text-sm text-foreground wrap-break-word">{m.name}</span>
@@ -135,15 +136,6 @@ export function MerchantsTab({ hasSpending, periodSpending, charged, refunded, p
                         />
                       </span>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => hide(m.name)}
-                      className="shrink-0 min-h-11 px-3 mr-1 flex items-center justify-center rounded-md text-xs text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
-                      aria-label={`Hide ${m.name} from this list. It still counts in your spending totals.`}
-                    >
-                      Hide
-                    </button>
-                  </div>
                   {isOpen && (
                     <div className="mx-4 mb-3 rounded-lg bg-secondary/50">
                       <ul className="divide-y divide-border">
@@ -168,6 +160,18 @@ export function MerchantsTab({ hasSpending, periodSpending, charged, refunded, p
                           Show all {m.transactions.length} transactions
                         </button>
                       )}
+                      {/* Hiding lives with the place it hides, not on every row. */}
+                      <div className="flex items-center justify-between gap-3 px-3 py-1 border-t border-border">
+                        <span className="text-xs text-muted-foreground">Still counts in your totals</span>
+                        <button
+                          type="button"
+                          onClick={() => hide(m.name)}
+                          className="tap-area shrink-0 py-2 text-xs font-medium text-foreground underline underline-offset-2 hover:text-primary transition-colors"
+                          aria-label={`Hide ${m.name} from this list. It still counts in your spending totals.`}
+                        >
+                          Hide from this list
+                        </button>
+                      </div>
                     </div>
                   )}
                 </li>

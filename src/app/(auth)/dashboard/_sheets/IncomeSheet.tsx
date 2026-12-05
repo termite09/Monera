@@ -1,8 +1,11 @@
 import { Transaction } from "@/types";
 import { SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { SheetTotal } from "./SheetTotal";
 import { formatCurrency, formatDate, cleanDescription } from "@/lib/format";
 
 interface Props {
+  /** The period's income, as the Income card shows it. */
+  total: number;
   /** Pay the user told us to expect (Basics, or a Period override). */
   salaryBasis: number;
   /** True when the pay deposit was found in the statement (it replaces salaryBasis). */
@@ -13,7 +16,7 @@ interface Props {
   onManage: () => void;
 }
 
-export function IncomeSheet({ salaryBasis, salaryFromStatement, salaryTxIds, configuredIncome, periodIncomeTxs, onManage }: Props) {
+export function IncomeSheet({ total, salaryBasis, salaryFromStatement, salaryTxIds, configuredIncome, periodIncomeTxs, onManage }: Props) {
   // Refunds are income tagged to a spending category; they reduce that spending
   // rather than adding to income, so they're not listed here.
   const deposits = periodIncomeTxs.filter((t) => t.category === "Uncategorized");
@@ -25,6 +28,7 @@ export function IncomeSheet({ salaryBasis, salaryFromStatement, salaryTxIds, con
       <SheetHeader className="shrink-0 mb-1">
         <SheetTitle>Income this period</SheetTitle>
       </SheetHeader>
+      <SheetTotal amount={total} />
       <div className="flex-1 overflow-y-auto min-h-0">
         {!salaryFromStatement && salaryBasis > 0 && (
           <div className="flex items-center gap-3 py-1.5 border-b border-border mb-0.5">

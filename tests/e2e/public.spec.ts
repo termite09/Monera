@@ -4,7 +4,7 @@ test.describe("public pages", () => {
   test("landing page introduces Monera and links to sign-in", async ({ page }) => {
     await page.goto("/");
     await expect(page).toHaveTitle(/Monera/);
-    await expect(page.getByRole("heading", { level: 1, name: "Finally know where your money goes." })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Know what's safe to spend until payday." })).toBeVisible();
     await page.getByRole("link", { name: "Get started, it's free" }).first().click();
     await expect(page).toHaveURL(/\/login$/);
   });

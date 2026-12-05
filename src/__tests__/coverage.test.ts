@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { statementCoverage, statementDates } from "@/lib/coverage";
+import { latestStatementDay, statementCoverage, statementDates } from "@/lib/coverage";
 import { parseCSV } from "@/lib/parser";
 import type { StatementCoverage } from "@/types";
 
@@ -59,5 +59,22 @@ describe("the dates one statement covers", () => {
   it("knows nothing about an empty statement", () => {
     expect(statementDates({ coverage: [], first: null, last: null }, "EUR")).toBeNull();
     expect(statementDates(undefined, "EUR")).toBeNull();
+  });
+});
+
+describe("the last day the statements cover", () => {
+  const tx = (date: string, source: "statement" | "manual" | "recurring" = "statement") => ({ date, source });
+
+  it("is the later of the newest statement row and the coverage end", () => {
+    expect(latestStatementDay([tx("2026-11-27"), tx("2026-11-29")], { from: "2026-01-01", to: "2026-11-28", gaps: [] })).toBe("2026-11-29");
+    expect(latestStatementDay([tx("2026-11-27")], { from: "2026-01-01", to: "2026-11-29", gaps: [] })).toBe("2026-11-29");
+  });
+
+  it("ignores bills and entries typed in by hand, which can be dated in the future", () => {
+    expect(latestStatementDay([tx("2026-11-20"), tx("2026-12-15", "recurring"), tx("2026-12-01", "manual")], null)).toBe("2026-11-20");
+  });
+
+  it("is null with no statements", () => {
+    expect(latestStatementDay([], null)).toBeNull();
   });
 });

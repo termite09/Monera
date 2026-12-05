@@ -8,7 +8,7 @@
 
 **[Try it free at mymonera.com](https://mymonera.com)** · or [run it yourself](#getting-started)
 
-![Monera dashboard: safe to spend, budget circles and upcoming bills](public/screenshot-dashboard-v6.png)
+![Monera dashboard: safe to spend, budget circles and upcoming bills](public/screenshot-dashboard-v7.png)
 
 Export a statement from Revolut, drop it in, and see where your pay went — counted from payday to payday, not by calendar month.
 

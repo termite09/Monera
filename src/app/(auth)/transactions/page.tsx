@@ -234,7 +234,7 @@ export default function TransactionsPage() {
         navLabel={rangeLabel}
       />
 
-      <div className="p-4 max-w-2xl mx-auto flex flex-col gap-4 md:max-w-none md:px-6">
+      <div className="p-4 max-w-2xl mx-auto flex flex-col gap-4 md:max-w-[1040px] md:mx-0 md:px-6 min-[100rem]:mx-auto">
         <h1 className="text-2xl font-semibold tracking-[-0.01em] text-foreground">Transactions</h1>
         {txError && <ErrorState message={txError} onRetry={refetch} />}
 

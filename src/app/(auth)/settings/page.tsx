@@ -74,16 +74,17 @@ export default function SettingsPage() {
 
   return (
     <PageShell>
-      {/* The period picker only matters on the Period tab; elsewhere it just distracts. */}
+      {/* The period picker only matters on the Period tab; elsewhere the place stays empty. */}
       <Header
         periodKey={periodKey}
         onPeriodChange={setPeriodKey}
         paydayOfMonth={paydayOfMonth}
         isLoading={isLoading}
         showPeriod={tab === "period"}
+        offLabel={null}
       />
 
-      <div className="p-4 max-w-2xl mx-auto flex flex-col gap-6 pt-5 md:max-w-none md:px-6">
+      <div className="p-4 max-w-2xl mx-auto flex flex-col gap-6 pt-5 md:max-w-[680px] md:mx-0 md:px-6 min-[100rem]:mx-auto">
         {/* Account row — mobile only, always at the top */}
         <div className="lg:hidden flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">

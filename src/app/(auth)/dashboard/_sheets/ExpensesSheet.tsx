@@ -1,5 +1,6 @@
 import { Transaction, Category, PeriodSummary } from "@/types";
 import { SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { SheetTotal } from "./SheetTotal";
 import { formatCurrency, formatDate, cleanDescription } from "@/lib/format";
 import { getCategorySwatchClass } from "@/lib/categories";
 import { cn } from "@/lib/utils";
@@ -32,6 +33,7 @@ export function ExpensesSheet({ summary, uncategorizedExpense, periodExpenseTxs,
       <SheetHeader className="shrink-0 mb-0.5">
         <SheetTitle>Spent this period</SheetTitle>
       </SheetHeader>
+      <SheetTotal amount={summary.totalExpenses - summary.savings} />
       <div className="flex-1 overflow-y-auto min-h-0 flex flex-col gap-0.5 pb-1">
         {categories.map((cat) => {
           const isOpen = expandedCat === cat.key;

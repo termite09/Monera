@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Upload, FileText, CheckCircle, AlertCircle, Trash2, Loader2, X } from "lucide-react";
 import { PageShell } from "@/components/layout/PageShell";
+import { Header } from "@/components/layout/Header";
 import { Card, CardContent } from "@/components/ui/card";
 import { useAppData } from "@/contexts/AppDataContext";
 import { deleteFile } from "@/lib/google/drive";
@@ -87,7 +88,9 @@ export default function UploadPage() {
 
   return (
     <PageShell>
-      <div className="p-4 max-w-2xl mx-auto flex flex-col gap-4 pt-6 md:max-w-none md:px-6">
+      {/* The same bar as every page, so headings line up; statements aren't about one period. */}
+      <Header showPeriod={false} offLabel={null} isLoading={files.isFetching} />
+      <div className="p-4 max-w-2xl mx-auto flex flex-col gap-4 pt-6 md:max-w-[1040px] md:mx-0 md:px-6 min-[100rem]:mx-auto">
         <div>
           <h1 className="text-2xl font-semibold tracking-[-0.01em] text-foreground">Statements</h1>
           <p className="text-sm text-muted-foreground mt-1 max-w-[65ch]">

@@ -93,7 +93,7 @@ export function PeriodForm({ periodKey, settings, updateSettings, onDirtyChange 
         </CardContent>
       </Card>
 
-      <SaveButton status={status} onClick={handleSave} disabled={!dirty || total !== 100} label={`Save for ${label}`} />
+      <SaveButton status={status} onClick={handleSave} dirty={dirty} disabled={!dirty || total !== 100} label={`Save for ${label}`} />
     </div>
   );
 }

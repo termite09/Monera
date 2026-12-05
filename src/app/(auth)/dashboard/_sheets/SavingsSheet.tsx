@@ -1,18 +1,22 @@
 import { Transaction } from "@/types";
 import { SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { SheetTotal } from "./SheetTotal";
 import { formatCurrency, formatDate, cleanDescription } from "@/lib/format";
 
 interface Props {
+  /** Saved this period, as the Saved card shows it. */
+  total: number;
   periodSavingsTxs: Transaction[];
   onSettings: () => void;
 }
 
-export function SavingsSheet({ periodSavingsTxs, onSettings }: Props) {
+export function SavingsSheet({ total, periodSavingsTxs, onSettings }: Props) {
   return (
     <>
       <SheetHeader className="shrink-0 mb-0.5">
         <SheetTitle>Savings this period</SheetTitle>
       </SheetHeader>
+      <SheetTotal amount={total} />
       <p className="shrink-0 text-xs text-muted-foreground mb-2">
         Transactions categorised as Savings — transfers, insurance, or any recurring bill marked Savings.
       </p>

@@ -85,7 +85,7 @@ export default function DashboardPage() {
   // a flash before settings load.
   if (ready && !settings.onboarded) {
     return (
-      <PageShell>
+      <PageShell withNav={false}>
         <Onboarding />
       </PageShell>
     );
@@ -98,7 +98,7 @@ export default function DashboardPage() {
     return (
       <PageShell>
         <Header periodKey={periodKey} onPeriodChange={setPeriodKey} paydayOfMonth={paydayOfMonth} isLoading={isLoading} />
-        <div className="p-4 max-w-2xl mx-auto flex flex-col gap-4 pt-5 md:max-w-none md:px-6">
+        <div className="p-4 max-w-2xl mx-auto flex flex-col gap-4 pt-5 md:max-w-[1040px] md:mx-0 md:px-6 min-[100rem]:mx-auto">
           <NoTransactionsYet />
         </div>
       </PageShell>
@@ -136,7 +136,7 @@ export default function DashboardPage() {
     <PageShell>
       <Header periodKey={periodKey} onPeriodChange={setPeriodKey} paydayOfMonth={paydayOfMonth} isLoading={isLoading} />
 
-      <div className="p-4 max-w-2xl mx-auto flex flex-col gap-3 pt-4 md:max-w-none md:px-6 md:pt-3 md:pb-0">
+      <div className="p-4 max-w-2xl mx-auto flex flex-col gap-3 pt-4 md:max-w-[1040px] md:mx-0 md:px-6 md:pt-3 md:pb-0 min-[100rem]:max-w-[1440px] min-[100rem]:mx-auto">
         <h1 className="sr-only">Dashboard</h1>
         <p className="text-base text-muted-foreground">
           {timing === "current" ? (
@@ -165,6 +165,10 @@ export default function DashboardPage() {
           <MissingStatementNotice gaps={periodGaps} />
         )}
 
+        {/* On very wide screens the period's figures sit on the left and its bills
+            and spending by day beside them, so the whole period shows without scrolling. */}
+        <div className="flex flex-col gap-3 min-[100rem]:grid min-[100rem]:grid-cols-[3fr_2fr] min-[100rem]:items-start">
+        <div className="flex flex-col gap-3 min-w-0">
         {/* Summary: the answer first, then the three figures behind it */}
         <div className="grid gap-2 sm:gap-3 md:grid-cols-[3fr_2fr]">
           {isLoading ? (
@@ -236,8 +240,10 @@ export default function DashboardPage() {
           </CardContent>
         </Card>
 
-        {/* Support row: Upcoming + Weekday side-by-side on desktop */}
-        <div className="flex flex-col gap-3 md:grid md:grid-cols-2 md:items-start">
+        </div>
+
+        {/* Support row: Upcoming + Weekday side-by-side on desktop, stacked beside the figures on very wide screens */}
+        <div className="flex flex-col gap-3 md:grid md:grid-cols-2 md:items-start min-[100rem]:flex min-[100rem]:flex-col min-[100rem]:items-stretch min-[100rem]:min-w-0">
           <UpcomingChargesCard
             charges={safeInfo.billItems}
             periodTiming={timing}
@@ -254,6 +260,7 @@ export default function DashboardPage() {
             noStatement={noStatement}
             onDayClick={handleDayClick}
           />
+        </div>
         </div>
       </div>
 

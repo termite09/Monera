@@ -10,6 +10,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { AppTour } from "@/components/onboarding/AppTour";
 import { useAppData } from "@/contexts/AppDataContext";
 import { useToday } from "@/hooks/useToday";
+import { latestStatementDay } from "@/lib/coverage";
 import { buildPeriodInsights, detectSubscriptions, groupByMerchant, isHiddenName, withoutHidden } from "@/lib/insights";
 import { addMonths, getCurrentPeriodKey, getPeriodRange, inRange, parseDateStr, toDateStr } from "@/lib/periods";
 import { addOnce, roundMoney } from "@/lib/utils";
@@ -41,7 +42,7 @@ const INSIGHTS_TABS: { value: InsightsTab; label: string }[] = [
 const isInsightsTab = (v: string | null): v is InsightsTab => INSIGHTS_TABS.some((t) => t.value === v);
 
 export default function InsightsPage() {
-  const { periodKey, setPeriodKey, transactions, bills, billsStart, settings, isLoading, txError, refetch, updateSettings } = useAppData();
+  const { periodKey, setPeriodKey, transactions, bills, billsStart, coverage, settings, isLoading, txError, refetch, updateSettings } = useAppData();
   const { paydayOfMonth } = settings;
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -82,8 +83,16 @@ export default function InsightsPage() {
   const billsPaid = useMemo(() => bills(billsStart, today, { evenIfInStatement: true }), [bills, billsStart, today]);
 
   const insights = useMemo(
-    () => buildPeriodInsights(currentTxs, periodKey, paydayOfMonth, parseDateStr(today)),
-    [currentTxs, periodKey, paydayOfMonth, today]
+    () => {
+      // "So far" means as far as the statements go: when they end before today,
+      // last period is compared up to that day, not up to today, or the days
+      // not imported yet would read as money not spent.
+      const latest = latestStatementDay(transactions, coverage);
+      const { from } = getPeriodRange(periodKey, paydayOfMonth);
+      const upTo = latest && latest >= from && latest < today ? latest : today;
+      return buildPeriodInsights(currentTxs, periodKey, paydayOfMonth, parseDateStr(upTo));
+    },
+    [currentTxs, periodKey, paydayOfMonth, today, transactions, coverage]
   );
 
   // Where the money went this period: spending only (savings moves aren't shops).
@@ -136,7 +145,7 @@ export default function InsightsPage() {
         yearNav={tab === "year" ? { year, onChange: setYear } : undefined}
       />
 
-      <div className="p-4 max-w-2xl mx-auto flex flex-col gap-4 pt-5 md:max-w-none md:px-6">
+      <div className="p-4 max-w-2xl mx-auto flex flex-col gap-4 pt-5 md:max-w-[1040px] md:mx-0 md:px-6 min-[100rem]:mx-auto">
         <h1 className="text-2xl font-semibold tracking-[-0.01em] text-foreground">Insights</h1>
 
         {txError && <ErrorState message={txError} onRetry={refetch} />}

@@ -56,7 +56,7 @@ export function TransactionList({
             <div className="flex items-center gap-1.5 sm:gap-3 px-1.5 sm:px-2 py-2 border-b border-border bg-secondary/40 text-xs font-semibold uppercase sm:tracking-wider text-muted-foreground">
               <SortHeader field="date" sort={sort} onSort={onSort} className="w-12 sm:w-14 shrink-0" />
               <SortHeader field="description" sort={sort} onSort={onSort} className="flex-1 min-w-0 text-left" />
-              <SortHeader field="category" sort={sort} onSort={onSort} className={cn("w-15 sm:w-24 shrink-0", !showCategory && "invisible pointer-events-none")} />
+              <SortHeader field="category" sort={sort} onSort={onSort} className={cn("hidden sm:flex w-24 shrink-0", !showCategory && "invisible pointer-events-none")} />
               <SortHeader field="amount" sort={sort} onSort={onSort} className="w-18 sm:w-24 shrink-0 justify-end" />
               <label className="w-11 sm:w-12 min-h-11 -my-3 shrink-0 flex items-center justify-center cursor-pointer">
                 <input

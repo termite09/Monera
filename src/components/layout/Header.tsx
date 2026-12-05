@@ -6,19 +6,22 @@ import { addMonths } from "@/lib/periods";
 import { getPeriodLabel } from "@/lib/format";
 
 interface HeaderProps {
-  periodKey: string;
-  onPeriodChange: (periodKey: string) => void;
+  /** Needed only where the pay-period switcher shows. */
+  periodKey?: string;
+  onPeriodChange?: (periodKey: string) => void;
   paydayOfMonth?: number;
   isLoading?: boolean;
   /** When set, replaces the prev/next arrows with a plain label. */
   navLabel?: string;
-  /** False hides the pay-period navigator entirely (screens where it does nothing). */
+  /** False swaps the pay-period navigator for `offLabel` (screens that aren't about one period). */
   showPeriod?: boolean;
+  /** What shows instead of the switcher; null leaves the place empty (the bar itself stays). */
+  offLabel?: string | null;
   /** Steps through years instead of pay periods, in the same place. */
   yearNav?: { year: number; onChange: (year: number) => void };
 }
 
-export function Header({ periodKey, onPeriodChange, paydayOfMonth = 1, isLoading = false, navLabel, showPeriod = true, yearNav }: HeaderProps) {
+export function Header({ periodKey, onPeriodChange, paydayOfMonth = 1, isLoading = false, navLabel, showPeriod = true, offLabel = "All pay periods", yearNav }: HeaderProps) {
   return (
     <header
       className="sticky top-0 z-20 bg-background/80 backdrop-blur-sm border-b border-border"
@@ -48,17 +51,21 @@ export function Header({ periodKey, onPeriodChange, paydayOfMonth = 1, isLoading
                 <ChevronRight size={16} aria-hidden />
               </Button>
             </>
-          ) : !showPeriod ? null : navLabel ? (
+          ) : !showPeriod ? (
+            // Where the switcher would be: what's on screen isn't for one pay period,
+            // and the bar stays put, so switching tabs never moves the page.
+            offLabel && <span className="text-sm text-muted-foreground min-w-35 text-center">{offLabel}</span>
+          ) : navLabel ? (
             <span className="text-sm font-medium text-foreground min-w-35 text-center">{navLabel}</span>
           ) : (
             <>
-              <Button variant="ghost" size="icon" onClick={() => onPeriodChange(addMonths(periodKey, -1))} className="size-11 sm:size-9 text-muted-foreground" aria-label="Previous pay period">
+              <Button variant="ghost" size="icon" onClick={() => periodKey && onPeriodChange?.(addMonths(periodKey, -1))} className="size-11 sm:size-9 text-muted-foreground" aria-label="Previous pay period">
                 <ChevronLeft size={16} aria-hidden />
               </Button>
               <span className="text-sm font-medium text-foreground min-w-35 text-center" aria-live="polite">
-                {getPeriodLabel(periodKey, paydayOfMonth)}
+                {periodKey && getPeriodLabel(periodKey, paydayOfMonth)}
               </span>
-              <Button variant="ghost" size="icon" onClick={() => onPeriodChange(addMonths(periodKey, 1))} className="size-11 sm:size-9 text-muted-foreground" aria-label="Next pay period">
+              <Button variant="ghost" size="icon" onClick={() => periodKey && onPeriodChange?.(addMonths(periodKey, 1))} className="size-11 sm:size-9 text-muted-foreground" aria-label="Next pay period">
                 <ChevronRight size={16} aria-hidden />
               </Button>
             </>

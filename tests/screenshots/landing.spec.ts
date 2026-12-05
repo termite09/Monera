@@ -13,12 +13,13 @@ async function openDashboard(page: Page) {
 }
 
 test.describe("desktop", () => {
-  test.use({ viewport: { width: 1492, height: 1000 }, deviceScaleFactor: 2 });
+  // The side menu (224px) plus the 1040px content column, so the capture has no empty strip.
+  test.use({ viewport: { width: 1264, height: 1000 }, deviceScaleFactor: 2 });
 
   test("dashboard", async ({ page, drive }) => {
     drive.seed(demoAccount());
     await openDashboard(page);
-    await page.screenshot({ path: "public/screenshot-dashboard-v6.png" });
+    await page.screenshot({ path: "public/screenshot-dashboard-v7.png" });
   });
 });
 
@@ -29,6 +30,6 @@ test.describe("phone", () => {
     drive.seed(demoAccount());
     await openDashboard(page);
     await page.evaluate(() => window.scrollTo(0, 0));
-    await page.screenshot({ path: "public/screenshot-dashboard-mobile-v6.png" });
+    await page.screenshot({ path: "public/screenshot-dashboard-mobile-v7.png" });
   });
 });

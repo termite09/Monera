@@ -53,6 +53,18 @@ export const TransactionRow = memo(function TransactionRow({
 
   const stop = (e: React.MouseEvent) => e.stopPropagation();
   const name = cleanDescription(tx.description);
+  const category = isIncome ? null : onCategory && !excluded && !selectMode ? (
+    <button
+      type="button"
+      onClick={(e) => { stop(e); onCategory(tx); }}
+      aria-label={`Category of ${name}: ${tx.category}. Change`}
+      className="-mx-1 -my-0.5 px-1 py-0.5 rounded-md hover:bg-secondary transition-colors"
+    >
+      <CategoryLabel tx={tx} />
+    </button>
+  ) : (
+    <CategoryLabel tx={tx} />
+  );
 
   return (
     <div
@@ -78,6 +90,7 @@ export const TransactionRow = memo(function TransactionRow({
           )}
           <span className="min-w-0 wrap-break-word">{name}</span>
         </span>
+        {showCategory && category && <div className="sm:hidden flex pt-0.5">{category}</div>}
         {isUpcoming && (
           <span className="text-xs font-medium text-muted-foreground">Upcoming</span>
         )}
@@ -141,23 +154,10 @@ export const TransactionRow = memo(function TransactionRow({
         )}
       </div>
 
-      {/* Category — a fixed, left-aligned column so every swatch lines up. Always
-          rendered (invisible when hidden) to keep the columns stable. */}
-      <div className={cn("flex shrink-0 w-15 sm:w-24 pt-0.5 justify-start", !showCategory && "invisible pointer-events-none")}>
-        {!isIncome && (
-          onCategory && !excluded && !selectMode ? (
-            <button
-              type="button"
-              onClick={(e) => { stop(e); onCategory(tx); }}
-              aria-label={`Category of ${name}: ${tx.category}. Change`}
-              className="-mx-1 -my-0.5 px-1 py-0.5 rounded-md hover:bg-secondary transition-colors"
-            >
-              <CategoryLabel tx={tx} />
-            </button>
-          ) : (
-            <CategoryLabel tx={tx} />
-          )
-        )}
+      {/* Category — a fixed, left-aligned column so every swatch lines up (under the
+          name on phones). Always rendered (invisible when hidden) to keep the columns stable. */}
+      <div className={cn("hidden sm:flex shrink-0 w-24 pt-0.5 justify-start", !showCategory && "invisible pointer-events-none")}>
+        {category}
       </div>
 
       {/* Amount — fixed width, right-aligned, so the column edge is straight. */}
@@ -191,10 +191,7 @@ function CategoryLabel({ tx }: { tx: Transaction }) {
   return (
     <span className={cn("text-xs font-medium whitespace-nowrap inline-flex items-center gap-1 sm:gap-1.5", getCategoryTextClass(tx.category))}>
       <span className={cn("size-2 rounded-sm shrink-0", getCategorySwatchClass(tx.category))} aria-hidden />
-      {tx.category === "Uncategorized" ? (
-        // The longest name: on a phone's narrow column it breaks over two lines rather than running into the amount.
-        <span className="whitespace-normal min-w-0 sm:whitespace-nowrap">Uncate&shy;gorized</span>
-      ) : tx.category}
+      {tx.category}
       {tx.categorySource === "override" && (
         <Pencil size={10} className="hidden sm:inline text-muted-foreground" aria-label="Set by you — rules won't change it" role="img" />
       )}

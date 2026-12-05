@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "./support/fixtures";
-import { account } from "./support/data";
+import { account, STATEMENT_CSV } from "./support/data";
 
 async function openTab(page: Page, tab: string) {
   await page.getByRole("tab", { name: tab }).click();
@@ -19,6 +19,16 @@ test.describe("insights", () => {
     await expect(page.getByText("€187.99 spent so far · €115.00 more than this time last period")).toBeVisible();
   });
 
+  test("when the statement ends before today, last period is compared only up to that day", async ({ page, drive }) => {
+    // The statement stops on 5 June; today is 15 June.
+    const [header, ...rows] = STATEMENT_CSV.split("\n");
+    const toFifth = [header, ...rows.filter((row) => row.split(",")[2].slice(0, 10) <= "2026-06-05")].join("\n");
+    drive.seed({ ...account(), statements: [{ name: "revolut-2026-06.csv", csv: toFifth }] });
+    await page.goto("/insights");
+    // 1–5 June: Lidl 50 + Netflix 12.99. 1–5 May: Lidl 40 + Netflix 12.99. (Up to 15 May would add Wolt 20.)
+    await expect(page.getByText("€62.99 spent so far · €10.00 more than this time last period")).toBeVisible();
+  });
+
   test("the old Overview address opens Merchants", async ({ page }) => {
     await page.goto("/insights?tab=overview");
     await expect(page.getByRole("tab", { name: "Merchants" })).toHaveAttribute("aria-selected", "true");
@@ -32,7 +42,8 @@ test.describe("insights", () => {
     await page.getByRole("button", { name: /^Zara/ }).click();
     await expect(page.getByText("12 Jun 2026")).toBeVisible();
 
-    // Hiding says it doesn't change totals, keeps focus on the list, and can be undone at once.
+    // Hiding (from the opened place) says it doesn't change totals, keeps focus on the list, and can be undone at once.
+    await page.getByRole("button", { name: /^Lidl/ }).click();
     await page.getByRole("button", { name: "Hide Lidl from this list" }).click();
     await expect(page.getByRole("button", { name: /^Lidl/ })).toBeHidden();
     await expect(page.getByRole("heading", { name: "Where your money went" })).toBeFocused();
@@ -43,6 +54,7 @@ test.describe("insights", () => {
     await expect.poll(() => drive.appFile<{ hiddenMerchants: string[] }>("settings").hiddenMerchants).toEqual([]);
 
     // Later, a hidden place comes back on its own from the Hidden list.
+    await page.getByRole("button", { name: /^Lidl/ }).click();
     await page.getByRole("button", { name: "Hide Lidl from this list" }).click();
     await page.getByRole("button", { name: "Hidden (1)" }).click();
     await page.getByRole("button", { name: "Show Lidl again" }).click();
@@ -100,6 +112,11 @@ test.describe("insights", () => {
     await page.getByRole("button", { name: "Previous year" }).click();
     await expect(page.getByText("2025", { exact: true })).toBeVisible();
     await expect(page.getByText("Spent in 2025").locator("..").getByText("€0.00")).toBeVisible();
+
+    // Bills & subscriptions covers every period: the bar says so instead of sitting empty.
+    await openTab(page, "Bills & subscriptions");
+    await expect(page.getByRole("button", { name: "Previous year" })).toBeHidden();
+    await expect(page.getByText("All pay periods", { exact: true })).toBeVisible();
   });
 });
 

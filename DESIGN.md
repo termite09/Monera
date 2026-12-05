@@ -13,11 +13,9 @@ colors:
   destructive-red: "#DC2626"
   cat-needs: "#1C3557"
   cat-wants: "#4A7EC7"
-  cat-savings: "#7891B6"
+  cat-savings: "#B87A14"
   status-ok: "#047857"
   status-ok-bg: "#E8F5EF"
-  status-warn: "#B45309"
-  status-warn-bg: "#FEF3E2"
   status-over: "#B91C1C"
   status-over-bg: "#FDECEC"
   chart-bar: "#97928A"
@@ -136,7 +134,7 @@ This system explicitly rejects the utilitarian, spreadsheet-y aesthetic of tradi
 - Flat surfaces; tonal depth through surface stacking, not shadows
 - One primary color (Anchor Navy) on ≤10% of any given screen
 - DM Serif Display reserved for brand moments; DM Sans carries the product
-- DM Mono for every financial figure without exception
+- DM Sans with fixed-width digits (tabular-nums) for every financial figure
 - Card White on Off-White: the tonal separation does the work of shadows
 - All borders and surfaces stay in one warm tonal family
 
@@ -157,13 +155,13 @@ A single saturated navy anchors an otherwise warm-neutral field. One primary, se
 - **Destructive Red** (`#DC2626`): Error states, over-budget indicators, destructive action buttons. Semantic-only — never used decoratively.
 
 ### Categories
-Needs, Wants and Savings share one navy family, told apart by lightness and always shown with their label (a small square swatch beside the word, never coloured text alone):
+Needs and Wants share the navy family, told apart by lightness; Savings is amber, its own hue. Each is always shown with its label (a small square swatch beside the word, never coloured text alone):
 - **Needs** (`#1C3557`, token `--cat-needs`) — Anchor Navy.
 - **Wants** (`#4A7EC7`, `--cat-wants`) — Steel Blue.
-- **Savings** (`#7891B6`, `--cat-savings`) — slate navy (≥3:1 on white, so the ring stays visible).
+- **Savings** (`#B87A14`, `--cat-savings`) — amber (3.6:1 on white, so the ring stays visible). A different hue from the two blues, so Savings stands apart from Wants in stacked bars, including for colour-blind eyes.
 
 ### Budget status
-The only job green, amber and red have in the product: answering "am I within budget?". Each always travels with an icon and words, never colour alone.
+The only job green and red have in the product: answering "am I within budget?". Each always travels with an icon and words, never colour alone.
 - **On track / target met** — `--status-ok` (`#047857`) on `--status-ok-bg`.
 - **Over budget** — `--status-over` (`#B91C1C`) on `--status-over-bg`.
 Income is not a status: it is shown in ink with a "+" sign. Savings is a target, so passing it is "met", never a warning.
@@ -172,7 +170,7 @@ Income is not a status: it is shown in ink with a "+" sign. Savings is a target,
 Bars are `--chart-bar` (`#97928A`, warm grey at ≥3:1 on white); the one bar that matters (the peak) is Anchor Navy. Every chart carries a one-line plain-language takeaway, and its labels are buttons so it works from the keyboard.
 
 ### Named Rules
-**The One Anchor Rule.** Anchor Navy is the only saturated color used on neutral UI. Category colours are shades of navy; budget status colours (ok / warning / over) are semantic signals, not accent colors. If a new component wants "more color," the answer is Anchor Navy — there is no secondary accent.
+**The One Anchor Rule.** Anchor Navy is the only saturated color used on neutral UI. Needs and Wants are shades of navy and Savings is amber; budget status colours (ok / over) are semantic signals, not accent colors. If a new component wants "more color," the answer is Anchor Navy — there is no secondary accent.
 
 **The Tonal Stack Rule.** Surfaces are layered in one direction: Off-White (page) → Card White (surface) → Warm Surface (hover/muted/track). Never invert this order. Never place a Warm Surface card on a Card White background — the contrast is imperceptible and breaks the stack's logic.
 
@@ -180,9 +178,9 @@ Bars are `--chart-bar` (`#97928A`, warm grey at ≥3:1 on white); the one bar th
 
 **Display/Brand Font:** DM Serif Display (serif, 400)
 **Body/UI Font:** DM Sans (humanist sans-serif, 400–700)
-**Numeric/Data Font:** DM Mono (monospace, 400–500)
+**Numeric/Data Font:** DM Sans with `font-variant-numeric: tabular-nums` (DM Mono is kept for code only, such as folder names)
 
-**Character:** The DM family was designed to work together. Serif Display brings editorial warmth to brand moments and section headings on public pages; Sans carries all product UI without friction; Mono locks every financial figure into consistent tabular columns. Three related typefaces, one coherent voice. The contrast axis is right — an editorial serif paired with a humanist sans — without the families fighting each other.
+**Character:** The DM family was designed to work together. Serif Display brings editorial warmth to brand moments and section headings on public pages; Sans carries all product UI and its figures, with fixed-width digits that keep amounts in tidy columns; Mono is only for code. Three related typefaces, one coherent voice. The contrast axis is right — an editorial serif paired with a humanist sans — without the families fighting each other.
 
 ### Hierarchy
 - **Display** (DM Serif Display, 400, `3rem`, lh 1.1, ls -0.01em): Hero headline and landing-page CTAs only. Never used inside the product app.
@@ -191,12 +189,13 @@ Bars are `--chart-bar` (`#97928A`, warm grey at ≥3:1 on white); the one bar th
 - **Body** (DM Sans, 400, `1rem`, lh 1.6): Narrative paragraphs, insight copy, descriptions. Maximum 65–75ch line length.
 - **Label** (DM Sans, 500, `0.875rem`, lh 1.4): Button labels, form labels, navigation items, UI controls.
 - **Caption** (DM Sans, 400, `0.75rem`, lh 1.4): Supporting metadata, timestamps, badge text, helper copy.
-- **Mono** (DM Mono, 400–500, `0.875rem`, lh 1.5, tabular-nums): Every financial amount, percentage, budget figure, and transaction value. Non-negotiable.
+- **Figures** (DM Sans, 400–500, tabular-nums; the `font-mono` class marks them): Every financial amount, percentage, budget figure, and transaction value.
+- **Code** (DM Mono): folder and permission names such as `Monera/` and `drive.file`. Nothing else.
 
 ### Named Rules
 **The Serif Boundary Rule.** DM Serif Display appears only in two contexts: the "Monera" wordmark (sidebar, mobile header, landing nav) and section headings on public-facing pages. Inside the product — dashboard, transactions, insights, settings — all headings use DM Sans. The serif is the brand signature, not a general heading font.
 
-**The Mono Lock Rule.** Every financial amount, percentage, budget figure, and transaction value uses DM Mono with `font-variant-numeric: tabular-nums`. No exceptions. Mixing DM Sans and DM Mono within the same row of numeric data is prohibited — it breaks visual alignment and reads as untrustworthy.
+**The Figures Rule.** Every financial amount, percentage, budget figure, and transaction value uses fixed-width digits (`font-variant-numeric: tabular-nums`, via the `font-mono` class), so columns line up. Figures are set in DM Sans, the same face as the words around them: a typewriter face with slashed zeros made money read like code.
 
 ## 4. Elevation
 
@@ -251,11 +250,11 @@ Components in Monera are **clean and confident** — crisp defaults, visible hie
 - **Track:** Warm Surface (`--secondary`).
 - **Fill:** the category colour (`--cat-needs` / `--cat-wants` / `--cat-savings`); Destructive Red only when over budget.
 - **Over budget:** red fill, red amount and an "Over budget" chip. **Savings** is a target: passing it shows a green "Target met" chip, never red.
-- **Amounts:** DM Mono, tabular-nums. Ink by default; red only when over.
+- **Amounts:** DM Sans, tabular-nums. Ink by default; red only when over.
 - **Rule:** The status colours are semantic indicators. Using them anywhere outside budget/error states is prohibited — including for income, categories, or period-over-period change.
 
 ### Budget Donut
-Signature component — circular progress for Needs / Wants / Savings. Each donut is a button that opens the transactions behind it, with a spoken label giving the amount left. The amount inside uses DM Mono; the arc uses the category token, with a small square swatch beside the label.
+Signature component — circular progress for Needs / Wants / Savings. Each donut is a button that opens the transactions behind it, with a spoken label giving the amount left. The amount inside uses tabular figures; the arc uses the category token, with a small square swatch beside the label.
 
 ### Type scale in the product
 Caption 12px · Label 14px · Body 16px · Title 18px (card titles) · Page title 24px (one per screen, DM Sans 600) · Hero figure 30–36px. No in-between sizes (13px, 15px, 22px): pick the nearest step. The 10px bottom-bar label is the single exception.
@@ -269,7 +268,7 @@ Caption 12px · Label 14px · Body 16px · Title 18px (card titles) · Page titl
 ## 6. Do's and Don'ts
 
 ### Do:
-- **Do** use DM Mono with `font-variant-numeric: tabular-nums` for every financial figure — amounts, percentages, budget ratios, transaction values. No exceptions.
+- **Do** use fixed-width digits (`tabular-nums`) for every financial figure — amounts, percentages, budget ratios, transaction values.
 - **Do** place Anchor Navy on ≤10% of any screen. One primary CTA, one active nav state, one focus ring per view. Its scarcity is what gives it authority.
 - **Do** follow the tonal stack: Off-White → Card White → Warm Surface. This order is the system's depth model.
 - **Do** explain privacy mechanically in copy: "your own Google Drive," "drive.file scope — it can only see files it created." Mechanism builds trust; badge claims do not.
