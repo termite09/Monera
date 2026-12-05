@@ -109,7 +109,7 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000) and sign in with Google.
 
-> **Note:** The `xlsx` package is fetched from SheetJS's CDN on first install — `npm install` requires network access to `cdn.sheetjs.com`.
+> **Note:** The `xlsx` package (SheetJS) is kept in `vendor/`, because SheetJS no longer publishes to npm. See [vendor/README.md](vendor/README.md).
 
 ---
 
@@ -223,6 +223,12 @@ The unit tests cover the financial logic that matters most: refund netting and d
 The end-to-end tests (`tests/e2e/`) drive a production build through every screen: first-run setup, the dashboard and its drill-downs, transactions (search, filters, category changes, leave out, undo, add/edit/delete, CSV export), Insights, statement upload (CSV and Excel), every Settings tab, sign-out, expired sessions, Drive outages, offline mode, and the phone layout. They need no Google account: sign-in uses a session cookie signed with a test secret, and Google Drive is replaced by an in-memory fake inside the browser (`tests/e2e/support/fakeDrive.ts`). The clock is fixed at 15 June 2026 so every figure is predictable. The first run needs the browsers installed: `npx playwright install chromium`.
 
 The landing-page screenshots come from the same setup: `npm run screenshots` loads a made-up demo account (`tests/screenshots/demo.ts`) into the fake Drive and captures the dashboard at desktop and phone sizes, so they always show the app as it really is.
+
+---
+
+## Contributing
+
+Ideas and questions: [Discussions](https://github.com/termite09/Monera/discussions). Code changes: see [CONTRIBUTING.md](CONTRIBUTING.md). Security problems: see [SECURITY.md](SECURITY.md), please don't post them publicly.
 
 ---
 
