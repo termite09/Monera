@@ -16,7 +16,7 @@ Anti-persona: non-Revolut users, multi-bank power users who need real-time sync,
 
 Monera turns a Revolut CSV or Excel export into a clear, payday-aware picture of where your money goes — budgets, category breakdowns, merchant analytics, subscription detection, and plain-language insights — with every byte stored in a private folder in the user's own Google Drive. There is no Monera backend, no database, and no account data on any third-party server.
 
-Success: a user imports their first statement and immediately understands their spending in a way they couldn't from their bank app alone. Business goal: grow adoption among Revolut/privacy-minded users while free; monetize later via a hosted version and optional premium tier.
+Success: a user imports their first statement and immediately understands their spending in a way they couldn't from their bank app alone.
 
 ## Brand Personality
 
