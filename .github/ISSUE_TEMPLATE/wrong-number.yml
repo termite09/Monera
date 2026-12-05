@@ -1,0 +1,33 @@
+name: A number looks wrong
+description: A total, budget or "safe to spend" figure that doesn't match what you expect.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting this. **Issues are public: please don't paste your statement, screenshots with real amounts, or merchant names.** Describe the problem in words; made-up numbers are fine.
+  - type: input
+    id: where
+    attributes:
+      label: Where is the number?
+      placeholder: e.g. Dashboard → Spent, or Insights → Merchants
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What looks wrong?
+      description: What Monera shows, and what you expected instead.
+      placeholder: e.g. "My rent seems to count twice, so Spent is one rent payment too high."
+    validations:
+      required: true
+  - type: textarea
+    id: kind
+    attributes:
+      label: What kind of payment is involved?
+      description: e.g. a refund, a payment that was pending, money moved to a savings vault, another currency, a bill paid from another bank.
+  - type: input
+    id: export
+    attributes:
+      label: Statement format
+      placeholder: e.g. CSV from the Revolut app on iPhone, or Excel from the website
