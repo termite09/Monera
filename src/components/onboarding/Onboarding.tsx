@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Check, Upload, Loader2, ArrowRight, AlertCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,14 +8,17 @@ import { Label } from "@/components/ui/label";
 import { useAppData } from "@/contexts/AppDataContext";
 import { readStatement, saveStatement, statementErrorMessage, type StatementPreview } from "@/lib/statements";
 import { StatementCheck } from "@/components/statements/StatementCheck";
-import { formatCurrency, getDisplayCurrency, ordinal, plural } from "@/lib/format";
-import { cn } from "@/lib/utils";
+import { cleanDescription, formatCurrency, formatShortDate, getDisplayCurrency, ordinal, plural } from "@/lib/format";
+import { addOnce, cn } from "@/lib/utils";
+import { getPeriodKey, getPeriodRange, inRange } from "@/lib/periods";
 import { RevolutExportHelp } from "@/components/onboarding/RevolutExportHelp";
 import { BUDGET_SPLIT_ROWS } from "@/config/constants";
 import { getCategorySwatchClass } from "@/lib/categories";
 import { markOnboardedThisSession } from "@/components/onboarding/AppTour";
 
-const STEPS = ["payday", "pay", "split", "statement"] as const;
+// The statement comes straight after payday: it's what makes Monera useful, and
+// it lets the pay step show the deposit it found instead of asking from scratch.
+const STEPS = ["payday", "statement", "pay", "split"] as const;
 type Step = (typeof STEPS)[number];
 
 
@@ -32,6 +35,8 @@ export function Onboarding() {
   const [salary, setSalary] = useState(settings.defaultIncome ? String(settings.defaultIncome) : "");
   // New accounts start from the 50 / 30 / 20 split the copy recommends.
   const [split, setSplit] = useState(settings.onboarded ? settings.defaultBudgetRule : { needs: 50, wants: 30, savings: 20 });
+  // The pay step, when the statement has a likely pay deposit: is it, or not?
+  const [payChoice, setPayChoice] = useState<"yes" | "no" | null>(null);
   const [finishing, setFinishing] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -41,7 +46,17 @@ export function Onboarding() {
   const splitValid = splitTotal === 100;
   const paydayNum = parseInt(payday, 10);
   const paydayValid = paydayNum >= 1 && paydayNum <= 31;
-  const pay = Math.max(0, parseFloat(salary) || 0);
+  // The deposit most likely to be pay: the largest money-in, not a refund, in the
+  // newest pay period the statement reaches. The same pick the dashboard makes.
+  const payCandidate = useMemo(() => {
+    const deposits = transactions.filter((t) => !t.excluded && t.type === "income" && t.category === "Uncategorized" && t.source !== "manual");
+    if (deposits.length === 0 || !paydayValid) return null;
+    const newest = deposits.reduce((d, t) => (t.date > d ? t.date : d), deposits[0].date);
+    const range = getPeriodRange(getPeriodKey(newest, paydayNum), paydayNum);
+    return deposits.filter((t) => inRange(t.date, range)).sort((a, b) => b.amount - a.amount)[0] ?? null;
+  }, [transactions, paydayValid, paydayNum]);
+  const confirmedPay = payCandidate && payChoice === "yes" ? payCandidate.amount : null;
+  const pay = confirmedPay ?? Math.max(0, parseFloat(salary) || 0);
   const symbol = getDisplayCurrency().trim();
 
   const handleFile = async (file?: File | null) => {
@@ -64,9 +79,12 @@ export function Onboarding() {
     setUploadState("uploading");
     try {
       await saveStatement(accessToken, structure, statement);
+      // Wait for the transactions, so the pay step can show the deposit it found.
+      await refetch();
       setUploadState("done");
       setUploadMsg(`Added ${plural(statement.count, "transaction")}.`);
-      refetch();
+      // Straight on: the confirmation shows at the top of the next step.
+      setStep("pay");
     } catch (err) {
       setUploadState("error");
       setUploadMsg(statementErrorMessage(err));
@@ -82,11 +100,15 @@ export function Onboarding() {
       // in one write. Tours wait until the next visit so the first look at the
       // dashboard isn't covered by a sheet.
       markOnboardedThisSession();
+      // A confirmed deposit is saved as a pay keyword, exactly as "Is this your
+      // pay?" on the dashboard does, so that question isn't asked again.
+      const keyword = confirmedPay && payCandidate ? cleanDescription(payCandidate.description).toLowerCase() : null;
       await updateSettings((s) => ({
         ...s,
         paydayOfMonth: day,
         defaultIncome: pay,
         defaultBudgetRule: split,
+        salaryKeywords: keyword ? addOnce(s.salaryKeywords, keyword) : s.salaryKeywords,
         onboarded: true,
       }));
     } finally {
@@ -96,12 +118,15 @@ export function Onboarding() {
 
   const canContinue =
     step === "payday" ? paydayValid :
+    step === "pay" ? !payCandidate || payChoice !== null :
     step === "split" ? splitValid :
     true;
+  const isLast = index === STEPS.length - 1;
 
   const next = () => {
     if (!canContinue) return;
-    if (index < STEPS.length - 1) setStep(STEPS[index + 1]);
+    if (isLast) finish();
+    else setStep(STEPS[index + 1]);
   };
 
   return (
@@ -125,7 +150,7 @@ export function Onboarding() {
 
       <form
         className="flex flex-col flex-1 mt-8"
-        onSubmit={(e) => { e.preventDefault(); if (step === "statement") { if (!pending) finish(); } else next(); }}
+        onSubmit={(e) => { e.preventDefault(); if (!(step === "statement" && pending)) next(); }}
       >
         {step === "payday" && (
           <section className="flex flex-col gap-2">
@@ -159,24 +184,60 @@ export function Onboarding() {
 
         {step === "pay" && (
           <section className="flex flex-col gap-2">
-            <h1 className="text-2xl font-semibold tracking-[-0.01em] text-foreground">How much do you get paid?</h1>
-            <p className="text-base leading-relaxed text-foreground/80">
-              Roughly what lands in your account each payday, after tax. Monera uses it until your statement shows the real payment, then uses that instead, so it&apos;s never counted twice. Not sure? Leave it blank.
-            </p>
-            <Label htmlFor="ob-salary" className="mt-4">Pay per period</Label>
-            <div className="flex items-center gap-2">
-              <span className="text-base text-muted-foreground font-mono">{symbol}</span>
-              <Input
-                id="ob-salary"
-                type="number"
-                min={0}
-                inputMode="decimal"
-                placeholder="e.g. 2400"
-                value={salary}
-                onChange={(e) => setSalary(e.target.value)}
-                className="h-12 w-40 text-base font-mono tabular-nums"
-              />
-            </div>
+            {uploadState === "done" && (
+              <p className="mb-4 flex items-center gap-2 text-sm text-foreground" role="status">
+                <Check size={16} aria-hidden /> {uploadMsg}
+              </p>
+            )}
+            {payCandidate ? (
+              <>
+                <h1 className="text-2xl font-semibold tracking-[-0.01em] text-foreground">Is this your pay?</h1>
+                <p className="text-base leading-relaxed text-foreground/80">
+                  We found <span className="font-medium text-foreground font-mono tabular-nums">{formatCurrency(payCandidate.amount)}</span> from{" "}
+                  {cleanDescription(payCandidate.description)} on {formatShortDate(payCandidate.date)}.
+                </p>
+                <fieldset className="mt-4 flex flex-col gap-2">
+                  <legend className="sr-only">Is this your pay?</legend>
+                  {([["yes", "Yes, that's my pay"], ["no", "No, I'll enter my pay"]] as const).map(([value, label]) => (
+                    <label
+                      key={value}
+                      className={cn(
+                        "flex items-center gap-3 rounded-xl border px-4 min-h-12 cursor-pointer transition-colors",
+                        payChoice === value ? "border-primary bg-primary/5" : "border-border bg-card hover:bg-secondary"
+                      )}
+                    >
+                      <input type="radio" name="pay-choice" value={value} checked={payChoice === value} onChange={() => setPayChoice(value)} className="size-4 accent-primary" />
+                      <span className="text-base text-foreground">{label}</span>
+                    </label>
+                  ))}
+                </fieldset>
+              </>
+            ) : (
+              <>
+                <h1 className="text-2xl font-semibold tracking-[-0.01em] text-foreground">How much do you get paid?</h1>
+                <p className="text-base leading-relaxed text-foreground/80">
+                  Roughly what lands in your account each payday, after tax. Monera uses it until your statement shows the real payment, then uses that instead, so it&apos;s never counted twice. Not sure? Leave it blank.
+                </p>
+              </>
+            )}
+            {(!payCandidate || payChoice === "no") && (
+              <>
+                <Label htmlFor="ob-salary" className="mt-4">Pay per period</Label>
+                <div className="flex items-center gap-2">
+                  <span className="text-base text-muted-foreground font-mono">{symbol}</span>
+                  <Input
+                    id="ob-salary"
+                    type="number"
+                    min={0}
+                    inputMode="decimal"
+                    placeholder="e.g. 2400"
+                    value={salary}
+                    onChange={(e) => setSalary(e.target.value)}
+                    className="h-12 w-40 text-base font-mono tabular-nums"
+                  />
+                </div>
+              </>
+            )}
           </section>
         )}
 
@@ -269,34 +330,32 @@ export function Onboarding() {
                     <AlertCircle size={15} className="mt-0.5 shrink-0" aria-hidden /> {uploadMsg}
                   </p>
                 )}
-                <RevolutExportHelp />
+                <RevolutExportHelp open />
               </>
             )}
           </section>
         )}
 
-        <div className="mt-auto pt-8 flex flex-col gap-3">
-          {step === "statement" && !uploaded && !pending && (
-            <p className="text-center text-sm text-muted-foreground">
-              No statement yet? You can add one later from Statements.
-            </p>
-          )}
+        <div className="mt-auto pt-8">
           <div className={cn("grid gap-2", index > 0 ? "grid-cols-[1fr_2fr]" : "grid-cols-1")}>
             {index > 0 && (
               <Button type="button" variant="outline" className="h-12" onClick={() => setStep(STEPS[index - 1])}>
                 Back
               </Button>
             )}
-            {step === "statement" && pending ? null /* answer the check first, so a chosen statement is never skipped by accident */ : step === "statement" ? (
-              <Button type="submit" variant={uploaded ? "default" : "outline"} className="h-12" disabled={finishing || !splitValid}>
-                {finishing && <Loader2 size={16} className="mr-1.5 animate-spin" aria-hidden />}
-                {uploaded ? "Go to my dashboard" : "Skip for now"}
-                {!finishing && <ArrowRight size={16} className="ml-1.5" aria-hidden />}
-              </Button>
+            {step === "statement" && !uploaded ? (
+              // Answer the check first, so a chosen statement is never skipped by accident;
+              // otherwise skipping is offered, but quietly: adding one is the point.
+              pending ? null : (
+                <Button key="skip" type="submit" variant="ghost" className="h-12 text-muted-foreground">
+                  I&apos;ll add one later
+                </Button>
+              )
             ) : (
-              <Button type="submit" className="h-12" disabled={!canContinue}>
-                Continue
-                <ArrowRight size={16} className="ml-1.5" aria-hidden />
+              <Button type="submit" className="h-12" disabled={!canContinue || finishing}>
+                {finishing && <Loader2 size={16} className="mr-1.5 animate-spin" aria-hidden />}
+                {isLast ? "Go to my dashboard" : "Continue"}
+                {!finishing && <ArrowRight size={16} className="ml-1.5" aria-hidden />}
               </Button>
             )}
           </div>

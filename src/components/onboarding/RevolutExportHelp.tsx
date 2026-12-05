@@ -6,7 +6,7 @@ const STEPS = [
   "Choose Excel or CSV as the format.",
   "Pick the date range you want to import.",
   "Generate the statement and save or share the file to this device.",
-  "Add it here using the button above.",
+  "Add it to Monera with the button above.",
 ];
 
 /**
@@ -14,9 +14,9 @@ const STEPS = [
  * to upload one. Uses a native <details> disclosure so it's keyboard-accessible
  * and needs no client state.
  */
-export function RevolutExportHelp() {
+export function RevolutExportHelp({ open = false }: { open?: boolean }) {
   return (
-    <details className="group mt-2 text-xs text-muted-foreground">
+    <details open={open} className="group mt-2 text-xs text-muted-foreground">
       <summary className="tap-area flex items-center gap-1 cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden font-medium text-primary hover:underline rounded-sm">
         <ChevronRight size={13} className="transition-transform group-open:rotate-90" />
         How do I export from Revolut?
@@ -26,9 +26,6 @@ export function RevolutExportHelp() {
           <li key={step}>{step}</li>
         ))}
       </ol>
-      <p className="mt-2 max-w-[60ch]">
-        Not on Revolut? Most banks work too — export a CSV or Excel file with date, description, and amount columns.
-      </p>
     </details>
   );
 }

@@ -121,8 +121,8 @@ test.describe("dashboard states", () => {
     const data = account({ settings: { recurringPayments: [] } });
     drive.seed({ ...data, statements: [] });
     await page.goto("/dashboard");
-    await expect(page.getByRole("heading", { name: "No transactions yet" })).toBeVisible();
-    await page.getByRole("link", { name: "Import a statement" }).click();
+    await expect(page.getByRole("heading", { name: "Add your first statement" })).toBeVisible();
+    await page.getByRole("link", { name: "Add your statement" }).click();
     await expect(page).toHaveURL(/\/upload$/);
   });
 

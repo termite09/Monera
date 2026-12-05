@@ -24,7 +24,7 @@ test.describe("first run", () => {
     await expect(page.getByRole("navigation", { name: "Main" })).toBeHidden();
   });
 
-  test("walks through payday, pay, split and a first statement", async ({ page, drive }) => {
+  test("walks through payday, a first statement, its pay and the split", async ({ page, drive }) => {
     await expect(page.getByText("Step 1 of 4")).toBeVisible();
     const next = page.getByRole("button", { name: "Continue" });
     await expect(next).toBeDisabled();
@@ -34,62 +34,88 @@ test.describe("first run", () => {
     await expect(page.getByText("Your pay periods will start on the 25th.")).toBeVisible();
     await next.click();
 
-    await expect(page.getByRole("heading", { name: "How much do you get paid?" })).toBeVisible();
-    await page.getByLabel("Pay per period").fill("2400");
-    await next.click();
-
-    await expect(page.getByRole("heading", { name: "How would you like to split your pay?" })).toBeVisible();
-    await expect(page.getByText("Adds up to 100% of your €2,400.00 pay")).toBeVisible();
-    await expect(page.getByText("€1,200.00")).toBeVisible(); // 50% Needs
-    await page.getByLabel("Wants").fill("40");
-    await expect(page.getByText("Adds up to 110%. It needs to be 100%.")).toBeVisible();
-    await expect(next).toBeDisabled();
-    await page.getByLabel("Wants").fill("30");
-    await next.click();
-
+    // The statement comes second, with how to export it already showing.
     await expect(page.getByRole("heading", { name: "Add your first statement" })).toBeVisible();
+    await expect(page.getByText("Open the Revolut app and go to the account you want.")).toBeVisible();
     await page.locator('input[type="file"]').setInputFiles({ name: "revolut.csv", mimeType: "text/csv", buffer: Buffer.from(STATEMENT_CSV) });
     // A check before anything is saved, like the Statements page.
     await expect(page.getByText(/^Found 12 transactions from /)).toBeVisible();
     expect(drive.statements()).toEqual([]);
     await page.getByRole("button", { name: "Add to Monera" }).click();
+
+    // Straight on to pay, asked about the deposit it found rather than from scratch.
     await expect(page.getByText("Added 12 transactions.")).toBeVisible();
-    await page.getByRole("button", { name: "Go to my dashboard" }).click();
+    await expect(page.getByRole("heading", { name: "Is this your pay?" })).toBeVisible();
+    await expect(page.getByText("We found €2,000.00 from Salary ACME Ltd on 1 Jun.")).toBeVisible();
+    await expect(next).toBeDisabled();
+    await page.getByLabel("Yes, that's my pay").check();
+    await next.click();
+
+    await expect(page.getByRole("heading", { name: "How would you like to split your pay?" })).toBeVisible();
+    await expect(page.getByText("Adds up to 100% of your €2,000.00 pay")).toBeVisible();
+    await expect(page.getByText("€1,000.00")).toBeVisible(); // 50% Needs
+    const done = page.getByRole("button", { name: "Go to my dashboard" });
+    await page.getByLabel("Wants").fill("40");
+    await expect(page.getByText("Adds up to 110%. It needs to be 100%.")).toBeVisible();
+    await expect(done).toBeDisabled();
+    await page.getByLabel("Wants").fill("30");
+    await done.click();
 
     await expect(page.getByRole("button", { name: /^Safe to spend: / })).toBeVisible();
     await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
+    // Pay was confirmed during setup, so the dashboard doesn't ask again.
+    await expect(page.getByRole("heading", { name: "Is this your pay?" })).toBeHidden();
     // Tours wait for the next visit, so the first look isn't covered.
     await expect(page.getByRole("dialog")).toBeHidden();
 
-    const settings = drive.appFile<StoredSettings>("settings");
+    await expect.poll(() => drive.appFile<StoredSettings>("settings").onboarded).toBe(true);
+    const settings = drive.appFile<StoredSettings & { salaryKeywords: string[] }>("settings");
     expect(settings).toMatchObject({
       onboarded: true,
       paydayOfMonth: 25,
-      defaultIncome: 2400,
+      defaultIncome: 2000,
       defaultBudgetRule: { needs: 50, wants: 30, savings: 20 },
     });
+    expect(settings.salaryKeywords).toContain("salary acme ltd");
     expect(drive.statements().map((s) => s.name)).toEqual(["revolut.csv"]);
+  });
+
+  test("when the deposit found isn't their pay, they type it instead", async ({ page, drive }) => {
+    await page.getByLabel("Day of the month").fill("25");
+    await page.getByRole("button", { name: "Continue" }).click();
+    await page.locator('input[type="file"]').setInputFiles({ name: "revolut.csv", mimeType: "text/csv", buffer: Buffer.from(STATEMENT_CSV) });
+    await page.getByRole("button", { name: "Add to Monera" }).click();
+    await page.getByLabel("No, I'll enter my pay").check();
+    await page.getByLabel("Pay per period").fill("2400");
+    await page.getByRole("button", { name: "Continue" }).click();
+    await expect(page.getByText("Adds up to 100% of your €2,400.00 pay")).toBeVisible();
+    await page.getByRole("button", { name: "Go to my dashboard" }).click();
+    await expect(page.getByRole("button", { name: /^Safe to spend: / })).toBeVisible();
+    await expect.poll(() => drive.appFile<StoredSettings>("settings").defaultIncome).toBe(2400);
+    expect(drive.appFile<{ salaryKeywords: string[] }>("settings").salaryKeywords).not.toContain("salary acme ltd");
   });
 
   test("a first statement from an earlier month shows that month, not an empty dashboard", async ({ page }) => {
     await page.getByLabel("Day of the month").fill("1");
-    for (let i = 0; i < 3; i++) await page.getByRole("button", { name: "Continue" }).click();
+    await page.getByRole("button", { name: "Continue" }).click();
     const mayOnly = STATEMENT_CSV.split("\n").filter((line) => !line.includes("2026-06")).join("\n");
     await page.locator('input[type="file"]').setInputFiles({ name: "may.csv", mimeType: "text/csv", buffer: Buffer.from(mayOnly) });
     await page.getByRole("button", { name: "Add to Monera" }).click();
+    await page.getByLabel("Yes, that's my pay").check();
+    await page.getByRole("button", { name: "Continue" }).click();
     await page.getByRole("button", { name: "Go to my dashboard" }).click();
     await expect(page.getByText("Past pay period · ended Sunday 31 May")).toBeVisible();
   });
 
   test("choosing another file at the check saves nothing", async ({ page, drive }) => {
     await page.getByLabel("Day of the month").fill("1");
-    for (let i = 0; i < 3; i++) await page.getByRole("button", { name: "Continue" }).click();
+    await page.getByRole("button", { name: "Continue" }).click();
     await page.locator('input[type="file"]').setInputFiles({ name: "wrong.csv", mimeType: "text/csv", buffer: Buffer.from(STATEMENT_CSV) });
     await expect(page.getByText(/^Found 12 transactions/)).toBeVisible();
     // Skipping would drop the chosen file, so it waits for an answer to the check.
-    await expect(page.getByRole("button", { name: "Skip for now" })).toBeHidden();
+    await expect(page.getByRole("button", { name: "I'll add one later" })).toBeHidden();
     await page.getByRole("button", { name: "Choose another" }).click();
-    await expect(page.getByRole("button", { name: "Skip for now" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "I'll add one later" })).toBeVisible();
     await expect(page.getByText(/^Found /)).toBeHidden();
     await expect(page.getByRole("button", { name: "Choose a file" })).toBeVisible();
     expect(drive.statements()).toEqual([]);
@@ -104,9 +130,15 @@ test.describe("first run", () => {
 
   test("can skip the statement and add one later", async ({ page }) => {
     await page.getByLabel("Day of the month").fill("1");
-    for (let i = 0; i < 3; i++) await page.getByRole("button", { name: "Continue" }).click();
-    await expect(page.getByText("No statement yet? You can add one later from Statements.")).toBeVisible();
-    await page.getByRole("button", { name: "Skip for now" }).click();
-    await expect(page.getByRole("heading", { name: "No transactions yet" })).toBeVisible();
+    await page.getByRole("button", { name: "Continue" }).click();
+    await page.getByRole("button", { name: "I'll add one later" }).click();
+    // No statement, so pay is asked for directly.
+    await expect(page.getByRole("heading", { name: "How much do you get paid?" })).toBeVisible();
+    await page.getByRole("button", { name: "Continue" }).click();
+    await page.getByRole("button", { name: "Go to my dashboard" }).click();
+    // The dashboard says what a statement unlocks and how to get one.
+    await expect(page.getByRole("heading", { name: "Add your first statement" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Add your statement" })).toBeVisible();
+    await expect(page.getByText("How do I export from Revolut?")).toBeVisible();
   });
 });

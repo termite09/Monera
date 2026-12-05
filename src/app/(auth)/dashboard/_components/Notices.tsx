@@ -5,22 +5,26 @@ import { Card, CardContent } from "@/components/ui/card";
 import { cleanDescription, formatDateRange, formatShortDate } from "@/lib/format";
 import type { Transaction } from "@/types";
 import { money } from "./money";
+import { RevolutExportHelp } from "@/components/onboarding/RevolutExportHelp";
 
-/** Onboarded but nothing imported yet: point to the import instead of showing zero-value cards. */
+/** Set up but no statement yet: say what one unlocks, and how to get it, instead of zero-value cards. */
 export function NoTransactionsYet() {
   return (
     <Card>
-      <CardContent className="py-14 flex flex-col items-center text-center gap-4">
+      <CardContent className="py-10 px-6 flex flex-col items-center text-center gap-4">
         <Upload size={32} className="text-muted-foreground" aria-hidden />
         <div>
-          <h1 className="text-base font-medium text-foreground">No transactions yet</h1>
+          <h1 className="text-base font-semibold text-foreground">Add your first statement</h1>
           <p className="text-sm text-muted-foreground mt-1 max-w-xs">
-            Import a Revolut statement to see your spending, budgets, and insights here.
+            Then you&apos;ll see what&apos;s safe to spend until payday, how your budget is going, and where your money went.
           </p>
         </div>
         <Button asChild>
-          <Link href="/upload"><Upload size={16} className="mr-1.5" aria-hidden />Import a statement</Link>
+          <Link href="/upload"><Upload size={16} className="mr-1.5" aria-hidden />Add your statement</Link>
         </Button>
+        <div className="self-stretch text-left border-t border-border pt-3">
+          <RevolutExportHelp />
+        </div>
       </CardContent>
     </Card>
   );
