@@ -3,9 +3,9 @@ import Image from "next/image";
 import { auth } from "@/auth";
 import { redirect } from "next/navigation";
 import { Check, Folder, X } from "lucide-react";
+import { GITHUB_URL } from "@/config/constants";
 import { Button } from "@/components/ui/button";
 
-const GITHUB_URL = "https://github.com/termite09/Monera";
 
 // Single source of truth for the FAQ — rendered on the page AND emitted as
 // FAQPage JSON-LD below, so the two can never drift apart.

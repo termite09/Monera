@@ -1,5 +1,9 @@
 import type { Category, Settings } from "@/types";
 
+/** The public repository, and its Discussions where people ask, suggest and report. */
+export const GITHUB_URL = "https://github.com/termite09/Monera";
+export const DISCUSSIONS_URL = `${GITHUB_URL}/discussions`;
+
 export const DRIVE_ROOT_FOLDER = "Monera";
 /** Holds every uploaded statement, whatever the bank. The Drive name predates other banks. */
 export const STATEMENTS_FOLDER = "revolut-exports";

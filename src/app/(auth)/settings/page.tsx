@@ -6,6 +6,7 @@ import { useSession } from "next-auth/react";
 import { LogOut, ExternalLink } from "lucide-react";
 import { PageShell } from "@/components/layout/PageShell";
 import { Header } from "@/components/layout/Header";
+import { DISCUSSIONS_URL } from "@/config/constants";
 import { ErrorState } from "@/components/layout/ErrorState";
 import { useAppData } from "@/contexts/AppDataContext";
 import { getPeriodLabel } from "@/lib/format";
@@ -174,6 +175,23 @@ export default function SettingsPage() {
             </a>
           </section>
         )}
+
+        {/* Feedback — public, so it says to leave figures out */}
+        <section aria-labelledby="feedback" className="pt-4 border-t border-border">
+          <h2 id="feedback" className="text-sm font-semibold text-foreground">Something wrong or missing?</h2>
+          <p className="text-sm text-muted-foreground mt-1 max-w-[60ch]">
+            Tell us on GitHub: ideas, a bank you&apos;d like added, or a number that looks off. It&apos;s public, so leave out your own figures.
+          </p>
+          <a
+            href={DISCUSSIONS_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="tap-area inline-flex items-center gap-1.5 mt-2 text-sm text-primary underline underline-offset-2"
+          >
+            Share feedback
+            <ExternalLink size={13} aria-hidden />
+          </a>
+        </section>
 
         {/* Replay guide */}
         <div className="pt-4 border-t border-border">
