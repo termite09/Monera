@@ -36,3 +36,40 @@ describe("saving edited rules over the latest copy", () => {
     expect(applyRuleChange([r("netflx")], [r("netflx")], [r("netflix")])).toEqual([r("netflix")]);
   });
 });
+
+describe("the keyword for a rule made from a transaction", () => {
+  it("keeps the shop's name and drops what changes", async () => {
+    const { ruleKeywordFor } = await import("@/lib/ruleChanges");
+    expect(ruleKeywordFor("LIDL 1234 NICOSIA")).toBe("lidl");
+    expect(ruleKeywordFor("Trattoria Roma")).toBe("trattoria roma");
+    expect(ruleKeywordFor("Netflix")).toBe("netflix");
+  });
+
+  it("offers no rule when too little would be left", async () => {
+    const { ruleKeywordFor } = await import("@/lib/ruleChanges");
+    expect(ruleKeywordFor("123456")).toBeNull();
+    expect(ruleKeywordFor("BP 4471")).toBeNull();
+  });
+});
+
+describe("placing a rule made from a transaction", () => {
+  const r = (keyword: string, category: "Needs" | "Wants" | "Savings" = "Wants") => ({ keyword, category });
+
+  it("keeps a longer, more specific rule ahead of a new short one", async () => {
+    const { withRuleFor } = await import("@/lib/ruleChanges");
+    expect(withRuleFor([r("uber eats"), r("lidl", "Needs")], "uber", "Needs", true).map((x) => x.keyword)).toEqual(["uber eats", "uber", "lidl"]);
+  });
+
+  it("otherwise goes to the top, and an existing rule for the word keeps its place", async () => {
+    const { withRuleFor } = await import("@/lib/ruleChanges");
+    expect(withRuleFor([r("lidl", "Needs")], "wolt", "Needs").map((x) => x.keyword)).toEqual(["wolt", "lidl"]);
+    expect(withRuleFor([r("lidl", "Needs"), r("wolt")], "wolt", "Needs")).toEqual([r("lidl", "Needs"), r("wolt", "Needs")]);
+  });
+
+  it("is saved where it was placed, even onto a list changed elsewhere", () => {
+    const before = [r("uber eats"), r("lidl", "Needs")];
+    const after = [r("uber eats"), r("uber", "Needs"), r("lidl", "Needs")];
+    const latest = [r("gym"), r("uber eats"), r("lidl", "Needs")];
+    expect(applyRuleChange(latest, before, after).map((x) => x.keyword)).toEqual(["gym", "uber eats", "uber", "lidl"]);
+  });
+});

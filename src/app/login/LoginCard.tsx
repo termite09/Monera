@@ -1,9 +1,13 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { signIn } from "next-auth/react";
 import Link from "next/link";
-import { AlertCircle } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Roboto } from "next/font/google";
+import { AlertCircle, Loader2 } from "lucide-react";
+
+// Google's sign-in button guidelines ask for Roboto Medium on the button label.
+const roboto = Roboto({ weight: "500", subsets: ["latin"], display: "swap" });
 
 // Maps sign-in failure codes (from NextAuth or our auth layout) to plain English.
 // Auth.js routes its own error codes here as ?error=<Type>; the default covers
@@ -18,30 +22,37 @@ function errorMessage(code: string): string {
 }
 
 export function LoginCard({ error }: { error?: string }) {
+  // The redirect to Google can take a moment on a phone: say so, and stop a second tap.
+  const [pending, setPending] = useState(false);
+
+  // Coming back with the browser's Back button can restore this page as it was
+  // left, still "Opening Google…". Start fresh instead.
+  useEffect(() => {
+    const reset = (e: PageTransitionEvent) => { if (e.persisted) setPending(false); };
+    window.addEventListener("pageshow", reset);
+    return () => window.removeEventListener("pageshow", reset);
+  }, []);
+
+  async function handleSignIn() {
+    setPending(true);
+    try {
+      await signIn("google", { redirectTo: "/dashboard" });
+    } catch {
+      setPending(false);
+    }
+  }
+
   return (
     <div className="min-h-screen bg-background flex items-center justify-center p-6">
       {/* CSS entrance (not JS) so the card is visible in the server HTML before hydration. */}
       <div className="w-full max-w-sm motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-4 motion-safe:duration-500">
-        {/* Brand */}
-        <div className="mb-12 text-center">
-          <h1 className="text-5xl text-foreground tracking-tight mb-2 font-serif">
-            Monera
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            Payday budgeting for Revolut, kept in your own Google Drive
-          </p>
-        </div>
+        <p className="text-5xl text-foreground tracking-tight mb-2 font-serif text-center" aria-hidden>
+          Monera
+        </p>
+        <p className="text-sm text-muted-foreground text-center mb-10">Payday budgeting for Revolut</p>
 
-        {/* Divider */}
-        <div className="h-px bg-border mb-8" />
-
-        <div className="flex flex-col gap-6">
-          <div className="flex flex-col gap-1.5">
-            <p className="text-sm font-medium text-foreground">Sign in to continue</p>
-            <p className="text-xs text-muted-foreground">
-              Your data is stored in your own Google Drive — not on our servers. We never see your finances.
-            </p>
-          </div>
+        <div className="flex flex-col gap-6 border-t border-border pt-8">
+          <h1 className="text-xl font-semibold text-foreground text-center">Sign in to Monera</h1>
 
           {error && (
             <div role="alert" className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2.5">
@@ -50,32 +61,40 @@ export function LoginCard({ error }: { error?: string }) {
             </div>
           )}
 
-          <Button
-            onClick={() => signIn("google", { redirectTo: "/dashboard" })}
-            className="w-full h-12 bg-primary hover:bg-primary/90 text-primary-foreground font-medium"
-            size="lg"
+          {/* Google's standard light button: white, thin grey border, full-colour G, dark text. */}
+          <button
+            type="button"
+            onClick={handleSignIn}
+            disabled={pending}
+            aria-busy={pending}
+            className={`${roboto.className} w-full h-12 inline-flex items-center justify-center gap-3 rounded-lg border border-[#747775] bg-white px-3 text-sm text-[#1F1F1F] transition-colors hover:bg-[#F8F8F8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-wait disabled:opacity-80`}
           >
-            <svg viewBox="0 0 24 24" className="size-4 mr-2" aria-hidden>
-              <path fill="currentColor" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
-              <path fill="currentColor" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
-              <path fill="currentColor" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" />
-              <path fill="currentColor" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" />
-            </svg>
-            Continue with Google
-          </Button>
+            {pending ? (
+              <Loader2 className="size-5 motion-safe:animate-spin text-[#1F1F1F]" aria-hidden />
+            ) : (
+              <svg viewBox="0 0 48 48" className="size-5" aria-hidden>
+                <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+                <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+                <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+                <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
+              </svg>
+            )}
+            {pending ? "Opening Google…" : "Continue with Google"}
+          </button>
 
-          <p className="text-xs text-center text-muted-foreground">
-            Google will ask you to allow Drive access — that&apos;s how your data is saved. Monera only ever sees the files it creates.
+          <p className="text-xs text-center text-muted-foreground leading-relaxed">
+            Google then asks to let Monera see, edit and delete only the files it creates in your Drive. Your data
+            goes there, never through Monera.
           </p>
 
-          <p className="text-xs text-center text-muted-foreground">
+          <p className="text-xs text-center text-muted-foreground leading-loose">
             By continuing you agree to our{" "}
-            <Link href="/terms" className="underline underline-offset-2 hover:text-foreground">Terms</Link>
+            <Link href="/terms" className="tap-area underline underline-offset-2 hover:text-foreground">Terms</Link>
             {" "}and{" "}
-            <Link href="/privacy" className="underline underline-offset-2 hover:text-foreground">Privacy Policy</Link>
+            <Link href="/privacy" className="tap-area underline underline-offset-2 hover:text-foreground">Privacy Policy</Link>
           </p>
 
-          <Link href="/" className="tap-area text-sm text-center text-muted-foreground hover:text-foreground underline-offset-2 hover:underline">
+          <Link href="/" className="tap-area self-center text-sm text-muted-foreground hover:text-foreground underline-offset-2 hover:underline">
             Back to the Monera homepage
           </Link>
         </div>

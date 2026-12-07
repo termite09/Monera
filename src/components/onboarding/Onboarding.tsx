@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Upload, Loader2, ArrowRight, AlertCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,10 +8,12 @@ import { Label } from "@/components/ui/label";
 import { useAppData } from "@/contexts/AppDataContext";
 import { payKeywordFor } from "@/lib/earlyPay";
 import { readStatement, saveStatement, statementErrorMessage, type StatementPreview } from "@/lib/statements";
-import { StatementCheck } from "@/components/statements/StatementCheck";
+import { StatementCheck, STATEMENT_ACCEPT } from "@/components/statements/StatementCheck";
+import { addedMessage, countNewRows } from "@/components/statements/newRows";
+import { useBlockFileDrop } from "@/components/statements/useBlockFileDrop";
 import { cleanDescription, formatCurrency, formatShortDate, getDisplayCurrency, ordinal, plural } from "@/lib/format";
 import { addOnce, cn } from "@/lib/utils";
-import { findPayCandidate } from "@/lib/budget";
+import { findPayCandidate, suggestedPayday } from "@/lib/budget";
 import { RevolutExportHelp } from "@/components/onboarding/RevolutExportHelp";
 import { BUDGET_SPLIT_ROWS } from "@/config/constants";
 import { getCategorySwatchClass } from "@/lib/categories";
@@ -24,13 +26,25 @@ type Step = (typeof STEPS)[number];
 
 
 export function Onboarding() {
-  const { accessToken, structure, settings, transactions, updateSettings, refetch } = useAppData();
+  const { accessToken, structure, settings, transactions, knownRows, currency, otherCurrency, updateSettings, refetch } = useAppData();
 
   const [step, setStep] = useState<Step>("payday");
+  // Each new step's heading takes focus, so keyboard and screen-reader users hear
+  // where they are (the button they pressed is gone). Not on first load.
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const firstStep = useRef(true);
+  useEffect(() => {
+    if (firstStep.current) { firstStep.current = false; return; }
+    headingRef.current?.focus();
+  }, [step]);
   const [uploadState, setUploadState] = useState<"idle" | "reading" | "uploading" | "done" | "error">("idle");
   // The chosen statement, waiting for "Add to Monera": nothing is saved before that.
   const [pending, setPending] = useState<StatementPreview | null>(null);
   const [uploadMsg, setUploadMsg] = useState("");
+  // Why saving the chosen file failed: shown in its check, which stays so it can be retried.
+  const [saveError, setSaveError] = useState("");
+  // "Choose a file" gets focus back when the check it was swapped for goes away.
+  const refocusChoose = useRef(false);
   // A fresh account's payday is the default 1; leave it empty so it's a real choice.
   const [payday, setPayday] = useState(settings.onboarded || settings.paydayOfMonth > 1 ? String(settings.paydayOfMonth) : "");
   const [salary, setSalary] = useState(settings.defaultIncome ? String(settings.defaultIncome) : "");
@@ -55,11 +69,20 @@ export function Onboarding() {
   const confirmedPay = payCandidate && payChoice === "yes" ? payCandidate.amount : null;
   const pay = confirmedPay ?? Math.max(0, parseFloat(salary) || 0);
   const symbol = getDisplayCurrency().trim();
+  // Only rows Monera doesn't have yet: re-adding an overlapping export is normal.
+  const added = useMemo(() => (pending ? countNewRows(pending.content, knownRows, currency, { main: transactions.length, other: otherCurrency }) : null), [pending, knownRows, currency, transactions.length, otherCurrency]);
+  // Set by "Make the Xth your payday", which confirms it in place of the offer.
+  const [paydayFixed, setPaydayFixed] = useState<number | null>(null);
+  const paydayFixedRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => { if (paydayFixed !== null) paydayFixedRef.current?.focus(); }, [paydayFixed]);
+  const [dragging, setDragging] = useState(false);
+  useBlockFileDrop();
 
   const handleFile = async (file?: File | null) => {
     if (!file) return;
     setUploadState("reading");
     setUploadMsg("");
+    setSaveError("");
     try {
       setPending(await readStatement(file));
       setUploadState("idle");
@@ -71,24 +94,27 @@ export function Onboarding() {
 
   const addPending = async () => {
     if (!pending || !accessToken || !structure) return;
-    const statement = pending;
-    setPending(null);
+    const result = added;
+    setSaveError("");
     setUploadState("uploading");
     try {
-      await saveStatement(accessToken, structure, statement);
+      await saveStatement(accessToken, structure, pending);
+      setPending(null);
       // Wait for the transactions, so the pay step can show the deposit it found.
       const loaded = await refetch();
       setUploadState("done");
+      const message = result ? addedMessage(result) : "Statement added.";
       setUploadMsg(
-        loaded.isError
-          ? `Added ${plural(statement.count, "transaction")}, but they couldn't be loaded just now. They'll show on your dashboard.`
-          : `Added ${plural(statement.count, "transaction")}.`
+        loaded.isError && result?.fresh
+          ? `Added ${plural(result.fresh, "transaction")}, but they couldn't be loaded just now. They'll show on your dashboard.`
+          : message
       );
       // Straight on, unless they've already moved: the confirmation shows on the next step.
       setStep((s) => (s === "statement" ? "pay" : s));
     } catch (err) {
-      setUploadState("error");
-      setUploadMsg(statementErrorMessage(err));
+      // The file stays chosen, with the reason, so "Add to Monera" can just be tried again.
+      setUploadState("idle");
+      setSaveError(statementErrorMessage(err));
     }
   };
 
@@ -110,6 +136,8 @@ export function Onboarding() {
         defaultIncome: pay,
         defaultBudgetRule: split,
         salaryKeywords: keyword ? addOnce(s.salaryKeywords, keyword) : s.salaryKeywords,
+        // A "No" is remembered, so the dashboard never counts that deposit as pay or asks again.
+        notPayIds: payCandidate && payChoice === "no" ? addOnce(s.notPayIds, payCandidate.id) : s.notPayIds,
         onboarded: true,
       }));
     } catch {
@@ -133,7 +161,12 @@ export function Onboarding() {
   };
 
   return (
-    <div className="p-4 max-w-md mx-auto flex flex-col pt-6 min-h-[calc(100dvh-8rem)]">
+        // Phones: the buttons sit at the bottom of the screen (no nav bar here, only the
+    // shell's 1.5rem). Wider screens: they follow the content instead of floating far below.
+    <div
+      className="p-4 max-w-md mx-auto flex flex-col pt-6 min-h-[calc(100dvh-1.5rem)] md:min-h-0"
+      style={{ paddingBottom: "max(1rem, env(safe-area-inset-bottom))" }}
+    >
       <div className="flex items-center justify-between">
         <span className="text-sm font-medium text-foreground">Setting up Monera</span>
         <span className="text-sm text-muted-foreground">Step {index + 1} of {STEPS.length}</span>
@@ -144,6 +177,7 @@ export function Onboarding() {
         aria-valuemin={1}
         aria-valuemax={STEPS.length}
         aria-valuenow={index + 1}
+        aria-valuetext={`Step ${index + 1} of ${STEPS.length}`}
         className="mt-3 grid grid-cols-4 gap-1"
       >
         {STEPS.map((s, i) => (
@@ -157,9 +191,9 @@ export function Onboarding() {
       >
         {step === "payday" && (
           <section className="flex flex-col gap-2">
-            <h1 className="text-2xl font-semibold tracking-[-0.01em] text-foreground">When do you get paid?</h1>
+            <h1 ref={headingRef} tabIndex={-1} className="text-2xl font-semibold tracking-[-0.01em] text-foreground focus-visible:outline-none">When do you get paid?</h1>
             <p className="text-base leading-relaxed text-foreground/80">
-              Monera follows your pay, not the calendar: each pay period runs from one payday to the next. Your data stays in a private Monera folder in your Google Drive.
+              Monera follows your pay, not the calendar: each pay period runs from one payday to the next.
             </p>
             <Label htmlFor="ob-payday" className="mt-4">Day of the month</Label>
             <Input
@@ -173,9 +207,9 @@ export function Onboarding() {
               onChange={(e) => setPayday(e.target.value)}
               className="h-12 w-32 text-base font-mono tabular-nums"
             />
-            <p className="text-sm text-muted-foreground" aria-live="polite">
+            <p className="text-sm text-muted-foreground min-h-5" aria-live="polite">
               {payday === ""
-                ? "Your pay periods will run from one payday to the next."
+                ? ""
                 : !paydayValid
                   ? "Enter a day between 1 and 31."
                   : paydayNum > 28
@@ -194,7 +228,7 @@ export function Onboarding() {
             )}
             {payCandidate ? (
               <>
-                <h1 className="text-2xl font-semibold tracking-[-0.01em] text-foreground">Is this your pay?</h1>
+                <h1 ref={headingRef} tabIndex={-1} className="text-2xl font-semibold tracking-[-0.01em] text-foreground focus-visible:outline-none">Is this your pay?</h1>
                 <p className="text-base leading-relaxed text-foreground/80">
                   We found <span className="font-medium text-foreground font-mono tabular-nums">{formatCurrency(payCandidate.amount)}</span> from{" "}
                   {cleanDescription(payCandidate.description)} on {formatShortDate(payCandidate.date)}.
@@ -214,12 +248,39 @@ export function Onboarding() {
                     </label>
                   ))}
                 </fieldset>
+                {/* Pay landing on a very different day than the payday given: offer to fix the payday now. */}
+                {payChoice === "yes" && paydayValid && (() => {
+                  // Confirmed in place, with focus kept here: the button that was pressed is gone.
+                  if (paydayFixed === paydayNum) {
+                    return (
+                      <p
+                        ref={paydayFixedRef}
+                        tabIndex={-1}
+                        role="status"
+                        className="mt-3 flex items-center gap-2 text-sm text-foreground focus-visible:outline-none"
+                      >
+                        <Check size={16} aria-hidden /> Payday changed to the {ordinal(paydayNum)}.
+                      </p>
+                    );
+                  }
+                  // Measured between real dates, so month-end pay for a payday on the 1st fits.
+                  const day = suggestedPayday(payCandidate.date, paydayNum);
+                  if (day === null) return null;
+                  return (
+                    <p className="mt-3 text-sm text-foreground/80">
+                      This arrived on the {ordinal(day)}.{" "}
+                      <button type="button" onClick={() => { setPayday(String(day)); setPaydayFixed(day); }} className="tap-area text-primary underline underline-offset-2">
+                        Make the {ordinal(day)} your payday
+                      </button>
+                    </p>
+                  );
+                })()}
               </>
             ) : (
               <>
-                <h1 className="text-2xl font-semibold tracking-[-0.01em] text-foreground">How much do you get paid?</h1>
+                <h1 ref={headingRef} tabIndex={-1} className="text-2xl font-semibold tracking-[-0.01em] text-foreground focus-visible:outline-none">How much do you get paid?</h1>
                 <p className="text-base leading-relaxed text-foreground/80">
-                  Roughly what lands in your account each payday, after tax. Monera uses it until your statement shows the real payment, then uses that instead, so it&apos;s never counted twice. Not sure? Leave it blank.
+                  Roughly what lands each payday, after tax. Once a statement shows your pay, Monera uses that. Not sure? Leave it blank.
                 </p>
               </>
             )}
@@ -246,7 +307,7 @@ export function Onboarding() {
 
         {step === "split" && (
           <section className="flex flex-col gap-2">
-            <h1 className="text-2xl font-semibold tracking-[-0.01em] text-foreground">How would you like to split your pay?</h1>
+            <h1 ref={headingRef} tabIndex={-1} className="text-2xl font-semibold tracking-[-0.01em] text-foreground focus-visible:outline-none">How would you like to split your pay?</h1>
             <p className="text-base leading-relaxed text-foreground/80">
               Monera checks your spending against this each pay period. Most people start with 50 / 30 / 20 and adjust later.
             </p>
@@ -294,21 +355,47 @@ export function Onboarding() {
         )}
 
         {step === "statement" && (
-          <section className="flex flex-col gap-2">
-            <h1 className="text-2xl font-semibold tracking-[-0.01em] text-foreground">Add your first statement</h1>
+          // A statement can be dropped anywhere on this step, as on Statements.
+          <section
+            className={cn("flex flex-col gap-2 rounded-xl transition-colors", dragging && "bg-primary/5 outline-2 outline-dashed outline-primary outline-offset-8")}
+            onDragOver={(e) => { if (!pending && !busy) { e.preventDefault(); setDragging(true); } }}
+            onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false); }}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragging(false);
+              if (!pending && !busy) handleFile(e.dataTransfer.files[0]);
+            }}
+          >
+            <h1 ref={headingRef} tabIndex={-1} className="text-2xl font-semibold tracking-[-0.01em] text-foreground focus-visible:outline-none">Add your first statement</h1>
             <p className="text-base leading-relaxed text-foreground/80">
-              Export a CSV or Excel statement from Revolut and add it here. It takes about two minutes, and once per pay period is enough.
+              Export a CSV or Excel statement from Revolut and add it here. It&apos;s saved to a private Monera folder in your own Google Drive.
             </p>
             <input
               ref={fileRef}
               type="file"
-              accept=".csv,text/csv,.xlsx,.xls"
+              accept={STATEMENT_ACCEPT}
               className="hidden"
               onChange={(e) => { handleFile(e.target.files?.[0]); e.target.value = ""; }}
             />
             {pending ? (
               <div className="mt-4">
-                <StatementCheck statement={pending} onAdd={addPending} onCancel={() => setPending(null)} cancelLabel="Choose another" />
+                <StatementCheck
+                  statement={pending}
+                  added={added!}
+                  firstStatement={knownRows.ids.size === 0}
+                  onAdd={addPending}
+                  onDone={() => {
+                    setPending(null);
+                    setUploadState("done");
+                    setUploadMsg("Already in Monera, nothing new.");
+                    setStep("pay");
+                  }}
+                  // Opens the file picker straight away; if that's closed, focus is back on "Choose a file".
+                  onCancel={() => { setPending(null); setSaveError(""); refocusChoose.current = true; fileRef.current?.click(); }}
+                  cancelLabel="Choose another"
+                  saving={uploadState === "uploading"}
+                  error={saveError}
+                />
               </div>
             ) : uploaded ? (
               <p className="mt-4 flex items-center gap-2 text-sm text-foreground" role="status">
@@ -317,13 +404,14 @@ export function Onboarding() {
             ) : (
               <>
                 <Button
+                  ref={(el) => { if (el && refocusChoose.current) { refocusChoose.current = false; el.focus(); } }}
                   type="button"
                   className="mt-4 h-12 self-start px-6"
                   disabled={uploadState === "reading" || uploadState === "uploading"}
                   onClick={() => fileRef.current?.click()}
                 >
                   {uploadState === "reading" || uploadState === "uploading" ? (
-                    <><Loader2 size={16} className="mr-1.5 animate-spin" aria-hidden /> {uploadState === "reading" ? "Reading…" : "Adding…"}</>
+                    <><Loader2 size={16} className="mr-1.5 motion-safe:animate-spin" aria-hidden /> {uploadState === "reading" ? "Reading…" : "Adding…"}</>
                   ) : (
                     <><Upload size={16} className="mr-1.5" aria-hidden /> Choose a file</>
                   )}
@@ -339,16 +427,17 @@ export function Onboarding() {
           </section>
         )}
 
-        <div className="mt-auto pt-8">
+        <div className="mt-auto md:mt-0 pt-8">
           <div className={cn("grid gap-2", index > 0 ? "grid-cols-[1fr_2fr]" : "grid-cols-1")}>
             {index > 0 && (
-              <Button type="button" variant="outline" className="h-12" disabled={busy} onClick={() => setStep(STEPS[index - 1])}>
+              <Button type="button" variant="outline" className="h-12" disabled={busy || finishing} onClick={() => setStep(STEPS[index - 1])}>
                 Back
               </Button>
             )}
-            {step === "statement" && !uploaded ? (
-              // Answer the check first, so a chosen statement is never skipped by accident;
-              // otherwise skipping is offered, but quietly: adding one is the point.
+            {step === "statement" && (pending || !uploaded) ? (
+              // Answer the check first, so a chosen statement is never skipped by accident
+              // (and no button sits there doing nothing); otherwise skipping is offered,
+              // but quietly: adding one is the point.
               pending ? null : (
                 <Button key="skip" type="submit" variant="ghost" className="h-12 text-muted-foreground" disabled={busy}>
                   I&apos;ll add one later
@@ -356,7 +445,7 @@ export function Onboarding() {
               )
             ) : (
               <Button type="submit" className="h-12" disabled={!canContinue || finishing}>
-                {finishing && <Loader2 size={16} className="mr-1.5 animate-spin" aria-hidden />}
+                {finishing && <Loader2 size={16} className="mr-1.5 motion-safe:animate-spin" aria-hidden />}
                 {isLast ? "Go to my dashboard" : "Continue"}
                 {!finishing && <ArrowRight size={16} className="ml-1.5" aria-hidden />}
               </Button>

@@ -13,7 +13,8 @@ interface CommonProps {
   /** What shows instead of the switcher; null leaves the place empty (the bar itself stays). */
   offLabel?: string | null;
   /** Steps through years instead of pay periods, in the same place. */
-  yearNav?: { year: number; onChange: (year: number) => void };
+  /** `min`/`max`: the earliest and latest years to step to. */
+  yearNav?: { year: number; onChange: (year: number) => void; min?: number; max?: number };
 }
 
 /**
@@ -45,13 +46,13 @@ export function Header({ periodKey, onPeriodChange, paydayOfMonth = 1, isLoading
         <div className="flex items-center gap-1 ml-auto lg:ml-0">
           {yearNav ? (
             <>
-              <Button variant="ghost" size="icon" onClick={() => yearNav.onChange(yearNav.year - 1)} className="size-11 sm:size-9 text-muted-foreground" aria-label="Previous year">
+              <Button variant="ghost" size="icon" onClick={() => yearNav.onChange(yearNav.year - 1)} disabled={yearNav.min !== undefined && yearNav.year <= yearNav.min} className="size-11 sm:size-9 text-muted-foreground" aria-label="Previous year">
                 <ChevronLeft size={16} aria-hidden />
               </Button>
               <span className="text-sm font-medium text-foreground min-w-35 text-center" aria-live="polite">
                 {yearNav.year}
               </span>
-              <Button variant="ghost" size="icon" onClick={() => yearNav.onChange(yearNav.year + 1)} className="size-11 sm:size-9 text-muted-foreground" aria-label="Next year">
+              <Button variant="ghost" size="icon" onClick={() => yearNav.onChange(yearNav.year + 1)} disabled={yearNav.max !== undefined && yearNav.year >= yearNav.max} className="size-11 sm:size-9 text-muted-foreground" aria-label="Next year">
                 <ChevronRight size={16} aria-hidden />
               </Button>
             </>

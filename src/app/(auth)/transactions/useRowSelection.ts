@@ -1,23 +1,17 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { toast } from "sonner";
+import { useCallback, useRef, useState } from "react";
 
 /**
  * Which rows are ticked. Shift-click ticks the run of rows between the last
  * pick and this one; the page keeps `visibleIdsRef` up to date with the rows on
  * screen, so `toggleSelect` stays stable and ticking one row doesn't re-render
- * the others.
+ * the others. Ticking never dismisses a pending Undo: the action bar lifts
+ * the toast above itself instead (see BulkActionBar).
  */
 export function useRowSelection() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const selectMode = selected.size > 0;
   const visibleIdsRef = useRef<string[]>([]);
   const lastPickedRef = useRef<string | null>(null);
-
-  // The action bar and the undo toast share the bottom of the screen; while
-  // rows are ticked the bar wins, so its buttons are never covered.
-  useEffect(() => {
-    if (selectMode) toast.dismiss();
-  }, [selectMode]);
 
   const toggleSelect = useCallback((id: string, range = false) => {
     const anchor = lastPickedRef.current;

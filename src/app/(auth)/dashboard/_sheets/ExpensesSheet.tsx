@@ -10,6 +10,8 @@ interface Props {
   summary: PeriodSummary;
   /** The Spent card's figure; null when no statement covers the period yet. */
   total: number | null;
+  /** Spoken in place of the dash. */
+  noneLabel?: string;
   uncategorizedExpense: number;
   periodExpenseTxs: Transaction[];
   expandedCat: "Needs" | "Wants" | null;
@@ -20,9 +22,11 @@ interface Props {
   budget: { Needs: number; Wants: number };
   /** Bills still to come before payday: the circles count them, so this says so. */
   due: { Needs: number; Wants: number };
+  /** The period hasn't started: its bills are due this period, not "before payday". */
+  upcoming?: boolean;
 }
 
-export function ExpensesSheet({ summary, total, uncategorizedExpense, periodExpenseTxs, expandedCat, setExpandedCat, onSort, budget, due }: Props) {
+export function ExpensesSheet({ summary, total, noneLabel, uncategorizedExpense, periodExpenseTxs, expandedCat, setExpandedCat, onSort, budget, due, upcoming = false }: Props) {
   // Not-yet-sorted spending counts as Wants (the flexible budget), as it does on
   // the dashboard circle — so the numbers match wherever you look.
   const categories: { key: "Needs" | "Wants"; amount: number; includes: Category[] }[] = [
@@ -35,7 +39,7 @@ export function ExpensesSheet({ summary, total, uncategorizedExpense, periodExpe
       <SheetHeader className="shrink-0 mb-0.5">
         <SheetTitle>Spent this period</SheetTitle>
       </SheetHeader>
-      <SheetTotal amount={total} />
+      <SheetTotal amount={total} noneLabel={noneLabel} />
       <div className="flex-1 overflow-y-auto min-h-0 flex flex-col gap-0.5 pb-1">
         {categories.map((cat) => {
           const isOpen = expandedCat === cat.key;
@@ -58,11 +62,12 @@ export function ExpensesSheet({ summary, total, uncategorizedExpense, periodExpe
                   )}
                   {due[cat.key] > 0 && (
                     <span className="block text-xs text-muted-foreground">
-                      + <span className="font-mono tabular-nums">{formatCurrency(due[cat.key])}</span> in bills still due
+                      <span className="font-mono tabular-nums">{formatCurrency(due[cat.key])}</span> {upcoming ? "due this period" : "more due before payday"}
                     </span>
                   )}
                 </span>
-                <span className="text-sm tabular-nums font-mono text-foreground mr-1">{formatCurrency(cat.amount)}</span>
+                {/* With no statement for the period, nothing spent is known: a dash, like the total. */}
+                <span className="text-sm tabular-nums font-mono text-foreground mr-1">{total === null ? "—" : formatCurrency(cat.amount)}</span>
                 <ChevronRight size={14} className={cn("text-muted-foreground shrink-0 transition-transform duration-200", isOpen && "rotate-90")} aria-hidden />
               </button>
               {isOpen && (
@@ -76,11 +81,11 @@ export function ExpensesSheet({ summary, total, uncategorizedExpense, periodExpe
                           <div className="flex-1 min-w-0">
                             <p className="text-sm text-foreground wrap-break-word">{cleanDescription(tx.description)}</p>
                             <p className="text-xs text-muted-foreground">
-                              {formatDate(tx.date)}{tx.category === "Uncategorized" && " · Uncategorized"}
+                              {formatDate(tx.date)}{tx.type === "income" ? " · Refund" : tx.category === "Uncategorized" && " · Uncategorized"}
                             </p>
                           </div>
                           <span className="text-sm tabular-nums font-mono text-foreground shrink-0">
-                            {formatCurrency(tx.amount)}
+                            {tx.type === "income" && "+"}{formatCurrency(tx.amount)}
                           </span>
                         </div>
                       ))}
@@ -96,7 +101,7 @@ export function ExpensesSheet({ summary, total, uncategorizedExpense, periodExpe
         {uncategorizedExpense > 0 && (
           <>
             <span className="font-mono tabular-nums">{formatCurrency(uncategorizedExpense)}</span>{" "}uncategorized ·{" "}
-            <button type="button" onClick={onSort} className="underline underline-offset-2 hover:text-foreground">Categorize</button>{" · "}
+            <button type="button" onClick={onSort} className="tap-area underline underline-offset-2 hover:text-foreground rounded-sm">Categorize</button>{" · "}
           </>
         )}
         Savings not included

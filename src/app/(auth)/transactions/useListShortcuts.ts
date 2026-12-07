@@ -4,6 +4,8 @@ import { useEffect } from "react";
 export function useListShortcuts(onEscape: () => void) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // An open sheet or dialog already used this key (Esc closes it): leave the ticks alone.
+      if (e.defaultPrevented) return;
       const el = e.target as HTMLElement | null;
       // Only text entry swallows the shortcuts — a ticked checkbox keeps focus, and Esc should still clear.
       const typing = el && (

@@ -96,3 +96,40 @@ describe("money in from other people, with no salary keywords set", () => {
     expect(big.category).toBe("Wants");
   });
 });
+
+describe("keyword rules and pay", () => {
+  const shopRule: CategoryRule[] = [{ keyword: "acme", category: "Needs" }];
+  const pay = (amount: number): Transaction => ({ ...makeTx("pay", "Payment from ACME LTD", "income"), amount });
+
+  it("never turn pay that matches a pay keyword into money back for a purchase", () => {
+    const [tx] = applyCategorizationRules([pay(2100)], shopRule, {}, { salaryKeywords: ["acme ltd"] });
+    expect(tx.category).toBe("Uncategorized");
+  });
+
+  it("never turn a deposit the size of the user's pay into money back", () => {
+    const [tx] = applyCategorizationRules([pay(2100)], shopRule, {}, { expectedPay: 2000 });
+    expect(tx.category).toBe("Uncategorized");
+  });
+
+  it("still sort spending at the same shop", () => {
+    const [tx] = applyCategorizationRules([makeTx("shop", "ACME store")], shopRule, {}, { salaryKeywords: ["acme ltd"] });
+    expect(tx.category).toBe("Needs");
+  });
+});
+
+describe("rules match the name as it's shown", () => {
+  it("ignore the bullet and extra spaces in a description", () => {
+    const [a, b] = applyCategorizationRules(
+      [makeTx("a", "AMAZON•MKTPLACE"), makeTx("b", "TRATTORIA  ROMA")],
+      [{ keyword: "amazonmktplace", category: "Needs" }, { keyword: "trattoria roma", category: "Needs" }],
+      {}
+    );
+    expect([a.category, b.category]).toEqual(["Needs", "Needs"]);
+  });
+
+  it("a rule made from spending never sorts money coming in", () => {
+    const deposit = { ...makeTx("in", "Apple top up", "income"), amount: 20 };
+    const [tx] = applyCategorizationRules([deposit], [{ keyword: "apple", category: "Wants", spendingOnly: true }], {});
+    expect(tx.category).toBe("Uncategorized");
+  });
+});

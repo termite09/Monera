@@ -48,11 +48,14 @@ export function csvLines(content: string): string[] {
 /**
  * Parses an amount as banks write it: "-12.50", "1,234.56", "1.234,56", "12,50".
  * Whichever separator comes last is the decimal point; a lone comma followed by
- * groups of three digits ("1,234") is a thousands separator.
+ * groups of three digits ("1,234") is a thousands separator. Accountants'
+ * negatives, "(12.50)" and "12.50-", are read as negative too.
  */
 export function parseMoney(raw: string): number {
+  const negative = isAccountingNegative(raw);
   let t = raw.replace(/[^\d.,-]/g, "");
-  if (!t) return NaN;
+  if (negative) t = "-" + t.replace(/-/g, "");
+  if (!t || t === "-") return NaN;
   const lastComma = t.lastIndexOf(",");
   const lastDot = t.lastIndexOf(".");
   if (lastComma > -1 && lastDot > -1) {
@@ -61,4 +64,10 @@ export function parseMoney(raw: string): number {
     t = /^-?\d{1,3}(,\d{3})+$/.test(t) ? t.replace(/,/g, "") : t.replace(",", ".");
   }
   return parseFloat(t);
+}
+
+/** "(12.50)" or "12.50-": a negative amount written the accountants' way. */
+export function isAccountingNegative(raw: string): boolean {
+  const t = raw.trim();
+  return /^\(.*\d.*\)$/.test(t) || /\d\s*-$/.test(t);
 }

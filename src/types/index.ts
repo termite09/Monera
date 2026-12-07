@@ -28,7 +28,7 @@ export interface Transaction {
   pending?: boolean;
   /** Money back for a purchase (a refund row in the statement). */
   refund?: boolean;
-  /** Money moved into a savings vault, recognised by its mirror row (which is dropped). */
+  /** Money moved into or back out of a savings vault, recognised by its mirror row (which is dropped). Out of the vault, it is money in, in Savings. */
   savingsMove?: boolean;
   /** Ids this transaction had in other exports, so changes made under them still apply. */
   aliases?: string[];
@@ -43,7 +43,8 @@ export interface Transaction {
 export interface PeriodBudget {
   month: string;
   income: number;
-  budgetRule: {
+  /** Left out when the period uses the split from Basics. */
+  budgetRule?: {
     needs: number;
     wants: number;
     savings: number;
@@ -92,6 +93,8 @@ export interface Settings {
    * salary keywords.
    */
   repaymentsReduceSpending?: boolean;
+  /** Deposits the user said aren't their pay ("Is this your pay?" → No): never taken for pay again. */
+  notPayIds?: string[];
   /** True once the user has dismissed the post-import recurring-bills nudge. */
   recurringNudgeDismissed?: boolean;
   /** Schema version — incremented when new default fields are added. */
@@ -101,6 +104,12 @@ export interface Settings {
 export interface CategoryRule {
   keyword: string;
   category: Category;
+  /**
+   * Made from a spending row (moving a transaction): it sorts spending and
+   * refunds only, never money coming in. Rules typed in Settings have no flag
+   * and work as they always did.
+   */
+  spendingOnly?: boolean;
 }
 
 export interface DriveFile {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 import { formatCurrency } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -22,6 +22,19 @@ interface SummaryCardProps {
   negative?: boolean;
   className?: string;
   onClick?: () => void;
+  /** What tapping does, for screen readers. */
+  action?: string;
+}
+
+/**
+ * Three tiles share a phone's width, so long figures ("+€12,345.67",
+ * "450 000,00 Ft") step down a size instead of running out of the tile.
+ * Wider screens have room for the full size.
+ */
+export function tileFontSize(shown: string): string {
+  if (shown.length <= 10) return "text-sm sm:text-lg";
+  if (shown.length <= 12) return "text-xs sm:text-lg";
+  return "text-[11px] wrap-anywhere sm:text-base md:text-lg";
 }
 
 export function SummaryCard({
@@ -34,6 +47,7 @@ export function SummaryCard({
   negative = false,
   className,
   onClick,
+  action = "Show details",
 }: SummaryCardProps) {
   const shouldReduceMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
   // A money figure shows its real value straight away; it never counts up from
@@ -63,18 +77,23 @@ export function SummaryCard({
   const hero = variant === "hero";
   // The full figure for screen readers — the visible one may be moving.
   const prefix = amount !== null && amount < 0 ? "−" : sign;
-  const spoken = amount === null ? label : `${label}: ${prefix}${formatCurrency(Math.abs(amount))}`;
+  const shown = amount === null ? "—" : `${prefix}${formatCurrency(Math.abs(amount))}`;
+  const spoken = amount === null ? label : `${label}: ${shown}`;
+  // The hero's sentence and note are read after its name, not hidden by it.
+  const describedId = useId();
+  // Nothing to open (e.g. a period that hasn't started): a plain tile, not a dead button.
+  const Tile = onClick ? "button" : "div";
 
   return (
     // No entrance of its own: the page already eases in once.
     <div className={className}>
-      <button
-        type="button"
-        onClick={onClick}
-        aria-label={onClick ? `${spoken}. Show details` : spoken}
+      <Tile
+        {...(onClick ? { type: "button" as const, onClick } : { role: "group" })}
+        aria-label={onClick ? `${spoken}. ${action}` : spoken}
+        aria-describedby={hero && (sentence || note) ? describedId : undefined}
         className={cn(
           "w-full h-full text-left rounded-xl border border-border bg-card flex flex-col transition-colors",
-          "hover:bg-secondary/40 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+          onClick && "hover:bg-secondary/40 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
           // Supporting tiles sit in a row of three on phones and stack as compact
           // label-and-figure rows beside the hero on wider screens.
           hero ? "p-5 gap-1.5 md:px-6" : "p-3 gap-1.5 sm:p-4 md:flex-row md:items-center md:gap-3 md:px-5 md:py-3"
@@ -88,18 +107,20 @@ export function SummaryCard({
           aria-hidden
           className={cn(
             "font-mono tabular-nums font-medium leading-tight",
-            hero ? "text-3xl sm:text-4xl tracking-[-0.01em]" : "text-sm sm:text-lg",
+            hero ? "text-3xl sm:text-4xl tracking-[-0.01em]" : tileFontSize(shown),
             negative ? "text-destructive" : "text-foreground"
           )}
         >
           {amount === null ? "—" : <>{prefix}{formatCurrency(Math.abs(displayed))}</>}
         </span>
-        {hero && sentence && (
-          <span className="text-base leading-relaxed text-foreground/80 max-w-[52ch]">{sentence}</span>
+        {hero && (sentence || note) && (
+          <span id={describedId} className="flex flex-col gap-1.5">
+            {sentence && <span className="text-base leading-relaxed text-foreground/80 max-w-[52ch] text-pretty">{sentence}</span>}
+            {note && <span className="text-xs text-muted-foreground">{note}</span>}
+          </span>
         )}
-        {hero && note && <span className="text-xs text-muted-foreground">{note}</span>}
         {!hero && onClick && <ChevronRight size={14} className="hidden md:block text-muted-foreground shrink-0" aria-hidden />}
-      </button>
+      </Tile>
     </div>
   );
 }

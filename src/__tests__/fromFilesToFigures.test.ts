@@ -51,7 +51,7 @@ const MAY = csv(
   // One payment listed twice in the same export, pending and settled, with different start times.
   "Card Payment,Current,2026-05-06 09:23:33,,Corner Grocer,-40.14,0.00,EUR,PENDING,",
   "Card Payment,Current,2026-05-06 02:00:00,2026-05-07 11:45:00,Corner Grocer,-40.14,0.00,EUR,COMPLETED,1195.37",
-  // Money taken back out of a savings pocket: not income.
+  // Money taken back out of a savings pocket: not income, and it's no longer saved.
   "Transfer,Current,2026-05-07 03:20:00,2026-05-07 03:20:00,Pocket Withdrawal,3.74,0.00,EUR,COMPLETED,1199.11",
   "Transfer,Deposit,2026-05-07 03:20:00,2026-05-07 03:20:00,Pocket Withdrawal,-3.74,0.00,EUR,COMPLETED,96.26",
   // Money moved into another currency: only one currency is counted.
@@ -145,17 +145,18 @@ describe("from statement files to the figures on screen", () => {
   it("25 Apr – 10 May: refunds net, stale pending copies drop, left-out rows don't count", () => {
     // Spent: gadget 150 − refund 150 = 0 + grocer 40.14 (listed twice, counted once)
     //        + home insurance 120 + plan bill 9.99 (the statement's fee row was left out) = 170.13.
-    // Saved: 50 to the investment account (the €200 was left out).
+    // Saved: 50 to the investment account (the €200 was left out) − 3.74 taken back
+    // out of the pocket = 46.26.
     // Income: expected pay only. The pocket withdrawal, the €30 back from the vault and the
     // €300 between the user's own accounts are their own money, and the €50 exchanged to
     // GBP is neither income nor spending.
-    expect(app.period("2026-04")).toEqual({ income: 2000, spent: 170.13, saved: 50 });
+    expect(app.period("2026-04")).toEqual({ income: 2000, spent: 170.13, saved: 46.26 });
   });
 
   it("the Year tab shows the same figures as the dashboard", () => {
     const year = app.year();
     expect(year[2]).toEqual({ spent: 304.49, saved: 100 });
-    expect(year[3]).toEqual({ spent: 170.13, saved: 50 });
+    expect(year[3]).toEqual({ spent: 170.13, saved: 46.26 });
     expect(year.filter((p, i) => i !== 2 && i !== 3 && (p.spent || p.saved))).toEqual([]);
   });
 
@@ -172,6 +173,6 @@ describe("from statement files to the figures on screen", () => {
 
   it("with nothing left out, the fee row and the €200 count again", () => {
     // The statement's 8 May fee replaces the bill (same 9.99), and the €200 is saved too.
-    expect(run([MAY_PHONE, MAY, APRIL]).period("2026-04")).toEqual({ income: 2000, spent: 170.13, saved: 250 });
+    expect(run([MAY_PHONE, MAY, APRIL]).period("2026-04")).toEqual({ income: 2000, spent: 170.13, saved: 246.26 });
   });
 });

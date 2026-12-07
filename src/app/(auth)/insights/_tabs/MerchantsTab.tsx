@@ -13,12 +13,17 @@ interface Props {
   hasSpending: boolean;
   /** All spending this period, whatever is hidden, after refunds. */
   periodSpending: number;
-  /** What every merchant row adds up to (hidden ones too), before refunds. */
-  charged: number;
-  refunded: number;
+  /** What every merchant row adds up to (hidden ones too); each row is net of its own refunds. */
+  rowsTotal: number;
+  /** Money back that no row took off (the purchase was in an earlier period). */
+  otherRefunds: number;
   /** Last period's spending — only up to the same day while this period runs. */
   prevSpending: number;
   comparedToSamePoint: boolean;
+  /** Both periods are fully covered by statements, so comparing them is fair. */
+  canCompare?: boolean;
+  /** The running period has no statement yet: its figure is only bills. */
+  noStatement?: boolean;
   /** Visible merchants, biggest first. */
   merchants: MerchantGroup[];
   /** Places hidden from this list. */
@@ -34,7 +39,7 @@ const HIDDEN_NOTE = "Hidden from this list only. They still count in your spendi
 const TOP_N = 5;
 const TXS_SHOWN = 20;
 
-export function MerchantsTab({ hasSpending, periodSpending, charged, refunded, prevSpending, comparedToSamePoint, merchants, hiddenNames, onHide, onShow, onShowAll }: Props) {
+export function MerchantsTab({ hasSpending, periodSpending, rowsTotal, otherRefunds, prevSpending, comparedToSamePoint, canCompare = true, noStatement = false, merchants, hiddenNames, onHide, onShow, onShowAll }: Props) {
   const [expanded, setExpanded] = useState<string | null>(null);
   const [showAllFor, setShowAllFor] = useState<Set<string>>(new Set());
   const [showAllMerchants, setShowAllMerchants] = useState(false);
@@ -58,7 +63,9 @@ export function MerchantsTab({ hasSpending, periodSpending, charged, refunded, p
     );
   }
 
-  const maxTotal = Math.max(1, ...merchants.map((m) => m.total));
+  // Each bar is the place's share of the period's spending, so the top five
+  // don't all look full when they cost about the same.
+  const barBase = Math.max(rowsTotal, ...merchants.map((m) => m.total), 0.01);
   const visible = showAllMerchants ? merchants : merchants.slice(0, TOP_N);
   const diff = roundMoney(periodSpending - prevSpending);
   const lastPeriod = comparedToSamePoint ? "this time last period" : "last period";
@@ -73,13 +80,15 @@ export function MerchantsTab({ hasSpending, periodSpending, charged, refunded, p
         <p className="text-sm text-muted-foreground mt-0.5 max-w-[65ch]">
           <span className="font-medium text-foreground tabular-nums font-mono">{formatCurrency(periodSpending)}</span>
           {comparedToSamePoint ? " spent so far" : " spent"}
-          {/* The rows below are charges; this makes them add up to the figure above. */}
-          {refunded > 0 && (
+          {/* Rows are net of their own refunds; money back with no row here (an earlier purchase, a friend paying you back) is named so the two add up. */}
+          {otherRefunds >= 0.01 && (
             <>
-              {" "}(<span className="tabular-nums font-mono">{formatCurrency(charged)}</span> − <span className="tabular-nums font-mono">{formatCurrency(refunded)}</span> refunded)
+              {" "}(<span className="tabular-nums font-mono">{formatCurrency(rowsTotal)}</span> − <span className="tabular-nums font-mono">{formatCurrency(otherRefunds)}</span> money back)
             </>
           )}
-          {prevSpending > 0 && (
+          {noStatement && " · no statement for this pay period yet, so only bills are counted"}
+          {/* Only compared when both periods are fully covered: a partly imported period would look cheap. */}
+          {prevSpending > 0 && canCompare && !noStatement && (
             <>
               {" · "}
               {diff === 0 ? (
@@ -105,7 +114,7 @@ export function MerchantsTab({ hasSpending, periodSpending, charged, refunded, p
       </CardHeader>
       <CardContent className="px-0 pb-2">
         {merchants.length === 0 ? (
-          <p className="text-sm text-muted-foreground px-4 py-2">No spending this period.</p>
+          <p className="text-sm text-muted-foreground px-4 py-2">Every place is hidden. Use Hidden above to bring them back.</p>
         ) : (
           <ul>
             {visible.map((m) => {
@@ -120,8 +129,18 @@ export function MerchantsTab({ hasSpending, periodSpending, charged, refunded, p
                       className="w-full flex flex-col gap-1.5 px-4 py-3 hover:bg-secondary/50 transition-colors text-left"
                     >
                       <span className="flex items-center gap-2 w-full">
-                        <span className="flex-1 min-w-0 text-sm text-foreground wrap-break-word">{m.name}</span>
-                        {m.count > 1 && <span className="text-xs text-muted-foreground shrink-0">{m.count} times</span>}
+                        {/* Details go on a second line, so the name keeps the room on a phone. */}
+                        <span className="flex-1 min-w-0">
+                          <span className="block text-sm text-foreground wrap-break-word">{m.name}</span>
+                          {(m.count > 1 || m.refunded > 0) && (
+                            <span className="block text-xs text-muted-foreground">
+                              {[
+                                m.count > 1 && `${m.count} times`,
+                                m.refunded > 0 && `after ${formatCurrency(m.refunded)} back`,
+                              ].filter(Boolean).join(" · ")}
+                            </span>
+                          )}
+                        </span>
                         <span className="text-sm font-medium tabular-nums font-mono text-foreground shrink-0">{formatCurrency(m.total)}</span>
                         <ChevronDown
                           size={14}
@@ -132,7 +151,7 @@ export function MerchantsTab({ hasSpending, periodSpending, charged, refunded, p
                       <span className="block h-1.5 rounded-full bg-secondary overflow-hidden" aria-hidden>
                         <span
                           className="block h-full rounded-full motion-safe:transition-[width] motion-safe:duration-500 bg-chart-bar"
-                          style={{ width: `${(m.total / maxTotal) * 100}%` }}
+                          style={{ width: `${Math.min(100, (m.total / barBase) * 100)}%` }}
                         />
                       </span>
                     </button>
@@ -145,8 +164,9 @@ export function MerchantsTab({ hasSpending, periodSpending, charged, refunded, p
                               <p className="text-xs text-muted-foreground">{formatDate(tx.date)}</p>
                               <p className="text-sm text-foreground wrap-break-word">{cleanDescription(tx.description)}</p>
                             </div>
+                            {/* Money back is shown as +, so the rows add up to the place's figure. */}
                             <span className="text-sm tabular-nums font-mono text-foreground shrink-0 w-20 text-right">
-                              {formatCurrency(tx.amount)}
+                              {tx.type === "income" ? "+" : ""}{formatCurrency(tx.amount)}
                             </span>
                           </li>
                         ))}
@@ -167,7 +187,7 @@ export function MerchantsTab({ hasSpending, periodSpending, charged, refunded, p
                           type="button"
                           onClick={() => hide(m.name)}
                           className="tap-area shrink-0 py-2 text-xs font-medium text-foreground underline underline-offset-2 hover:text-primary transition-colors"
-                          aria-label={`Hide ${m.name} from this list. It still counts in your spending totals.`}
+                          aria-label={`Hide from this list: ${m.name}. It still counts in your spending totals.`}
                         >
                           Hide from this list
                         </button>

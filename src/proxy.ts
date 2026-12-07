@@ -22,8 +22,12 @@ export function proxy(request: NextRequest) {
     "style-src 'self' 'unsafe-inline'",
     "font-src 'self'",
     "img-src 'self' data: https:",
-    `connect-src 'self' https://googleapis.com https://*.googleapis.com https://accounts.google.com${devOrigin}`,
-    "frame-src https://accounts.google.com",
+    // The browser only talks to the Drive API (src/lib/google/drive.ts). Sign-in
+    // and token renewal run on the server, and a wider *.googleapis.com would
+    // include hosts anyone can upload to.
+    `connect-src 'self' https://www.googleapis.com${devOrigin}`,
+    // Google sign-in is a full-page redirect, never a frame.
+    "frame-src 'none'",
     // The offline cache's service worker ('strict-dynamic' ignores 'self' for scripts).
     "worker-src 'self'",
     "manifest-src 'self'",

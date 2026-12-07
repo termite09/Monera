@@ -4,9 +4,11 @@ import { formatCurrency, formatShortDate } from "@/lib/format";
 
 interface Props {
   safeInfo: SafeToSpend;
+  /** What's still to save towards this period's Savings target (0 when met). */
+  toSave?: number;
 }
 
-export function SafeToSpendSheet({ safeInfo }: Props) {
+export function SafeToSpendSheet({ safeInfo, toSave = 0 }: Props) {
   return (
     <>
       <SheetHeader className="shrink-0 mb-0.5">
@@ -39,20 +41,30 @@ export function SafeToSpendSheet({ safeInfo }: Props) {
             </span>
           </div>
         </div>
+        {/* The Savings target is a goal, not money held back: say so, so the two figures don't seem to disagree. */}
+        {toSave > 0 && safeInfo.safe > 0 && (
+          <p className="text-xs text-muted-foreground px-1">
+            Includes the {formatCurrency(Math.min(toSave, safeInfo.safe))} you still planned to save this period.
+          </p>
+        )}
 
         {safeInfo.billItems.length > 0 && (
           <div>
             <p className="text-xs font-medium text-muted-foreground mb-1.5 px-1">Bills still due</p>
             <div className="rounded-xl border border-border divide-y divide-border">
-              {safeInfo.billItems.map((b) => (
-                <div key={`${b.date}-${b.name}`} className="flex items-center gap-3 px-3 py-2.5">
+              {safeInfo.billItems.map((b, i) => (
+                <div key={`${b.date}-${b.name}-${i}`} className="flex items-center gap-3 px-3 py-2.5">
                   <div className="flex-1 min-w-0">
                     <p className="text-sm text-foreground truncate">{b.name}</p>
                     <p className="text-xs text-muted-foreground">
                       {formatShortDate(b.date)} · {billKind(b)}
                     </p>
                   </div>
-                  <span className="text-sm tabular-nums font-mono text-foreground shrink-0">{formatCurrency(b.amount)}</span>
+                  <span className="text-sm tabular-nums font-mono text-foreground shrink-0">
+                    {/* Estimated, as the Upcoming bills card marks it. */}
+                    {b.estimated && <><span aria-hidden>~</span><span className="sr-only">about </span></>}
+                    {formatCurrency(b.amount)}
+                  </span>
                 </div>
               ))}
             </div>

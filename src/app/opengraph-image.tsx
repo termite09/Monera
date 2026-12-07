@@ -8,7 +8,34 @@ export const alt =
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
-export default function Image() {
+const HEADLINE = "Know what's safe to spend until payday.";
+const SUBLINE = "From your Revolut statement. Your data stays in your own Google Drive.";
+const BADGES = ["Free", "Open-source", "No bank login"];
+
+/**
+ * One of the site's fonts, with just the letters `text` needs. Fetched from
+ * Google Fonts when the image is made (at build), as the site's own fonts are.
+ * If that fails the image still builds, in the default sans.
+ */
+async function siteFont(family: string, text: string): Promise<ArrayBuffer | null> {
+  try {
+    const css = await fetch(`https://fonts.googleapis.com/css2?family=${family}&text=${encodeURIComponent(text)}`).then((r) => r.text());
+    const url = css.match(/src: url\((.+?)\) format\('(opentype|truetype)'\)/)?.[1];
+    return url ? await fetch(url).then((r) => r.arrayBuffer()) : null;
+  } catch {
+    return null;
+  }
+}
+
+export default async function Image() {
+  // Both or neither: with only one supplied, it would be used for every letter it has.
+  const [serifFont, sansFont] = await Promise.all([
+    siteFont("DM+Serif+Display", HEADLINE + "Monera"),
+    siteFont("DM+Sans", SUBLINE + BADGES.join("")),
+  ]);
+  const fonts = serifFont && sansFont;
+  const serif = fonts ? "DM Serif Display" : "sans-serif";
+  const sans = fonts ? "DM Sans" : "sans-serif";
   return new ImageResponse(
     (
       <div
@@ -22,7 +49,7 @@ export default function Image() {
           background: "#1C3557", // --primary
           color: "#FFFFFF",
           padding: "80px",
-          fontFamily: "serif",
+          fontFamily: serif,
         }}
       >
         <div style={{ display: "flex", fontSize: 42, opacity: 0.9, marginBottom: 36 }}>
@@ -32,13 +59,13 @@ export default function Image() {
           style={{
             display: "flex",
             fontSize: 78,
-            fontWeight: 600,
+            fontWeight: 400,
             lineHeight: 1.08,
             maxWidth: 940,
             letterSpacing: -1,
           }}
         >
-          Know what&apos;s safe to spend until payday.
+          {HEADLINE}
         </div>
         <div
           style={{
@@ -47,13 +74,13 @@ export default function Image() {
             opacity: 0.82,
             marginTop: 28,
             maxWidth: 900,
-            fontFamily: "sans-serif",
+            fontFamily: sans,
           }}
         >
-          From your Revolut statement. Your data stays in your own Google Drive.
+          {SUBLINE}
         </div>
-        <div style={{ display: "flex", gap: 18, marginTop: 52, fontFamily: "sans-serif" }}>
-          {["Free", "Open-source", "No bank login"].map((t) => (
+        <div style={{ display: "flex", gap: 18, marginTop: 52, fontFamily: sans }}>
+          {BADGES.map((t) => (
             <div
               key={t}
               style={{
@@ -70,6 +97,16 @@ export default function Image() {
         </div>
       </div>
     ),
-    { ...size }
+    {
+      ...size,
+      ...(serifFont && sansFont
+        ? {
+            fonts: [
+              { name: "DM Serif Display", data: serifFont, weight: 400 as const, style: "normal" as const },
+              { name: "DM Sans", data: sansFont, weight: 400 as const, style: "normal" as const },
+            ],
+          }
+        : {}),
+    }
   );
 }

@@ -54,7 +54,7 @@ export function Sidebar() {
       <div className="p-3">
         <button
           type="button"
-          onClick={signOutAndClear}
+          onClick={() => signOutAndClear()}
           className="flex items-center gap-3 px-3 py-2 w-full rounded-lg text-sm text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
         >
           <LogOut size={16} aria-hidden />

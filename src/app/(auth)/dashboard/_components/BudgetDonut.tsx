@@ -12,8 +12,12 @@ interface BudgetDonutProps {
   spent: number;
   allocated: number;
   info?: string;
-  /** No statement covers this period yet: show the budget, not "left". */
+  /** No statement covers this period, or it hasn't started: show the budget, not "left". */
   expected?: boolean;
+  /** The period hasn't started yet (with expected). */
+  upcoming?: boolean;
+  /** The period has ended: a Savings target not reached is "short", not still "to target". */
+  past?: boolean;
   /** Bills (or savings transfers) in this category still to come before payday. */
   due?: number;
   onClick?: () => void;
@@ -56,14 +60,15 @@ function ticksDasharray(length: number, c: number): string {
 const VB = 116;
 const STROKE = 13;
 
-export function BudgetDonut({ category, spent, allocated, info, expected = false, due = 0, onClick }: BudgetDonutProps) {
+export function BudgetDonut({ category, spent, allocated, info, expected = false, upcoming = false, past = false, due = 0, onClick }: BudgetDonutProps) {
   const router = useRouter();
   const isSavings = category === "Savings";
   const color = getCategoryColor(category);
-  // "Left" means left after the bills already committed this period, so the
-  // circles add up to Safe to spend instead of disagreeing with it.
-  // Savings only counts money actually moved; a scheduled transfer hasn't happened yet.
-  const committed = isSavings ? spent : spent + due;
+  // "Left" means left after the bills already committed this period, as Safe to
+  // spend counts them, so the three circles add up to Safe to spend. A savings
+  // transfer still due counts the same way: "to target" is what's still to save
+  // beyond it.
+  const committed = spent + due;
   const ratio = allocated > 0 ? committed / allocated : 0;
   const pct = Math.min(ratio, 1);
 
@@ -71,7 +76,8 @@ export function BudgetDonut({ category, spent, allocated, info, expected = false
   // it is good news, never a warning.
   const status: "over" | "met" | null =
     allocated <= 0 || expected ? null
-    : isSavings ? (committed >= allocated ? "met" : null)
+    // Met only once the money has actually moved, not when a transfer is just scheduled.
+    : isSavings ? (spent >= allocated ? "met" : null)
     : committed > allocated ? "over"
     : null;
 
@@ -83,9 +89,9 @@ export function BudgetDonut({ category, spent, allocated, info, expected = false
   const dash = pct * c;
   const spentDash = Math.min(allocated > 0 ? spent / allocated : 0, 1) * c;
   const arcColor = status === "over" ? "var(--destructive)" : color;
-  // Bills show as ticks whenever some of the ring is theirs — over budget too,
-  // where they're what tipped it over, not money already gone.
-  const showsDue = !isSavings && due > 0 && !expected && dash - spentDash > 0.005 * c;
+  // Bills (and savings transfers) show as ticks whenever some of the ring is
+  // theirs — over budget too, where they're what tipped it over, not money already gone.
+  const showsDue = due > 0 && !expected && dash - spentDash > 0.005 * c;
   const dueTicks = ticksDasharray(dash - spentDash, c);
   const overOnlyFromBills = status === "over" && spent <= allocated;
   const arcProps = {
@@ -96,24 +102,24 @@ export function BudgetDonut({ category, spent, allocated, info, expected = false
 
   const remaining = Math.max(0, allocated - committed);
   const display = allocated > 0
-    ? centerAmount(expected ? allocated : status === "over" ? committed - allocated : status === "met" ? committed : remaining)
+    ? centerAmount(expected ? allocated : status === "over" ? committed - allocated : status === "met" ? spent : remaining)
     : "—";
   const caption = allocated <= 0 ? null
     : expected ? "budget"
     : status === "over" ? (overOnlyFromBills ? "over after bills" : "over")
-    : isSavings ? (status === "met" ? "saved" : "to target")
+    : isSavings ? (status === "met" ? "saved" : past ? "short" : "to target")
     : "left";
 
   const spoken = (allocated <= 0
     ? `${category}: no budget set`
     : expected
-      ? `${category}: ${formatCurrency(allocated)} budget, no statement yet`
+      ? `${category}: ${formatCurrency(allocated)} budget${upcoming ? "" : ", no statement yet"}`
     : status === "over"
       ? `${category}: ${formatCurrency(committed - allocated)} over a ${formatCurrency(allocated)} budget`
       : isSavings
-        ? `${category}: ${formatCurrency(spent)} saved of a ${formatCurrency(allocated)} target`
+        ? `${category}: ${formatCurrency(spent)} saved of a ${formatCurrency(allocated)} target${past && remaining > 0 ? `, ${formatCurrency(remaining)} short` : ""}`
         : `${category}: ${formatCurrency(remaining)} left of ${formatCurrency(allocated)}`
-  ) + (!expected && !isSavings && due > 0 ? `, after ${formatCurrency(due)} in bills due` : "");
+  ) + (expected || due <= 0 ? "" : isSavings ? `, ${formatCurrency(due)} more due` : `, after ${formatCurrency(due)} in bills due`);
 
   const infoText = allocated === 0 && info
     ? `${info} Go to Settings → Basics to set your budget split.`

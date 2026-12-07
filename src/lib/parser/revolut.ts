@@ -34,6 +34,12 @@ export function isRevolutHeader(headers: string[]): boolean {
   return h.includes("type") && h.includes("product") && h.includes("state") && h.some((x) => x.includes("completed date"));
 }
 
+/** When a row settled, to the second, as text that sorts in time order ("2026-04-09 08:00:05"). */
+function settledAt(date: string, raw: string): string {
+  const t = raw.match(/(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+  return t ? `${date} ${t[1].padStart(2, "0")}:${t[2]}:${t[3] ?? "00"}` : `${date} 00:00:00`;
+}
+
 interface Row {
   i: number;
   state: string;
@@ -73,6 +79,7 @@ export function parseRevolutCSV(csvContent: string): ParsedCSV {
   // Every settled row of the main account moves its balance, top-ups included,
   // so coverage is read from all of them, not just the ones imported.
   const coverage = new Map<string, StatementCoverage>();
+  const balanceEnds = new Map<string, { first: string; last: string }>();
   // Exchanges are neither spending nor income, so they aren't transactions; the
   // money moved out of a currency is listed apart so Monera can say it isn't counted.
   const exchanges: CurrencyExchange[] = [];
@@ -91,13 +98,21 @@ export function parseRevolutCSV(csvContent: string): ParsedCSV {
     if (state === "COMPLETED" && (product === "Current" || productIdx < 0) && completed && !isNaN(balance)) {
       const currency = field(currencyIdx) || "EUR";
       const moved = (parseMoney(field(amountIdx)) || 0) - (parseMoney(field(feeIdx)) || 0);
+      const opening = cents(balance - moved);
+      const at = settledAt(completed, field(completedIdx));
       const seen = coverage.get(currency);
-      if (!seen) {
-        coverage.set(currency, { currency, from: completed, to: completed, openingBalance: cents(balance - moved), closingBalance: balance });
+      const ends = balanceEnds.get(currency);
+      if (!seen || !ends) {
+        coverage.set(currency, { currency, from: completed, to: completed, openingBalance: opening, closingBalance: balance });
+        balanceEnds.set(currency, { first: at, last: at });
       } else {
         if (completed < seen.from) seen.from = completed;
         if (completed > seen.to) seen.to = completed;
-        seen.closingBalance = balance; // rows are listed in the order they settled
+        // The balances at each end come from the first and last rows to settle,
+        // whatever order the file lists them in. Rows settling at the same moment
+        // keep file order: the first listed opens, the last listed closes.
+        if (at < ends.first) { ends.first = at; seen.openingBalance = opening; }
+        if (at >= ends.last) { ends.last = at; seen.closingBalance = balance; }
       }
     }
 
@@ -141,21 +156,22 @@ export function parseRevolutCSV(csvContent: string): ParsedCSV {
 
   // A move between the main account and a savings vault appears twice: once on
   // each side, at the same second, for opposite amounts. Found by that pairing,
-  // not by the vault's name, so any vault works. Money into a vault counts as
-  // Savings and its mirror is dropped; money back out is your own money either
-  // way, so both sides are dropped.
+  // not by the vault's name, so any vault works. The vault's side is always
+  // dropped. Money into a vault counts as Savings; money back out is kept as
+  // Savings coming back, so it takes that much off what was saved (never below
+  // zero) instead of counting as income.
   const dropped = new Set<Row>();
   const savingsMoves = new Set<Row>();
+  const withdrawals = new Set<Row>();
   for (const vault of rows) {
     if (vault.cancelled || vault.type !== "TRANSFER" || !vault.product || vault.product === "Current") continue;
     const main = rows.find((m) =>
       !m.cancelled && m.type === "TRANSFER" && m.product === "Current" && m.started === vault.started &&
-      m.currency === vault.currency && m.amount === -vault.amount && !dropped.has(m) && !savingsMoves.has(m)
+      m.currency === vault.currency && m.amount === -vault.amount && !savingsMoves.has(m) && !withdrawals.has(m)
     );
     if (!main) continue;
     dropped.add(vault);
-    if (main.amount < 0) savingsMoves.add(main);
-    else dropped.add(main);
+    (main.amount < 0 ? savingsMoves : withdrawals).add(main);
   }
 
   const transactions: Transaction[] = [];
@@ -164,8 +180,7 @@ export function parseRevolutCSV(csvContent: string): ParsedCSV {
   const counts = new Map<string, number>();
   const matchCounts = new Map<string, number>();
 
-  for (const r of rows) {
-    if (dropped.has(r)) continue;
+  const add = (r: Row) => {
     // One payment across overlapping exports: its start time, account, currency
     // and direction. Not its amount or name, which can change between a pending
     // row and the settled one (a fuel pre-authorisation, a renamed shop).
@@ -176,11 +191,12 @@ export function parseRevolutCSV(csvContent: string): ParsedCSV {
     const matchKey = repeat === 0 ? baseKey : `${baseKey}#${repeat}`;
     if (r.cancelled) {
       cancelled.push(matchKey);
-      continue;
+      return;
     }
     // The id keeps its original recipe (listed amount included), so category
     // changes and leave-outs already saved against it still apply.
     const dedupKey = `${r.date}|${r.description}|${r.listed}|${r.currency}`;
+    const withdrawal = withdrawals.has(r);
     transactions.push({
       id: occurrenceId(dedupKey, counts),
       date: r.date,
@@ -188,16 +204,23 @@ export function parseRevolutCSV(csvContent: string): ParsedCSV {
       amount: Math.abs(r.amount),
       type: r.amount < 0 ? "expense" : "income",
       currency: r.currency,
-      category: "Uncategorized",
+      // Money back out of a vault is Savings, set here so no rule or pay check
+      // can take it for income. Moving it still works like any other row.
+      category: withdrawal ? "Savings" : "Uncategorized",
       source: "statement",
-      categorySource: "auto",
+      categorySource: withdrawal ? "manual" : "auto",
       excluded: false,
       matchKey,
       ...(r.state === "PENDING" && { pending: true }),
       ...(r.type.endsWith("REFUND") && r.amount > 0 && { refund: true }),
-      ...(savingsMoves.has(r) && { savingsMove: true }),
+      ...((savingsMoves.has(r) || withdrawal) && { savingsMove: true }),
     });
-  }
+  };
+
+  for (const r of rows) if (!dropped.has(r) && !withdrawals.has(r)) add(r);
+  // Money back out of a vault was once dropped, so it gets its ids and match
+  // keys last: no row that had an id before can lose it to one of these.
+  for (const r of rows) if (withdrawals.has(r)) add(r);
 
   return { transactions, errors, cancelled, coverage: [...coverage.values()], exchanges };
 }

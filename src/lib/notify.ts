@@ -1,8 +1,26 @@
 import { toast } from "sonner";
 
-/** Tells the user a change didn't reach their Drive. The app has already put things back as they were. */
+/** A change was refused before anything was written or shown (e.g. settings not loaded yet). */
 export function notifySaveFailed(): void {
-  toast.error("Couldn't save to Drive. Your change was undone.", { id: "save-failed" });
+  toast.error("Couldn't save to Drive. Please try again.", { id: "save-failed" });
+}
+
+/**
+ * A save failed partway or fully. The screen has gone back to Drive's last
+ * copy and is re-reading it, but a change to several files may have half
+ * landed, so the message doesn't claim it was all undone.
+ */
+export function notifyChangeNotSaved(): void {
+  toast.error("Couldn't save your change to Drive. Reload to see what was saved.", { id: "save-failed" });
+}
+
+/**
+ * A save to one file failed, and the screen has gone back to what's saved
+ * (with anything typed put back), so it can simply be tried again. Replaces
+ * the general message above, which allows for changes to several files.
+ */
+export function notifyOneFileNotSaved(): void {
+  toast.error("Couldn't save to Drive. Try again.", { id: "save-failed" });
 }
 
 /**

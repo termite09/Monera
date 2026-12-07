@@ -11,7 +11,8 @@ test.describe("dashboard", () => {
   test("answers what's safe to spend before payday", async ({ page }) => {
     await expect(page.getByText("Today · Monday 15 June")).toBeVisible();
     await expect(page.getByRole("button", { name: "Safe to spend: €1,012.01. Show details" })).toBeVisible();
-    await expect(page.getByText("About €63.25 a day for the next 16 days, until payday on Wednesday 1 July.")).toBeVisible();
+    // The per-day figure leaves the €400 savings goal alone, and says so.
+    await expect(page.getByText("About €38.25 a day for the next 16 days, until payday on Wednesday 1 July. That leaves €400.00 for savings.")).toBeVisible();
     // The export's last row is a top-up on 14 Jun, so it reaches that day.
     await expect(page.getByText("Statement up to 14 Jun")).toBeVisible();
   });
@@ -86,7 +87,7 @@ test.describe("dashboard", () => {
     await expect(page.getByRole("button", { name: /^Needs: €150\.00 left of €1,000\.00, after €800\.00 in bills due/ })).toBeVisible();
     await expect(page.getByText("€800.00 due 20 Jun")).toHaveCount(0);
     await page.getByRole("button", { name: /^Needs: / }).click();
-    await expect(page.getByRole("dialog").getByText("+ €800.00 in bills still due")).toBeVisible();
+    await expect(page.getByRole("dialog").getByText("€800.00 more due before payday")).toBeVisible();
   });
 
   test("past pay periods show what was left instead", async ({ page }) => {
@@ -95,12 +96,37 @@ test.describe("dashboard", () => {
     // May: 2000 in, 72.99 spent, 800 rent → 1,127.01 left.
     await expect(page.getByRole("button", { name: "Left this period: €1,127.01. Show details" })).toBeVisible();
     await expect(page.getByText("This pay period has ended.")).toBeVisible();
+    // A savings target missed in a period that's over is "short", not still "to target".
+    await expect(page.getByRole("button", { name: "Savings: €0.00 saved of a €400.00 target, €400.00 short. Show transactions" })).toBeVisible();
+    await expect(page.getByText("short", { exact: true })).toBeVisible();
   });
 
   test("future pay periods say they haven't started", async ({ page }) => {
     await page.getByRole("button", { name: "Next pay period" }).click();
     await expect(page.getByText("Upcoming pay period · starts Wednesday 1 July")).toBeVisible();
     await expect(page.getByText("This pay period hasn't started yet.").first()).toBeVisible();
+    // Nothing has happened yet: dashes, not €0.00, and the circles show the budget.
+    // A plain tile, not a button that opens nothing.
+    await expect(page.getByRole("group", { name: "Left this period", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Left this period/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Spent. Show details" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Saved. Show details" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Needs: €1,000.00 budget. Show transactions" })).toBeVisible();
+    // Its known bills are listed.
+    await expect(page.getByText("€800.00 due this pay period")).toBeVisible();
+    await page.getByRole("button", { name: "Spent. Show details" }).click();
+    await expect(page.getByRole("dialog").getByText("This pay period hasn't started yet")).toBeAttached();
+    await expect(page.getByRole("dialog").getByText("€800.00 due this period")).toBeVisible();
+  });
+
+  test("a past period the statement only partly covers says so", async ({ page }) => {
+    // The statement starts on 5 March, so March is missing its first days.
+    for (let i = 0; i < 3; i++) await page.getByRole("button", { name: "Previous pay period" }).click();
+    await expect(page.getByText("Past pay period · ended Tuesday 31 March")).toBeVisible();
+    await expect(page.getByText("Statement covers only 5 Mar – 31 Mar")).toBeVisible();
+    // A fully covered past period has no such note.
+    await page.getByRole("button", { name: "Next pay period" }).click();
+    await expect(page.getByText(/Statement covers only/)).toHaveCount(0);
   });
 });
 
@@ -115,10 +141,49 @@ test.describe("dashboard states", () => {
     await expect(page.getByText("Your latest statement ends 10 May.")).toBeVisible();
     // With no statement, Spent's panel shows a dash like its card, not €0.00.
     await page.getByRole("button", { name: "Spent. Show details" }).click();
-    await expect(page.getByLabel("No statement for this period yet")).toBeVisible();
+    await expect(page.getByRole("dialog").getByText("No statement for this period yet")).toBeAttached();
     await page.keyboard.press("Escape");
     await page.getByRole("link", { name: "Add this period's statement" }).click();
     await expect(page).toHaveURL(/\/upload$/);
+  });
+
+  test("an old statement says spending since isn't counted yet", async ({ page, drive }) => {
+    const data = account();
+    // The statement stops on 5 June; today is 15 June.
+    const early = data.statements[0].csv.split("\n").filter((l) => !/2026-06-(1\d|0[6-9])/.test(l)).join("\n");
+    drive.seed({ ...data, statements: [{ name: "early.csv", csv: early }] });
+    await page.goto("/dashboard");
+    await expect(page.getByText("Spending after 5 Jun isn't counted yet: add a newer statement.")).toBeVisible();
+  });
+
+  test("a past period with no statement shows a dash, not invented figures", async ({ page, drive }) => {
+    drive.seed(account());
+    await page.goto("/dashboard");
+    // The statement starts in March: February has none.
+    for (let i = 0; i < 4; i++) await page.getByRole("button", { name: "Previous pay period" }).click();
+    await expect(page.getByText("No statement covers this pay period, so there's nothing to add up.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Income. Show details" })).toBeVisible();
+
+    // Each panel shows the same dash as its card, with no pay still "expected" for a period that ended.
+    await page.getByRole("button", { name: "Income. Show details" }).click();
+    const income = page.getByRole("dialog", { name: "Income this period" });
+    await expect(income.getByText("No statement for this period yet")).toBeAttached();
+    await expect(income.getByText("Expected pay")).toHaveCount(0);
+    await expect(income.getByText("No statement covers this pay period.")).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    await page.getByRole("button", { name: "Spent. Show details" }).click();
+    const spent = page.getByRole("dialog", { name: "Spent this period" });
+    await expect(spent.getByText("No statement for this period yet")).toBeAttached();
+    await expect(spent.getByText("€0.00")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+
+    await page.getByRole("button", { name: "Saved. Show details" }).click();
+    const saved = page.getByRole("dialog", { name: "Savings this period" });
+    await expect(saved.getByText("No statement for this period yet")).toBeAttached();
+    await page.keyboard.press("Escape");
+
+    await expect(page.getByRole("button", { name: "Needs: €1,000.00 budget, no statement yet. Show transactions" })).toBeVisible();
   });
 
   test("an account with no data is guided to import", async ({ page, drive }) => {
@@ -150,6 +215,50 @@ test.describe("dashboard states", () => {
     await expect(page.getByRole("dialog")).toBeHidden();
     await expect.poll(() => drive.appFile<{ tourPages: Record<string, boolean> }>("settings").tourPages.dashboard).toBe(true);
   });
+});
+
+test("a savings transfer still due counts on the Savings circle, so the circles add up to Safe to spend", async ({ page, drive }) => {
+  const rent = { id: "rent", name: "Rent", amount: 800, dayOfMonth: 20, category: "Needs" as const };
+  const plan = { id: "plan", name: "Savings plan", amount: 300, dayOfMonth: 25, category: "Savings" as const };
+  drive.seed(account({ settings: { recurringPayments: [rent, plan] } }));
+  await page.goto("/dashboard");
+  // 2000 − 187.99 spent − 800 rent − 300 to savings = 712.01 = 150 + 462.01 + 100.
+  await expect(page.getByRole("button", { name: "Safe to spend: €712.01. Show details" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Needs: €150.00 left of €1,000.00, after €800.00 in bills due. Show transactions" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Wants: €462.01 left of €600.00. Show transactions" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Savings: €0.00 saved of a €400.00 target, €300.00 more due. Show transactions" })).toBeVisible();
+  // One "still to save" figure everywhere: €400 target − €300 due = €100.
+  await expect(page.getByRole("button", { name: /^Savings: / }).getByText("€100.00")).toBeVisible();
+  await expect(page.getByText("About €38.25 a day for the next 16 days, until payday on Wednesday 1 July. That leaves €100.00 for savings.")).toBeVisible();
+  await page.getByRole("button", { name: /^Safe to spend: / }).click();
+  await expect(page.getByRole("dialog").getByText("Includes the €100.00 you still planned to save this period.")).toBeVisible();
+});
+
+test("with no pay known, bills still due are listed and nothing shows red", async ({ page, drive }) => {
+  const data = account({ settings: { defaultIncome: 0 } });
+  // No pay in June's statement, and no top-up.
+  const csv = data.statements[0].csv.split("\n").filter((l) => !l.includes("2026-06-01") && !l.includes("Top-up")).join("\n");
+  drive.seed({ ...data, statements: [{ name: "no-pay.csv", csv }] });
+  await page.goto("/dashboard");
+  await expect(page.getByText("Add your pay in Settings to see what's safe to spend before payday.")).toBeVisible();
+  await expect(page.getByText("€800.00 due by payday, 1 Jul")).toBeVisible();
+  await page.getByRole("button", { name: /^Needs: / }).click();
+  await expect(page.getByRole("dialog").getByText("€800.00 more due before payday")).toBeVisible();
+  await page.keyboard.press("Escape");
+  // The tile takes you to where pay is entered.
+  await page.getByRole("button", { name: "Safe to spend. Add your pay" }).click();
+  await expect(page).toHaveURL(/\/settings\?tab=basics$/);
+});
+
+test("with no pay entered, a deposit is only a guess until confirmed", async ({ page, drive }) => {
+  drive.seed(account({ settings: { defaultIncome: 0, salaryKeywords: [] } }));
+  await page.goto("/dashboard");
+  // No figure from a guess, and no red: just the question.
+  await expect(page.getByRole("button", { name: "Safe to spend. Add your pay" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Is this your pay?" })).toBeVisible();
+  await expect(page.getByText(/Say yes to count it as your pay/)).toBeVisible();
+  await page.getByRole("button", { name: "Yes, that's my pay" }).click();
+  await expect(page.getByRole("button", { name: "Safe to spend: €1,012.01. Show details" })).toBeVisible();
 });
 
 test("leaves out transactions in another currency, and says so", async ({ page, drive }) => {
@@ -194,7 +303,7 @@ test.describe("missing statements", () => {
   test("statements that cover everything say so, and the dashboard shows no warning", async ({ page, drive }) => {
     drive.seed(account());
     await page.goto("/upload");
-    await expect(page.getByText("Your statements cover 5 Mar – 14 Jun, with no gaps.")).toBeVisible();
+    await expect(page.getByText("Your statements cover 5 Mar – 14 Jun 2026, with no gaps.")).toBeVisible();
     await page.goto("/dashboard");
     await expect(page.getByRole("button", { name: /^Safe to spend: / })).toBeVisible();
     await expect(page.getByRole("region", { name: "Missing statement" })).toHaveCount(0);

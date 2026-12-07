@@ -3,8 +3,8 @@
 import { useMemo } from "react";
 import dynamic from "next/dynamic";
 import { Transaction } from "@/types";
-import { getCurrentPeriodKey, toMonthKey } from "@/lib/periods";
-import { formatCurrency, getPeriodLabel, ordinal } from "@/lib/format";
+import { toMonthKey } from "@/lib/periods";
+import { formatCurrency, formatShortDate, getPeriodLabel, ordinal } from "@/lib/format";
 import { roundMoney } from "@/lib/utils";
 import { periodTotalsForYear } from "@/lib/insights";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -21,23 +21,30 @@ interface Props {
   paydayOfMonth: number;
   /** Chosen in the page header. */
   year: number;
+  /** The running pay period, from the page's "today". */
+  currentKey: string;
+  /** The first statement day, when it falls partway through this year; else null. */
+  dataFrom: string | null;
+  /** "YYYY-MM-DD" */
+  today: string;
   /** Bills still to come in the running pay period (spending only). */
   dueThisPeriod: number;
   onPeriodClick: (periodKey: string) => void;
 }
 
-export function YearTab({ transactions, paydayOfMonth, year, dueThisPeriod, onPeriodClick }: Props) {
+export function YearTab({ transactions, paydayOfMonth, year, currentKey, dataFrom, today, dueThisPeriod, onPeriodClick }: Props) {
   const totals = useMemo(() => periodTotalsForYear(transactions, year, paydayOfMonth), [transactions, year, paydayOfMonth]);
 
   // "Spent" never includes savings — the same meaning as on the dashboard.
   const yearSpent = roundMoney(totals.reduce((s, m) => s + m.needs + m.wants, 0));
   const yearSaved = roundMoney(totals.reduce((s, m) => s + m.savings, 0));
 
-  const currentKey = getCurrentPeriodKey(paydayOfMonth);
-  // "this year" only for the year of the running pay period; "in 2025" for others.
-  const when = currentKey.startsWith(`${year}-`) ? "this year" : `in ${year}`;
+  // "this year" only when it's both the calendar year and the running pay
+  // period's (payday 31 in January: "in 2026", not "this year"); else "in 2025".
+  const when = currentKey.startsWith(`${year}-`) && today.startsWith(`${year}-`) ? "this year" : `in ${year}`;
 
-  // The chart's one-line takeaway: the biggest finished period, and how the
+  // The chart's one-line takeaway: the finished period with the most spending
+  // (said as spending, since a bar also stacks savings on top), and how the
   // running one stands, so its short bar isn't read as a cheap month.
   const spentIn = (i: number) => roundMoney(totals[i].needs + totals[i].wants);
   const keys = totals.map((_, i) => toMonthKey(year, i));
@@ -46,11 +53,11 @@ export function YearTab({ transactions, paydayOfMonth, year, dueThisPeriod, onPe
   const runningIdx = keys.indexOf(currentKey);
   const takeaway = (
     <>
-      {peak && <>{getPeriodLabel(peak.key, paydayOfMonth)} was your biggest pay period: <Money amount={peak.spent} />. </>}
+      {peak && <>Most spent: {getPeriodLabel(peak.key, paydayOfMonth)}, <Money amount={peak.spent} />. </>}
       {runningIdx >= 0 && (spentIn(runningIdx) > 0 || dueThisPeriod > 0) && (
         <>
           This pay period so far: <Money amount={spentIn(runningIdx)} />
-          {dueThisPeriod > 0 && <>, with <Money amount={dueThisPeriod} /> in bills still to come</>}.
+          {dueThisPeriod > 0 && <>, with <Money amount={dueThisPeriod} /> in regular bills still to come</>}.
         </>
       )}
       {!peak && runningIdx < 0 && <>Nothing spent in {year}.</>}
@@ -63,13 +70,16 @@ export function YearTab({ transactions, paydayOfMonth, year, dueThisPeriod, onPe
         <Card>
           <CardContent className="p-4">
             <p className="text-xs text-muted-foreground mb-2">Spent {when}</p>
-            <p className="text-2xl font-medium text-foreground tabular-nums font-mono">{formatCurrency(yearSpent)}</p>
+            <p className="text-xl sm:text-2xl font-medium text-foreground tabular-nums font-mono wrap-break-word">{formatCurrency(yearSpent)}</p>
+            {/* Statements start partway through the year: the total isn't the whole year. */}
+            {dataFrom && <p className="text-xs text-muted-foreground mt-1">since {formatShortDate(dataFrom)}</p>}
           </CardContent>
         </Card>
         <Card>
           <CardContent className="p-4">
             <p className="text-xs text-muted-foreground mb-2">Saved {when}</p>
-            <p className="text-2xl font-medium text-foreground tabular-nums font-mono">{formatCurrency(yearSaved)}</p>
+            <p className="text-xl sm:text-2xl font-medium text-foreground tabular-nums font-mono wrap-break-word">{formatCurrency(yearSaved)}</p>
+            {dataFrom && <p className="text-xs text-muted-foreground mt-1">since {formatShortDate(dataFrom)}</p>}
           </CardContent>
         </Card>
       </div>

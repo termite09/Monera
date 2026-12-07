@@ -27,8 +27,18 @@ export async function readStatement(file: File): Promise<StatementPreview> {
       `This file is ${(file.size / 1024 / 1024).toFixed(1)} MB. The limit is ${MAX_STATEMENT_BYTES / 1024 / 1024} MB — try exporting a shorter date range.`
     );
   }
-  const content = await readSpreadsheetAsCsv(file);
-  const { transactions, errors } = parseCSV(content);
+  // Reading happens on this device, so whatever fails here is the file, never
+  // the connection: a half-downloaded or damaged spreadsheet, say.
+  let content: string;
+  let parsed: ReturnType<typeof parseCSV>;
+  try {
+    content = await readSpreadsheetAsCsv(file);
+    parsed = parseCSV(content);
+  } catch (err) {
+    if (err instanceof StatementError) throw err;
+    throw new StatementError("We couldn't read this file. Try exporting it from Revolut again.");
+  }
+  const { transactions, errors } = parsed;
   if (transactions.length === 0) {
     throw new StatementError("We couldn't find any transactions in this file. Is it a statement export from your bank?");
   }
@@ -47,17 +57,28 @@ export async function saveStatement(accessToken: string, structure: DriveStructu
   await createFile(accessToken, statement.name, structure.statementsFolderId, statement.content, "text/csv");
 }
 
+const ADD_FAILED = "We couldn't add this file. Check it's a CSV or Excel export from your bank and try again.";
+
 /**
  * Plain-language message for anything that goes wrong reading, saving, listing
  * or removing statements. `fallback` covers errors with no better explanation.
  */
-export function statementErrorMessage(
-  err: unknown,
-  fallback = "We couldn't add this file. Check it's a CSV or Excel export from your bank and try again."
-): string {
+export function statementErrorMessage(err: unknown, fallback = ADD_FAILED): string {
   if (err instanceof StatementError) return err.message;
   if (err instanceof DriveAuthError) return "Your Google sign-in has expired. Sign out and back in, then try again.";
   const detail = err instanceof Error ? err.message : "";
-  if (/network|fetch|failed to fetch/i.test(detail)) return "Couldn't reach Google Drive. Check your connection and try again.";
+  // A full Drive: trying again won't help until there's space.
+  if (/storageQuotaExceeded|quota/i.test(detail)) return "Your Google Drive is full. Free up some space, then try again.";
+  // No answer from Drive: Chrome's "Failed to fetch", Safari's "Load failed" (both
+  // TypeErrors), or the 30-second timeout's AbortError.
+  const name = err instanceof Error ? err.name : "";
+  if (err instanceof TypeError || name === "AbortError" || name === "TimeoutError" || /network|fetch|load failed/i.test(detail)) {
+    return "Couldn't reach Google Drive. Check your connection and try again.";
+  }
+  if (fallback === ADD_FAILED && /^Drive \w+ failed/.test(detail)) {
+    // Drive refused or failed for another reason (a full Drive is caught above,
+    // from the reason driveError adds): the file is fine, so don't blame it.
+    return "Google Drive couldn't save this just now. Please try again.";
+  }
   return fallback;
 }

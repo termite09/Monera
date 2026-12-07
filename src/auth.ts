@@ -1,5 +1,13 @@
 import NextAuth from "next-auth";
 import Google from "next-auth/providers/google";
+import { refreshGoogleToken } from "@/lib/google/token";
+
+declare module "next-auth" {
+  interface Session {
+    /** The server couldn't reach Google to renew the token; it keeps trying. */
+    renewFailed?: boolean;
+  }
+}
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   providers: [
@@ -29,47 +37,18 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         return token;
       }
 
-      // Token still valid — reuse it. Renewed 5 minutes early: the browser only
-      // fetches the session every 4 minutes (see the (auth) layout), so a shorter
-      // margin would leave it holding an expired token and sign the user out.
-      const expiresAt = token.expiresAt as number | undefined;
-      if (expiresAt && Date.now() < expiresAt * 1000 - 5 * 60_000) {
-        return token;
-      }
-
-      // Access token expired — refresh it using the refresh token
-      const refreshToken = token.refreshToken as string | undefined;
-      if (!refreshToken) {
-        token.error = "RefreshAccessTokenError";
-        return token;
-      }
-
-      try {
-        const res = await fetch("https://oauth2.googleapis.com/token", {
-          method: "POST",
-          headers: { "Content-Type": "application/x-www-form-urlencoded" },
-          body: new URLSearchParams({
-            client_id: process.env.GOOGLE_CLIENT_ID!,
-            client_secret: process.env.GOOGLE_CLIENT_SECRET!,
-            grant_type: "refresh_token",
-            refresh_token: refreshToken,
-          }),
-        });
-        const refreshed = await res.json();
-        if (!res.ok) throw refreshed;
-
-        token.accessToken = refreshed.access_token;
-        token.expiresAt = Math.floor(Date.now() / 1000) + refreshed.expires_in;
-        if (refreshed.refresh_token) token.refreshToken = refreshed.refresh_token;
-        delete token.error;
-      } catch {
-        token.error = "RefreshAccessTokenError";
-      }
-      return token;
+      // Renewed a few minutes early; only Google refusing the refresh token
+      // signs the user out (see refreshGoogleToken).
+      return refreshGoogleToken(token, {
+        clientId: process.env.GOOGLE_CLIENT_ID!,
+        clientSecret: process.env.GOOGLE_CLIENT_SECRET!,
+      });
     },
     async session({ session, token }) {
       session.accessToken = token.accessToken as string;
       session.error = token.error as string | undefined;
+      // Lets the page tell "Google can't be reached right now" from "signed out".
+      session.renewFailed = token.renewFailed === true;
       return session;
     },
   },

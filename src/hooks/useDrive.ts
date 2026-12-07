@@ -46,7 +46,9 @@ export function useDrive(accessToken: string | undefined, userKey: string | unde
   const query = useQuery({
     queryKey,
     queryFn: async () => {
-      const structure = await ensureDriveStructure(accessToken as string);
+      // The ids this device already uses win where Drive holds two copies of something.
+      const current = qc.getQueryData<DriveStructure>(queryKey) ?? savedStructure(userKey);
+      const structure = await ensureDriveStructure(accessToken as string, current);
       saveStructure(userKey as string, structure);
       return structure;
     },

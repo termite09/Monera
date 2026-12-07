@@ -1,5 +1,5 @@
 import { Transaction, PeriodSummary, TransactionSource, Category } from "@/types";
-import { getPeriodBounds, toDateStr, daysToPayday, getPeriodRange, inRange } from "@/lib/periods";
+import { getPeriodBounds, toDateStr, daysToPayday, getPeriodRange, inRange, type DateRange } from "@/lib/periods";
 import { roundMoney } from "@/lib/utils";
 import { netExpenseByCategory, netExpenseTotal } from "@/lib/finance";
 import { merchantKey, nextChargeDate, sameChargeName, type Subscription } from "@/lib/insights";
@@ -22,6 +22,8 @@ export interface ExpectedCharge {
   amount: number;
   date: string;
   lastChargeDate: string;
+  /** The category its last charge was in; Wants when unknown. */
+  category?: Category;
 }
 
 /** Short label for what kind of upcoming charge this is. */
@@ -35,7 +37,7 @@ export function billKind(bill: UpcomingBill): string {
 /** Detected subscriptions whose next charge falls after today and on or before `until` (YYYY-MM-DD). */
 export function expectedSubscriptionCharges(subscriptions: Subscription[], today: Date, until: string): ExpectedCharge[] {
   return subscriptions
-    .map((s) => ({ name: s.name, amount: s.amount, date: nextChargeDate(s, today), lastChargeDate: s.lastDate }))
+    .map((s) => ({ name: s.name, amount: s.amount, date: nextChargeDate(s, today), lastChargeDate: s.lastDate, ...(s.category && { category: s.category }) }))
     .filter((c) => c.date <= until);
 }
 
@@ -63,7 +65,9 @@ export interface SafeToSpend {
  */
 export function dailyAllowance(safe: number, daysLeft: number): number | null {
   if (daysLeft <= 0 || safe <= 0) return null;
-  return Math.floor((safe / daysLeft) * 100) / 100;
+  const perDay = Math.floor((safe / daysLeft) * 100) / 100;
+  // Less than a cent a day isn't something to spend: never "about €0.00 a day".
+  return perDay >= 0.01 ? perDay : null;
 }
 
 /** The next payday after the given period — the day after the period ends. */
@@ -72,14 +76,13 @@ export function nextPayday(periodKey: string, paydayOfMonth: number): Date {
   return new Date(end.getFullYear(), end.getMonth(), end.getDate() + 1);
 }
 
-const notApplicable = (reason: SafeToSpend["reason"], income = 0): SafeToSpend => ({
+const notApplicable = (reason: SafeToSpend["reason"], income = 0, bills: Pick<SafeToSpend, "billsDue" | "billItems"> = { billsDue: 0, billItems: [] }): SafeToSpend => ({
   applicable: false,
   reason,
   income,
   spentSoFar: 0,
   savedSoFar: 0,
-  billsDue: 0,
-  billItems: [],
+  ...bills,
   safe: 0,
   daysLeft: 0,
 });
@@ -94,37 +97,17 @@ export interface SafeToSpendInput {
   now: Date;
   /** Detected subscriptions expected before payday — held back like bills. */
   expectedCharges?: ExpectedCharge[];
+  /** False when no pay is entered or confirmed: the income is only a guess, so nothing is worked out from it. */
+  payKnown?: boolean;
 }
 
 /**
- * Forward-looking "what you can still spend before payday" for the CURRENT
- * period:
- *
- *   safe = income − spent so far − saved so far − payments still due
- *
- * Only meaningful for the period containing `now`; other periods (and accounts
- * with no income configured/detected) return applicable:false so the UI can
- * degrade honestly instead of showing a confident number built on nothing.
+ * The charges still to come in a period after `nowStr`: its dated bills, plus the
+ * expected subscriptions no listed bill already stands for. Worked out whether or
+ * not Safe to spend can be shown, so bills due are never hidden.
  */
-export function computeSafeToSpend({
-  transactions, periodKey, paydayOfMonth, summary, now, expectedCharges = [],
-}: SafeToSpendInput): SafeToSpend {
-  const { start, end } = getPeriodBounds(periodKey, paydayOfMonth);
-  if (now < start || now > end) return notApplicable("not-current-period");
-  if (summary.income <= 0) return notApplicable("no-income", summary.income);
-
-  // Split the period's live transactions by whether they've happened yet.
-  const range = getPeriodRange(periodKey, paydayOfMonth);
-  const nowStr = toDateStr(now);
-  const periodTxs = transactions.filter((tx) => !tx.excluded && inRange(tx.date, range));
-  const incurred = periodTxs.filter((tx) => tx.date <= nowStr);
-  const upcoming = periodTxs.filter((tx) => tx.type === "expense" && tx.date > nowStr);
-
-  // Reuse the single netting implementation so these figures reconcile with the
-  // dashboard/Insights totals.
-  const incurredByCat = netExpenseByCategory(incurred);
-  const spentSoFar = roundMoney(incurredByCat.Needs + incurredByCat.Wants + incurredByCat.Uncategorized);
-  const savedSoFar = incurredByCat.Savings;
+export function upcomingBills(transactions: Transaction[], range: DateRange, nowStr: string, expectedCharges: ExpectedCharge[] = []): Pick<SafeToSpend, "billsDue" | "billItems"> {
+  const upcoming = transactions.filter((tx) => !tx.excluded && tx.type === "expense" && inRange(tx.date, range) && tx.date > nowStr);
 
   // Expected subscriptions due before payday, unless a listed bill is the same
   // charge (a bill the user added wins over our guess): the same name, or a
@@ -140,19 +123,48 @@ export function computeSafeToSpend({
   const billItems: UpcomingBill[] = [
     ...upcoming.map((tx) => ({ name: tx.description, amount: tx.amount, date: tx.date, source: tx.source, category: tx.category })),
     ...estimates.map((c) => ({
-      name: c.name, amount: c.amount, date: c.date, source: "statement" as const, category: "Wants" as const,
+      name: c.name, amount: c.amount, date: c.date, source: "statement" as const, category: c.category ?? ("Wants" as const),
       estimated: true, lastChargeDate: c.lastChargeDate,
     })),
   ].sort((a, b) => a.date.localeCompare(b.date));
+  return { billsDue, billItems };
+}
+
+/**
+ * Forward-looking "what you can still spend before payday" for the CURRENT
+ * period:
+ *
+ *   safe = income − spent so far − saved so far − payments still due
+ *
+ * Only meaningful for the period containing `now`; other periods (and accounts
+ * with no income configured/detected) return applicable:false so the UI can
+ * degrade honestly instead of showing a confident number built on nothing.
+ * With no income, the bills still due are returned anyway, so they're still listed.
+ */
+export function computeSafeToSpend({
+  transactions, periodKey, paydayOfMonth, summary, now, expectedCharges = [], payKnown = true,
+}: SafeToSpendInput): SafeToSpend {
+  const { start, end } = getPeriodBounds(periodKey, paydayOfMonth);
+  if (now < start || now > end) return notApplicable("not-current-period");
+  const range = getPeriodRange(periodKey, paydayOfMonth);
+  const nowStr = toDateStr(now);
+  const bills = upcomingBills(transactions, range, nowStr, expectedCharges);
+  if (summary.income <= 0 || !payKnown) return notApplicable("no-income", summary.income, bills);
+
+  // What has happened so far. Reuse the single netting implementation so these
+  // figures reconcile with the dashboard/Insights totals.
+  const incurred = transactions.filter((tx) => !tx.excluded && inRange(tx.date, range) && tx.date <= nowStr);
+  const incurredByCat = netExpenseByCategory(incurred);
+  const spentSoFar = roundMoney(incurredByCat.Needs + incurredByCat.Wants + incurredByCat.Uncategorized);
+  const savedSoFar = incurredByCat.Savings;
 
   return {
     applicable: true,
     income: summary.income,
     spentSoFar,
     savedSoFar,
-    billsDue,
-    billItems,
-    safe: roundMoney(summary.income - spentSoFar - savedSoFar - billsDue),
+    ...bills,
+    safe: roundMoney(summary.income - spentSoFar - savedSoFar - bills.billsDue),
     daysLeft: daysToPayday(periodKey, paydayOfMonth, now),
   };
 }

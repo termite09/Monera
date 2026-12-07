@@ -56,7 +56,9 @@ export function useRules(accessToken: string | undefined, structure: DriveStruct
       }
       let saved = next;
       return save(
-        () => next,
+        // Applied to the copy on screen, so if an earlier edit fails the screen
+        // can be rebuilt with this edit alone.
+        (current) => applyRuleChange(current, before, next),
         async () => {
           const latest = rulesIn(await readAppFile<StoredRulesFile | CategoryRule[]>(accessToken, fileId));
           saved = applyRuleChange(latest, before, next);
@@ -76,5 +78,7 @@ export function useRules(accessToken: string | undefined, structure: DriveStruct
     rulesLoaded,
     rulesFailed: !rulesLoaded && query.isError && !(query.error instanceof DriveAuthError),
     refetchRules: query.refetch,
+    /** Drive refused the token: the app gets a fresh one and loads again. */
+    needsReauth: query.error instanceof DriveAuthError,
   };
 }

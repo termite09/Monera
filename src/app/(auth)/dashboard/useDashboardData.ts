@@ -3,9 +3,10 @@ import type { Transaction, Settings, PeriodTiming } from "@/types";
 import { useBudget } from "@/hooks/useBudget";
 import { latestStatementDay, type CoverageSummary } from "@/lib/coverage";
 import { computeSafeToSpend, expectedSubscriptionCharges, nextPayday } from "@/lib/safeToSpend";
-import { detectSubscriptions, withoutHidden } from "@/lib/insights";
-import { getCurrentPeriodKey, getPeriodRange, inRange, parseDateStr, toDateStr } from "@/lib/periods";
+import { detectSubscriptions, isStopped, withoutHidden } from "@/lib/insights";
+import { getPeriodKey, getPeriodRange, inRange, parseDateStr, toDateStr } from "@/lib/periods";
 import { periodDate } from "@/lib/earlyPay";
+import { billsByCategory, cardFigures, firstStatementDay, hasNoStatement, partialCoverage, periodBills, stillToSave } from "./figures";
 
 /** Everything the dashboard shows for one pay period, derived from the app's data. */
 export function useDashboardData({ transactions, bills, coverage, settings, periodKey, today }: {
@@ -40,20 +41,29 @@ export function useDashboardData({ transactions, bills, coverage, settings, peri
 
   const budget = useBudget(currentTxs, settings, periodKey);
 
+  // How current the numbers are: the last day a statement covers. That's the
+  // later of its newest transaction and its last settled row of any kind (a
+  // top-up on the export's last day still shows the export reaches that day),
+  // so the dashboard and the Statements page give the same date.
+  const latestImported = useMemo(() => latestStatementDay(transactions, coverage), [transactions, coverage]);
   // Detected subscriptions expected before payday. Safe to spend holds them back,
   // and the "Upcoming bills" card lists exactly what Safe to spend holds back.
   const safeInfo = useMemo(() => {
-    const now = new Date();
-    const subscriptions = withoutHidden(detectSubscriptions(transactions), settings.excludedSubscriptions ?? []);
+    // One clock for the whole dashboard: the day from useToday.
+    const now = parseDateStr(today);
+    // Stopped subscriptions aren't expected again, so nothing is held back for them.
+    const subscriptions = withoutHidden(detectSubscriptions(transactions), settings.excludedSubscriptions ?? [])
+      .filter((s) => !isStopped(s, latestImported));
     return computeSafeToSpend({
       transactions: allTxs,
       periodKey,
       paydayOfMonth,
       summary: budget.summary,
       now,
-      expectedCharges: expectedSubscriptionCharges(subscriptions, parseDateStr(today), range.to),
+      payKnown: budget.payKnown,
+      expectedCharges: expectedSubscriptionCharges(subscriptions, now, range.to),
     });
-  }, [transactions, allTxs, settings.excludedSubscriptions, periodKey, paydayOfMonth, budget, today, range.to]);
+  }, [transactions, allTxs, settings.excludedSubscriptions, latestImported, periodKey, paydayOfMonth, budget, today, range.to]);
 
   // The period's transactions for the drill-down sheets, newest first.
   const { expenses, income, savings } = useMemo(() => {
@@ -61,7 +71,9 @@ export function useDashboardData({ transactions, bills, coverage, settings, peri
     for (const tx of currentTxs) {
       if (tx.excluded || !inRange(periodDate(tx), range)) continue;
       if (tx.type === "income") out.income.push(tx);
-      else {
+      // Money back for a purchase is listed with it (shown as +), so a panel's
+      // rows add up to its total, which is net of refunds.
+      if (tx.type === "expense" || tx.category !== "Uncategorized") {
         out.expenses.push(tx);
         if (tx.category === "Savings") out.savings.push(tx);
       }
@@ -70,29 +82,28 @@ export function useDashboardData({ transactions, bills, coverage, settings, peri
     return out;
   }, [currentTxs, range]);
 
-  // How current the numbers are: the last day a statement covers. That's the
-  // later of its newest transaction and its last settled row of any kind (a
-  // top-up on the export's last day still shows the export reaches that day),
-  // so the dashboard and the Statements page give the same date.
-  const latestImported = useMemo(() => latestStatementDay(transactions, coverage), [transactions, coverage]);
-
   // Stretches of this pay period no statement covers although money moved.
   const periodGaps = useMemo(
     () => (coverage?.gaps ?? []).filter((g) => g.from <= range.to && g.to >= range.from),
     [coverage, range]
   );
 
-  const currentKey = getCurrentPeriodKey(paydayOfMonth);
+  const currentKey = getPeriodKey(today, paydayOfMonth);
   const timing: PeriodTiming = periodKey === currentKey ? "current" : periodKey < currentKey ? "past" : "future";
-  // No statement covers the running period yet — a confident number would be a guess.
-  const noStatement = timing === "current" && (latestImported === null || latestImported < range.from);
+  const firstImported = useMemo(() => firstStatementDay(transactions, coverage?.from), [transactions, coverage]);
+  const noStatement = hasNoStatement(timing, range, firstImported, latestImported);
+  // Part of the period has no statement (it starts later or stops earlier): the figures miss that part.
+  const partial = noStatement ? null : partialCoverage(range, firstImported, latestImported);
 
+  // The bills the "Upcoming bills" card lists: what Safe to spend holds back in the
+  // running period, and the known bills of one that hasn't started.
+  const upcoming = useMemo(
+    () => (timing === "future" ? periodBills(allTxs, range) : safeInfo.billItems),
+    [timing, allTxs, range, safeInfo.billItems]
+  );
   // Bills still to come, by category — the circles count them as committed.
-  const dueBy = { Needs: 0, Wants: 0, Savings: 0 };
-  for (const b of safeInfo.billItems) {
-    const cat = b.category === "Needs" || b.category === "Savings" ? b.category : "Wants"; // Wants and anything not yet sorted
-    dueBy[cat] += b.amount;
-  }
+  const dueBy = billsByCategory(upcoming);
+  const toSave = stillToSave(budget.budgetAllocations.savings, budget.summary.savings, dueBy.Savings);
 
   return {
     range,
@@ -107,7 +118,12 @@ export function useDashboardData({ transactions, bills, coverage, settings, peri
     periodGaps,
     timing,
     noStatement,
+    firstImported,
+    partial,
+    upcoming,
     dueBy,
+    toSave,
+    figures: cardFigures({ timing, noStatement, summary: budget.summary }),
     payday: nextPayday(periodKey, paydayOfMonth),
   };
 }

@@ -11,7 +11,7 @@ test.describe("public pages", () => {
 
   test("sign-in page offers Google sign-in", async ({ page }) => {
     await page.goto("/login");
-    await expect(page.getByRole("heading", { level: 1, name: "Monera" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Sign in to Monera", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Continue with Google" })).toBeVisible();
     await expect(alerts(page)).toHaveCount(0);
   });

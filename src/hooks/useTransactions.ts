@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Transaction, Category, CategoryRule, Settings, StatementCoverage, CurrencyExchange } from "@/types";
 import { DriveStructure, listStatementFiles, readAppFile, updateAppFile } from "@/lib/google/folders";
@@ -13,11 +13,27 @@ import { generateId } from "@/lib/utils";
 import { expectedPayOf, userChangesApplier } from "@/lib/pipeline";
 import { useWriteQueue } from "@/hooks/useWriteQueue";
 import { refuseSaveSignedOut } from "@/lib/notify";
+import { billIdMoves, getRecurringInRange, rehomeBillChoices } from "@/lib/recurring";
+import { parseDateStr, toDateStr } from "@/lib/periods";
 
 /** A statement file, parsed: its transactions, the payments it shows as cancelled, and what it covers. */
 type ParsedFile = { transactions: Transaction[]; cancelled: string[]; coverage: StatementCoverage[]; exchanges: CurrencyExchange[] };
 type ParseCache = Record<string, ParsedFile>;
 type Overrides = Record<string, Category>;
+/** Ids (aliases included) and match keys of every row loaded from Drive. */
+export interface KnownRows { ids: Set<string>; matchKeys: Set<string> }
+
+export function knownRowsOf(txs: Transaction[]): KnownRows {
+  const ids = new Set<string>();
+  const matchKeys = new Set<string>();
+  for (const t of txs) {
+    ids.add(t.id);
+    t.aliases?.forEach((a) => ids.add(a));
+    if (t.matchKey) matchKeys.add(t.matchKey);
+  }
+  return { ids, matchKeys };
+}
+
 export type NewTransaction = Omit<Transaction, "id" | "source" | "categorySource">;
 
 interface TxData {
@@ -43,7 +59,10 @@ interface TxData {
 // v8: entries also list currency exchanges (shown as a note, never counted).
 // v9: other banks' files: one date order per file, currency from the amount
 //     heading or symbol, quoted line breaks kept (ids unchanged).
-const CACHE_VERSION = "v9";
+// v10: money taken back out of a savings vault kept (as Savings coming back);
+//      more date formats and bracketed/trailing-minus amounts read; coverage
+//      balances taken by settlement time (existing ids unchanged).
+const CACHE_VERSION = "v10";
 
 /**
  * A cached entry, if it has the shape this version expects. The cache only
@@ -65,9 +84,29 @@ function cacheKey(f: { id: string; size?: string }): string {
   return `${f.id}:${f.size ?? "0"}:${CACHE_VERSION}`;
 }
 
+/** Statement downloads running at once: enough to be quick, few enough not to swamp Drive or a phone. */
+const MAX_DOWNLOADS = 5;
+
+/** Like Promise.all over `items`, with at most `limit` running at once; results keep the items' order. */
+export async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T, index: number) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      results[i] = await fn(items[i], i);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(Math.max(1, limit), items.length) }, worker));
+  return results;
+}
+
 const NO_COVERAGE: StatementCoverage[] = [];
 const NO_SPANS: Record<string, FileSpan> = {};
 const NO_EXCHANGES: CurrencyExchange[] = [];
+
+/** A set of rows' saved choices, for an exact undo (see snapshotChoices). */
+export type ChoicesSnapshot = { ids: string[]; overrides: Record<string, Category | null>; excluded: string[] };
 
 const without = <T,>(record: Record<string, T>, ids: Set<string>) =>
   Object.fromEntries(Object.entries(record).filter(([id]) => !ids.has(id)));
@@ -90,17 +129,17 @@ async function loadTxData(accessToken: string, structure: DriveStructure): Promi
   ]);
 
   const liveKeys = csvFiles.map(cacheKey);
-  const parsed = await Promise.all(
-    csvFiles.map(async (f, i): Promise<ParsedFile> => {
-      const cached = fromCache(cache[liveKeys[i]]);
-      if (cached) return cached;
-      const { transactions, cancelled = [], coverage = [], exchanges = [] } = parseCSV(await readFile(accessToken, f.id));
-      return { transactions, cancelled, coverage, exchanges };
-    })
-  );
+  const cachedFiles = liveKeys.map((key) => fromCache(cache[key]));
+  // Files not in the cache are downloaded a few at a time, not all at once.
+  const parsed = await mapLimit(csvFiles, MAX_DOWNLOADS, async (f, i): Promise<ParsedFile> => {
+    const cached = cachedFiles[i];
+    if (cached) return cached;
+    const { transactions, cancelled = [], coverage = [], exchanges = [] } = parseCSV(await readFile(accessToken, f.id));
+    return { transactions, cancelled, coverage, exchanges };
+  });
   const nextCache: ParseCache = Object.fromEntries(liveKeys.map((key, i) => [key, parsed[i]]));
   // Rewrite when a file was parsed fresh or a deleted file's entry was dropped.
-  const cacheChanged = liveKeys.some((k) => !fromCache(cache[k])) || Object.keys(cache).length !== liveKeys.length;
+  const cacheChanged = cachedFiles.some((c) => !c) || Object.keys(cache).length !== liveKeys.length;
   if (cacheChanged) {
     // Unindented: this is the biggest app file and only Monera reads it.
     writeFile(accessToken, fileIds.parseCache, JSON.stringify(nextCache)).catch(() => {
@@ -125,9 +164,14 @@ export function useTransactions(
   accessToken: string | undefined,
   structure: DriveStructure | null,
   rules: CategoryRule[],
-  settings: Settings
+  settings: Settings,
+  /** Settings were read from Drive (not the defaults): needed to move old bill choices. */
+  settingsLoaded = false
 ) {
-  const queryKey = useMemo(() => ["transactions", structure?.appDataId ?? "none"], [structure?.appDataId]);
+  // Keyed by every file id too: if one changes (an app file was trashed and
+  // made again), the data reloads instead of showing the old file's copy.
+  const fileIdsKey = structure ? Object.values(structure.fileIds).join(",") : "";
+  const queryKey = useMemo(() => ["transactions", structure?.appDataId ?? "none", fileIdsKey], [structure?.appDataId, fileIdsKey]);
   // Every Drive write goes through this one queue, so two quick changes to the
   // same file never read-modify-write over each other.
   const { afterSaves, save } = useWriteQueue<TxData>(queryKey);
@@ -140,7 +184,7 @@ export function useTransactions(
   });
 
   const data = query.data;
-  const { selfTransferKeywords, savingsVaultKeywords, salaryKeywords, repaymentsReduceSpending, defaultIncome, monthlyBudgets, paydayOfMonth } = settings;
+  const { selfTransferKeywords, savingsVaultKeywords, salaryKeywords, repaymentsReduceSpending, defaultIncome, monthlyBudgets, paydayOfMonth, notPayIds, recurringPayments } = settings;
   const expectedPay = useMemo(() => expectedPayOf({ defaultIncome, monthlyBudgets }), [defaultIncome, monthlyBudgets]);
   /**
    * Applies rules and the user's own changes (category moves, leave-outs). Also
@@ -154,21 +198,36 @@ export function useTransactions(
             rules,
             overrides: data.overrides,
             excludedIds: data.excludedIds,
-            settings: { savingsVaultKeywords, repaymentsReduceSpending, salaryKeywords, paydayOfMonth },
+            settings: { savingsVaultKeywords, repaymentsReduceSpending, salaryKeywords, paydayOfMonth, notPayIds },
             expectedPay,
           })
         : (txs) => txs,
-    [data, rules, savingsVaultKeywords, repaymentsReduceSpending, salaryKeywords, paydayOfMonth, expectedPay]
+    [data, rules, savingsVaultKeywords, repaymentsReduceSpending, salaryKeywords, paydayOfMonth, notPayIds, expectedPay]
   );
 
   /** The ids plus any each transaction had in other exports, so undoing a change clears it everywhere. */
+  // Bills aren't in the statements, but their occurrences carry the id they had
+  // before (keyed by pay period), so a choice saved under it is cleared too.
+  const billAliases = useMemo(() => {
+    const map = new Map<string, string[]>();
+    if (!recurringPayments?.length) return map;
+    const today = new Date();
+    const earliest = (data?.rawTxs ?? []).reduce((min, t) => (t.date < min ? t.date : min), toDateStr(today));
+    const from = parseDateStr(earliest);
+    from.setMonth(from.getMonth() - 1);
+    const to = new Date(today.getFullYear() + 1, today.getMonth(), today.getDate());
+    for (const b of getRecurringInRange(recurringPayments, from, to, paydayOfMonth)) if (b.aliases) map.set(b.id, b.aliases);
+    return map;
+  }, [data, recurringPayments, paydayOfMonth]);
+
   const withAliases = useCallback(
-    (ids: string[]): Set<string> => {
+    (ids: string[], { bills = true } = {}): Set<string> => {
       const all = new Set(ids);
       for (const tx of data?.rawTxs ?? []) if (all.has(tx.id)) tx.aliases?.forEach((id) => all.add(id));
+      if (bills) for (const id of ids) billAliases.get(id)?.forEach((a) => all.add(a));
       return all;
     },
-    [data]
+    [data, billAliases]
   );
 
   // Drop internal money movements (self-transfers, savings-vault mirrors) using
@@ -177,6 +236,10 @@ export function useTransactions(
     () => (data ? applyUserChanges(filterInternalTransfers(data.rawTxs, { selfTransferKeywords, savingsVaultKeywords })) : []),
     [data, applyUserChanges, selfTransferKeywords, savingsVaultKeywords]
   );
+
+  // Every row Monera already has, before transfers or leave-outs are taken out:
+  // what a new statement is checked against, so "N new" is never a row it holds.
+  const knownRows = useMemo(() => knownRowsOf(data?.rawTxs ?? []), [data]);
 
   const needsReauth = query.error instanceof DriveAuthError;
   const error =
@@ -189,13 +252,40 @@ export function useTransactions(
    * keeps the optimistic copy: a save writes single files, not the whole set.
    */
   const mutate = useCallback(
-    (optimistic: (d: TxData) => TxData, write: (token: string, s: DriveStructure) => Promise<unknown>): Promise<void> => {
+    (optimistic: (d: TxData) => TxData, write: (token: string, s: DriveStructure) => Promise<unknown>, opts?: { quiet?: boolean }): Promise<void> => {
       // Without a token nothing can be written: refuse, never report "Saved".
       if (!accessToken || !structure) return refuseSaveSignedOut();
-      return save(optimistic, () => write(accessToken, structure).then(() => undefined));
+      return save(optimistic, () => write(accessToken, structure).then(() => undefined), opts);
     },
     [accessToken, structure, save]
   );
+
+  // Bill choices saved under an occurrence's old id (keyed by pay period) are
+  // moved to its id keyed by date, once per visit, with the payday in use now.
+  // Left under the old id, they'd jump to another month when the payday changes.
+  const rehomedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!data || !settingsLoaded || !structure || !accessToken) return;
+    const visit = `${queryKey.join("/")}`;
+    if (rehomedFor.current === visit) return;
+    rehomedFor.current = visit;
+    const moves = billIdMoves(billAliases, new Set(data.rawTxs.flatMap((t) => [t.id, ...(t.aliases ?? [])])));
+    if (moves.size === 0 || !rehomeBillChoices(data.overrides, data.excludedIds, moves).changed) return;
+    const overridesOf = (o: Overrides) => rehomeBillChoices(o, [], moves).overrides;
+    const excludedOf = (e: string[]) => rehomeBillChoices({}, e, moves).excludedIds;
+    mutate(
+      (d) => ({ ...d, overrides: overridesOf(d.overrides), excludedIds: excludedOf(d.excludedIds) }),
+      // Applied to Drive's latest copy; a file with nothing to move isn't written.
+      (token, s) =>
+        Promise.all([
+          updateAppFile<Overrides>(token, s.fileIds.categoryOverrides, overridesOf),
+          updateAppFile<string[]>(token, s.fileIds.excludedTransactions, excludedOf),
+        ]),
+      // Not a change the user made, so a failure is silent: the old ids still
+      // apply meanwhile, and the move is tried again on the next visit.
+      { quiet: true }
+    ).catch(() => {});
+  }, [data, settingsLoaded, structure, accessToken, queryKey, billAliases, mutate]);
 
   /** Adds an entry typed in by the user; resolves with its id. */
   const addManualTransaction = useCallback(
@@ -273,7 +363,9 @@ export function useTransactions(
   const bulkExclude = useCallback(
     (ids: string[], shouldExclude: boolean) => {
       if (ids.length === 0) return Promise.resolve();
-      const idSet = withAliases(ids);
+      // A bill's old id is only cleared, never saved: after a payday change it
+      // can name another of its days.
+      const idSet = withAliases(ids, { bills: !shouldExclude });
       // Every copy of a merged payment is listed, or it would still count.
       const apply = (all: string[]) => nextExcludedIds(all, idSet, shouldExclude);
       return mutate(
@@ -282,6 +374,49 @@ export function useTransactions(
       );
     },
     [mutate, withAliases]
+  );
+
+  /**
+   * The saved choices for some rows, exactly: each id's own category override
+   * (or none) and every leave-out entry naming it (its aliases included). Undo
+   * hands this to restoreChoices, so a row that was automatic goes back to
+   * automatic rather than being pinned to the category it showed.
+   */
+  const snapshotChoices = useCallback(
+    (ids: string[]): ChoicesSnapshot => {
+      const all = withAliases(ids);
+      const overrides = Object.fromEntries([...all].map((id) => [id, data?.overrides[id] ?? null]));
+      const excluded = (data?.excludedIds ?? []).filter((e) =>
+        e.startsWith("all:") ? e.slice(4).split("|").some((id) => all.has(id)) : all.has(e)
+      );
+      return { ids: [...all], overrides, excluded };
+    },
+    [data, withAliases]
+  );
+
+  /** Puts rows' choices back as snapshotChoices found them. */
+  const restoreChoices = useCallback(
+    (snap: ChoicesSnapshot) => {
+      const ids = new Set(snap.ids);
+      const applyOverrides = (o: Overrides) => {
+        const next = { ...o };
+        for (const [id, cat] of Object.entries(snap.overrides)) {
+          if (cat) next[id] = cat;
+          else delete next[id];
+        }
+        return next;
+      };
+      const applyExcluded = (all: string[]) => [...nextExcludedIds(all, ids, false), ...snap.excluded];
+      return mutate(
+        (d) => ({ ...d, overrides: applyOverrides(d.overrides), excludedIds: applyExcluded(d.excludedIds) }),
+        (token, s) =>
+          Promise.all([
+            updateAppFile<Overrides>(token, s.fileIds.categoryOverrides, applyOverrides),
+            updateAppFile<string[]>(token, s.fileIds.excludedTransactions, applyExcluded),
+          ])
+      );
+    },
+    [mutate]
   );
 
   /** Back to how the statement had it: no category override, counted again. */
@@ -304,6 +439,7 @@ export function useTransactions(
 
   return {
     transactions,
+    knownRows,
     /** What each statement covers, for spotting missing ones. */
     coverage: data?.coverage ?? NO_COVERAGE,
     /** Each statement file's dates, by file id, for the Statements list. */
@@ -323,5 +459,7 @@ export function useTransactions(
     bulkUpdateCategory,
     bulkExclude,
     bulkResetToDefault,
+    snapshotChoices,
+    restoreChoices,
   };
 }

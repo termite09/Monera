@@ -1,0 +1,112 @@
+import { describe, it, expect } from "vitest";
+import { compareBy, csvText, inList, listTotals, matchesSearch, searchElsewhere } from "@/app/(auth)/transactions/listState";
+import type { Transaction } from "@/types";
+
+const tx = (over: Partial<Transaction>): Transaction => ({
+  id: over.id ?? Math.random().toString(36).slice(2),
+  date: "2026-06-10",
+  description: "Shop",
+  amount: 10,
+  type: "expense",
+  currency: "EUR",
+  category: "Wants",
+  source: "statement",
+  categorySource: "auto",
+  excluded: false,
+  ...over,
+});
+
+const pay = tx({ description: "Salary ACME", amount: 2000, type: "income", category: "Uncategorized" });
+const zara = tx({ description: "Zara", amount: 100 });
+const zaraRefund = tx({ description: "Zara", amount: 40, type: "income", refund: true, category: "Wants" });
+const vault = tx({ description: "To EUR Savings", amount: 300, category: "Savings" });
+const rent = tx({ description: "Rent", amount: 800, date: "2026-06-20", source: "recurring", category: "Needs" });
+
+describe("which list a transaction is in", () => {
+  it("keeps pay on Income only, and refunds with the spending they net against", () => {
+    expect(inList(pay, "income")).toBe(true);
+    expect(inList(pay, "expense")).toBe(false);
+    expect(inList(zaraRefund, "expense")).toBe(true);
+    expect(inList(zaraRefund, "income")).toBe(false);
+  });
+
+  it("keeps savings apart from spending", () => {
+    expect(inList(vault, "savings")).toBe(true);
+    expect(inList(vault, "expense")).toBe(false);
+    expect(inList(zara, "savings")).toBe(false);
+    for (const t of [pay, zara, zaraRefund, vault]) expect(inList(t, "all")).toBe(true);
+  });
+});
+
+describe("the list's total", () => {
+  it("takes refunds off spending and leaves out bills still to come", () => {
+    const totals = listTotals([zara, zaraRefund, rent], "expense", "2026-06-15");
+    expect(totals).toEqual({ summaryTotal: 60, grossExpense: 100, refunded: 40, upcomingCount: 1 });
+  });
+
+  it("ignores left-out rows", () => {
+    expect(listTotals([zara, { ...zaraRefund, excluded: true }], "expense", "2026-06-15").summaryTotal).toBe(100);
+  });
+
+  it("totals pay for Income and money in minus out for All", () => {
+    expect(listTotals([pay], "income", "2026-06-15").summaryTotal).toBe(2000);
+    expect(listTotals([pay, zara], "all", "2026-06-15").summaryTotal).toBe(1900);
+  });
+});
+
+describe("searching", () => {
+  it("matches the name as shown (no •, single spaces) and the notes", () => {
+    const t = tx({ description: "Wolt •  Delivery", notes: "Friday dinner" });
+    expect(matchesSearch(t, "wolt delivery")).toBe(true);
+    expect(matchesSearch(t, "friday")).toBe(true);
+    expect(matchesSearch(t, "netflix")).toBe(false);
+    expect(matchesSearch(t, "")).toBe(true);
+  });
+});
+
+describe("the CSV export", () => {
+  const lines = csvText([zara, zaraRefund, pay, tx({ description: "=SUM(A1)", notes: "a, b", excluded: true })]).split("\n");
+
+  it("has a Type column, and refunds keep the category they're netted against", () => {
+    expect(lines[0]).toBe("Date,Description,Type,Category,Amount,Notes,Left out");
+    expect(lines[1]).toBe("2026-06-10,Zara,Expense,Wants,-100.00,,");
+    expect(lines[2]).toBe("2026-06-10,Zara,Refund,Wants,40.00,,");
+    expect(lines[3]).toBe("2026-06-10,Salary ACME,Income,,2000.00,,");
+  });
+
+  it("is safe to open in Excel", () => {
+    expect(lines[4]).toBe(`2026-06-10,'=SUM(A1),Expense,Wants,-10.00,"a, b",yes`);
+  });
+
+  it("adds up per category to the Spent on screen", () => {
+    const wants = lines.slice(1).filter((l) => l.split(",")[3] === "Wants" && !l.endsWith("yes"));
+    const sum = wants.reduce((s, l) => s + Number(l.split(",")[4]), 0);
+    expect(-sum).toBe(listTotals([zara, zaraRefund], "expense", "2026-06-15").summaryTotal);
+  });
+});
+
+describe("where a search that found nothing here does find something", () => {
+  const rows = [pay, zara, zaraRefund, vault];
+
+  it("points to the list that has it", () => {
+    expect(searchElsewhere(rows, "salary", "All", "expense")).toEqual({ count: 1, list: "income", allCategories: false });
+    expect(searchElsewhere(rows, "savings", "All", "income")).toEqual({ count: 1, list: "savings", allCategories: false });
+  });
+
+  it("points to all categories first when a category hides it", () => {
+    expect(searchElsewhere(rows, "zara", "Needs", "expense")).toEqual({ count: 2, list: "expense", allCategories: true });
+  });
+
+  it("says nothing when no list has it, so the dates are the honest answer", () => {
+    expect(searchElsewhere(rows, "netflix", "All", "expense")).toBeUndefined();
+    expect(searchElsewhere(rows, "salary", "All", "all")).toBeUndefined();
+    expect(searchElsewhere(rows, "", "All", "expense")).toBeUndefined();
+  });
+});
+
+describe("sorting by name", () => {
+  it("goes by the name as shown, not the raw text", () => {
+    const rows = [tx({ description: "Wolt" }), tx({ description: "•  Apple" }), tx({ description: "Lidl" })];
+    expect([...rows].sort(compareBy.description).map((t) => t.description)).toEqual(["•  Apple", "Lidl", "Wolt"]);
+  });
+});

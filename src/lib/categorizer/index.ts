@@ -1,5 +1,8 @@
 import { Category, CategoryRule, Transaction } from "@/types";
-import { refundedPurchase } from "@/lib/refunds";
+import { pairRefunds } from "@/lib/refunds";
+import { isDeclinedPay, matchesPayKeyword } from "@/lib/earlyPay";
+import { cleanDescription } from "@/lib/format";
+import { keywordPattern } from "@/lib/transfers";
 
 export interface CategorizeOptions {
   /** Money moved to savings or investments ("To EUR Savings…", "To investment account"): counted as Savings. */
@@ -13,16 +16,30 @@ export interface CategorizeOptions {
    * least half of it is pay, never a repayment, even with no salary keywords.
    */
   expectedPay?: number;
+  /** Deposits the user said aren't their pay: sorted like any other money in. */
+  notPayIds?: string[];
 }
 
-
-function matchesAny(description: string, keywords: string[] = []): boolean {
-  return keywords.some((k) => k.trim() !== "" && description.includes(k.trim().toLowerCase()));
-}
 
 /** A deposit big enough to be the user's pay: at least half of what they expect to earn. */
 function looksLikePay(tx: Transaction, expectedPay = 0): boolean {
   return expectedPay > 0 && tx.amount >= expectedPay * 0.5;
+}
+
+/**
+ * Pay, by the user's pay keywords or its size, unless the user said it isn't
+ * pay. Keyword rules are for shops and bills: a rule like "acme" for a shop
+ * must never turn "Payment from ACME LTD" into money back for a purchase,
+ * which would take it out of Income. Wider than early pay's isPay on purpose:
+ * a big deposit is kept as income even when it doesn't match a pay keyword.
+ */
+function isPayLike(tx: Transaction, options: CategorizeOptions, notPay: ReadonlySet<string>): boolean {
+  return (
+    tx.type === "income" &&
+    !tx.refund &&
+    !isDeclinedPay(tx, notPay) &&
+    (matchesPayKeyword(tx, options.salaryKeywords ?? []) || looksLikePay(tx, options.expectedPay))
+  );
 }
 
 /** The user's saved category for a transaction, under its id or one it had in another export. */
@@ -33,9 +50,10 @@ function overrideFor(tx: Transaction, overrides: Record<string, Category>): Cate
 /**
  * Applies category overrides and keyword rules. An explicit override always
  * wins; manual entries keep the category the user picked; otherwise the first
- * matching rule decides, then:
+ * matching rule decides (never for pay: see isPayLike), then:
  *  - money moved to savings or investments counts as Savings (a vault move
- *    recognised by its mirror row, or a description matching a savings keyword);
+ *    recognised by its mirror row, or a description holding a savings keyword
+ *    as whole words, as when dropping the vault's mirror: see transfers.ts);
  *  - a refund takes the category of the purchase it pays back (the latest
  *    purchase of the same amount before it), so it nets against that spending
  *    instead of counting as income;
@@ -50,30 +68,39 @@ export function applyCategorizationRules(
   options: CategorizeOptions = {}
 ): Transaction[] {
   // Lowercase rule keywords once per call instead of once per transaction.
-  const lowered = rules.map((r) => ({ keyword: r.keyword.toLowerCase(), category: r.category }));
+  const lowered = rules.map((r) => ({ keyword: r.keyword.toLowerCase(), category: r.category, spendingOnly: !!r.spendingOnly }));
+  const savings = keywordPattern(options.savingsKeywords ?? []);
+  const notPay = new Set(options.notPayIds ?? []);
 
   const firstPass = transactions.map((tx): Transaction => {
     const override = overrideFor(tx, overrides);
     if (override) return { ...tx, category: override, categorySource: "override" };
     if (tx.categorySource === "manual") return tx;
 
-    const description = tx.description.toLowerCase();
-    const matched = lowered.find((r) => description.includes(r.keyword))?.category;
+    // Matched on the name as it's shown (no "•", single spaces), the same text rule keywords are made from.
+    const description = cleanDescription(tx.description).toLowerCase();
+    const moneyIn = tx.type === "income" && !tx.refund;
+    const matched = isPayLike(tx, options, notPay)
+      ? undefined
+      : lowered.find((r) => description.includes(r.keyword) && !(r.spendingOnly && moneyIn))?.category;
     if (matched) return { ...tx, category: matched, categorySource: "auto" };
 
     let category: Category;
-    if (tx.type === "expense") category = tx.savingsMove || matchesAny(description, options.savingsKeywords) ? "Savings" : "Wants";
+    if (tx.type === "expense") category = tx.savingsMove || !!savings?.test(description) ? "Savings" : "Wants";
     else if (tx.refund) category = "Uncategorized"; // settled below, once purchases are known
-    else if (options.repaymentsReduceSpending && tx.source === "statement" && !matchesAny(description, options.salaryKeywords) && !looksLikePay(tx, options.expectedPay)) category = "Wants";
+    else if (options.repaymentsReduceSpending && tx.source === "statement" && !isPayLike(tx, options, notPay)) category = "Wants";
     else category = "Uncategorized";
     return { ...tx, category, categorySource: "auto" };
   });
 
-  // Refunds: same category as the purchase they pay back, or Wants when it can't be found.
-  const purchases = firstPass.filter((t) => t.type === "expense" && !t.excluded);
+  // Refunds: same category as the purchase they pay back (the shared pairing,
+  // which skips left-out purchases), or Wants when it can't be found.
+  const purchases = firstPass.filter((t) => t.type === "expense");
+  // A left-out refund doesn't count, so it mustn't use up a purchase a counted refund needs.
+  const pending = firstPass.filter((tx) => tx.refund && !tx.excluded && tx.categorySource === "auto" && tx.category === "Uncategorized");
+  const paired = pairRefunds(pending, purchases);
   return firstPass.map((tx) => {
     if (!tx.refund || tx.categorySource !== "auto" || tx.category !== "Uncategorized") return tx;
-    const original = refundedPurchase(tx, purchases);
-    return { ...tx, category: original?.category ?? "Wants" };
+    return { ...tx, category: paired.get(tx.id)?.category ?? "Wants" };
   });
 }

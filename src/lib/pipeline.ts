@@ -11,11 +11,15 @@ import { currencyCode, dominantCurrency } from "@/lib/format";
  */
 
 /**
- * The smallest pay the user has told us about (standing, or for one period).
- * A deposit of half that or more is pay, never money back from a friend.
+ * The pay the user has told us about: their usual pay (Basics), or, with none,
+ * the smallest pay they set for a single period. A deposit of half that or more
+ * is pay, never money back from a friend. One unusually small period (a half-pay
+ * month) doesn't lower the bar for every other period.
  */
 export function expectedPayOf(settings: Pick<Settings, "defaultIncome" | "monthlyBudgets">): number {
-  const amounts = [settings.defaultIncome ?? 0, ...Object.values(settings.monthlyBudgets ?? {}).map((b) => b.income ?? 0)].filter((n) => n > 0);
+  const usual = settings.defaultIncome ?? 0;
+  if (usual > 0) return usual;
+  const amounts = Object.values(settings.monthlyBudgets ?? {}).map((b) => b.income ?? 0).filter((n) => n > 0);
   return amounts.length ? Math.min(...amounts) : 0;
 }
 
@@ -28,19 +32,21 @@ export function userChangesApplier({ rules, overrides, excludedIds, settings, ex
   rules: CategoryRule[];
   overrides: Record<string, Category>;
   excludedIds: string[];
-  settings: Pick<Settings, "savingsVaultKeywords" | "repaymentsReduceSpending" | "salaryKeywords" | "paydayOfMonth">;
+  settings: Pick<Settings, "savingsVaultKeywords" | "repaymentsReduceSpending" | "salaryKeywords" | "paydayOfMonth" | "notPayIds">;
   expectedPay: number;
 }): (txs: Transaction[]) => Transaction[] {
   const excluded = new Set(excludedIds);
   return (txs) =>
     withEarlyPay(
-      applyCategorizationRules(txs, rules, overrides, {
+      // Leave-outs are marked first, so a left-out purchase can't take a refund.
+      applyCategorizationRules(txs.map((tx) => (isLeftOut(tx, excluded) ? { ...tx, excluded: true } : tx)), rules, overrides, {
         savingsKeywords: settings.savingsVaultKeywords,
         repaymentsReduceSpending: settings.repaymentsReduceSpending,
         salaryKeywords: settings.salaryKeywords,
         expectedPay,
-      }).map((tx) => (isLeftOut(tx, excluded) ? { ...tx, excluded: true } : tx)),
-      { paydayOfMonth: settings.paydayOfMonth ?? 1, salaryKeywords: settings.salaryKeywords ?? [], expectedPay }
+        notPayIds: settings.notPayIds,
+      }),
+      { paydayOfMonth: settings.paydayOfMonth ?? 1, salaryKeywords: settings.salaryKeywords ?? [], expectedPay, notPayIds: settings.notPayIds }
     );
 }
 

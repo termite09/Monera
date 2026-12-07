@@ -56,3 +56,12 @@ describe("Spending by day", () => {
     expect(rows.map((r) => r.id)).toEqual([shop.id]);
   });
 });
+
+describe("Spending by day and regular bills", () => {
+  it("leaves bills out: their weekday says nothing about spending habits", () => {
+    const rent = tx({ amount: 800, date: "2026-06-01", source: "recurring", category: "Needs" }); // Mon
+    const shop = tx({ amount: 30, date: "2026-06-02" }); // Tue
+    expect(bar([rent, shop], "Mon").amount).toBe(0);
+    expect(bar([rent, shop], "Tue").isMax).toBe(true);
+  });
+});

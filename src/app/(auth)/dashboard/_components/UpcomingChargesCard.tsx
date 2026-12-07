@@ -10,7 +10,7 @@ import { billKind, type UpcomingBill } from "@/lib/safeToSpend";
 import type { PeriodTiming } from "@/types";
 
 interface Props {
-  /** Exactly the charges Safe to spend holds back before payday. */
+  /** Exactly the charges Safe to spend holds back before payday; an upcoming period's known bills. */
   charges: UpcomingBill[];
   periodTiming: PeriodTiming;
   /** "YYYY-MM-DD" */
@@ -49,7 +49,10 @@ export function UpcomingChargesCard({ charges, periodTiming, today, paydayLabel 
               : <>Nothing due by payday, {paydayLabel}</>
             : periodTiming === "past"
               ? "This pay period has ended."
-              : "This pay period hasn't started yet."}
+              : charges.length > 0
+                // Known bills of a period that hasn't started yet.
+                ? <><span className="font-mono tabular-nums">{formatCurrency(total)}</span> due this pay period</>
+                : "This pay period hasn't started yet."}
         </p>
       </CardHeader>
       {charges.length > 0 && (
@@ -63,7 +66,7 @@ export function UpcomingChargesCard({ charges, periodTiming, today, paydayLabel 
                 </div>
                 <div className="text-right shrink-0">
                   <p className="text-sm font-medium tabular-nums font-mono text-foreground">
-                    {charge.estimated && <span aria-label="about">~</span>}
+                    {charge.estimated && <><span aria-hidden>~</span><span className="sr-only">about </span></>}
                     {formatCurrency(charge.amount)}
                   </p>
                   <p className="text-xs text-muted-foreground">{whenLabel(charge.date, today)}</p>

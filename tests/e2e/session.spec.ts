@@ -10,12 +10,39 @@ test("a signed-in visitor skips the sign-in page", async ({ page, drive }) => {
   await expect(page).toHaveURL(/\/dashboard$/);
 });
 
-test("an expired Google token signs the user out", async ({ page, drive }) => {
+test("a Google token Drive keeps refusing signs the user out, and says why", async ({ page, drive }) => {
   drive.seed(account());
   drive.unauthorized = true;
   await page.goto("/dashboard");
-  await expect(page).toHaveURL(/\/login$/);
+  // One retry with a fresh token first; Drive still refuses, so it signs out.
+  await expect(page).toHaveURL(/\/login\?error=SessionExpired$/);
+  await expect(page.getByText("Your session expired. Please sign in again.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Continue with Google" })).toBeVisible();
+});
+
+test("a refused token is retried once, so a stale token doesn't sign the user out", async ({ page, drive }) => {
+  drive.seed(account());
+  drive.unauthorized = true;
+  // Drive accepts again by the time the fresh token is used (as after waking from sleep).
+  page.on("request", (r) => { if (r.url().includes("/api/auth/session")) drive.unauthorized = false; });
+  await page.goto("/dashboard");
+  await expect(page.getByRole("button", { name: /^Safe to spend: / })).toBeVisible();
+  await expect(page).toHaveURL(/\/dashboard$/);
+});
+
+test("the reload after a refused token uses the renewed token, not the old one", async ({ page, drive }) => {
+  drive.seed(account());
+  // The page starts with the old token; Drive only accepts the renewed one,
+  // which the session request hands out (as the server does after renewing).
+  drive.acceptedToken = "e2e-renewed-token";
+  await page.route(/\/api\/auth\/session/, async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    await route.fulfill({ response, json: body && body.user ? { ...body, accessToken: "e2e-renewed-token" } : body });
+  });
+  await page.goto("/dashboard");
+  await expect(page.getByRole("button", { name: /^Safe to spend: / })).toBeVisible();
+  await expect(page).toHaveURL(/\/dashboard$/);
 });
 
 test("a Drive outage while loading offers a retry", async ({ page, drive }) => {

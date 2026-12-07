@@ -148,10 +148,10 @@ describe("month-end paydays", () => {
     expect(new Set(all.map((t) => t.id)).size).toBe(12);
   });
 
-  it("keeps the id it always had for the usual one-a-period bill", () => {
+  it("keeps the id it always had for the usual one-a-period bill, as an alias", () => {
     const [jan] = getRecurringInRange([bill({ dayOfMonth: 5 })], new Date(2026, 0, 1), new Date(2026, 0, 31), 1);
     expect(jan.date).toBe("2026-01-05");
-    // The recipe saved category changes and leave-outs are keyed to.
-    expect(jan.id).toBe(generateId("recurring-rent-2026-01"));
+    // The recipe older saved category changes and leave-outs are keyed to.
+    expect(jan.aliases).toEqual([generateId("recurring-rent-2026-01")]);
   });
 });

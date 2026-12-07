@@ -15,10 +15,15 @@ function escapeRegex(s: string): string {
 // never matched a Greek keyword, or one ending in punctuation ("Ltd.").
 const WORD = "[\\p{L}\\p{N}_]";
 
-/** One case-insensitive whole-word pattern for a keyword list, or null when the list is empty. */
-function keywordPattern(keywords: string[]): RegExp | null {
+/**
+ * One case-insensitive whole-word pattern for a keyword list, or null when the
+ * list is empty. "save" finds "Save for later" but not "Savemart"; the spaces
+ * in a keyword of several words match any run of spaces.
+ */
+export function keywordPattern(keywords: string[]): RegExp | null {
   const words = keywords.map((k) => k.trim()).filter(Boolean);
-  return words.length ? new RegExp(`(?<!${WORD})(?:${words.map(escapeRegex).join("|")})(?!${WORD})`, "iu") : null;
+  const alternatives = words.map((w) => escapeRegex(w).replace(/\s+/g, "\\s+"));
+  return words.length ? new RegExp(`(?<!${WORD})(?:${alternatives.join("|")})(?!${WORD})`, "iu") : null;
 }
 
 /**
@@ -41,7 +46,8 @@ export function filterInternalTransfers(
 
   return transactions.filter((tx) => {
     if (self?.test(tx.description)) return false;
-    if (vault && tx.type === "income" && vault.test(tx.description)) return false;
+    // Money taken back out of a vault is kept: it lowers what was saved.
+    if (vault && tx.type === "income" && !tx.savingsMove && vault.test(tx.description)) return false;
     return true;
   });
 }

@@ -24,7 +24,9 @@ export function DrillDown({ sheet, onClose, dash, configuredIncome, dayPick, exp
   /** Closes the panel and opens another page. */
   goTo: (href: string) => void;
 }) {
-  const { budget, safeInfo, periodIncomeTxs, periodExpenseTxs, periodSavingsTxs, noStatement, dueBy } = dash;
+  const { budget, safeInfo, periodIncomeTxs, periodExpenseTxs, periodSavingsTxs, noStatement, dueBy, toSave, figures, timing } = dash;
+  // The panels show the cards' own figures, so the two never disagree.
+  const noneLabel = timing === "future" ? "This pay period hasn't started yet" : undefined;
   const { summary, budgetAllocations, uncategorizedExpense } = budget;
   return (
     <Panel
@@ -36,7 +38,7 @@ export function DrillDown({ sheet, onClose, dash, configuredIncome, dayPick, exp
     >
       {sheet === "income" && (
         <IncomeSheet
-          total={summary.income}
+          total={figures.income}
           salaryBasis={budget.salaryBasis}
           salaryFromStatement={budget.salaryFromStatement}
           salaryTxIds={budget.salaryTxIds}
@@ -48,18 +50,21 @@ export function DrillDown({ sheet, onClose, dash, configuredIncome, dayPick, exp
       {sheet === "expenses" && (
         <ExpensesSheet
           summary={summary}
-          total={noStatement ? null : summary.totalExpenses - summary.savings}
+          total={figures.spent}
+          noneLabel={noneLabel}
           uncategorizedExpense={uncategorizedExpense}
           periodExpenseTxs={periodExpenseTxs}
           expandedCat={expandedCat}
           setExpandedCat={setExpandedCat}
           onSort={() => goTo("/transactions?category=Uncategorized")}
-          budget={{ Needs: budgetAllocations.needs, Wants: budgetAllocations.wants }}
+          // No pay known: no budgets to measure against, as on the circles.
+          budget={safeInfo.reason === "no-income" ? { Needs: 0, Wants: 0 } : { Needs: budgetAllocations.needs, Wants: budgetAllocations.wants }}
           due={noStatement ? { Needs: 0, Wants: 0 } : { Needs: dueBy.Needs, Wants: dueBy.Wants }}
+          upcoming={timing === "future"}
         />
       )}
       {sheet === "savings" && (
-        <SavingsSheet total={noStatement ? null : summary.savings} periodSavingsTxs={periodSavingsTxs} onSettings={() => goTo("/settings?tab=basics")} />
+        <SavingsSheet total={figures.saved} noneLabel={noneLabel} periodSavingsTxs={periodSavingsTxs} onSettings={() => goTo("/settings?tab=basics")} />
       )}
       {sheet === "remaining" && (
         <RemainingSheet
@@ -70,7 +75,7 @@ export function DrillDown({ sheet, onClose, dash, configuredIncome, dayPick, exp
           onReview={() => goTo("/transactions")}
         />
       )}
-      {sheet === "safe" && <SafeToSpendSheet safeInfo={safeInfo} />}
+      {sheet === "safe" && <SafeToSpendSheet safeInfo={safeInfo} toSave={toSave} />}
       {sheet === "weekday" && dayPick && (
         <WeekdaySheet
           point={dayPick.point}

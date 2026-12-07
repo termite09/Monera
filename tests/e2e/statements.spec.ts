@@ -20,7 +20,7 @@ test.describe("statements", () => {
 
   test("previews a statement, then adds it to Drive and the dashboard", async ({ page, drive }) => {
     await chooseFile(page, csvFile("june-extra.csv", NEW_STATEMENT));
-    await expect(page.getByText("Found 2 transactions from 14 Jun to 15 Jun")).toBeVisible();
+    await expect(page.getByText("Found 2 transactions, 14 Jun – 15 Jun 2026")).toBeVisible();
     expect(drive.statements()).toHaveLength(1); // nothing saved before confirming
 
     await page.getByRole("button", { name: "Add to Monera" }).click();
@@ -72,20 +72,46 @@ test.describe("statements", () => {
     await expect(alerts(page)).toContainText("This file is 26.0 MB. The limit is 25 MB");
   });
 
-  test("adding the same statement twice doesn't count anything twice", async ({ page }) => {
+  test("adding the same statement twice doesn't count anything twice", async ({ page, drive }) => {
     await chooseFile(page, csvFile("copy-of-june.csv", STATEMENT_CSV));
-    await page.getByRole("button", { name: "Add to Monera" }).click();
-    await expect(page.getByText("copy-of-june.csv")).toBeVisible();
+    await expect(page.getByText("All already in Monera, so nothing new to add.")).toBeVisible();
+    // Nothing to add, so no second copy in Drive: "Done" just closes the check.
+    await expect(page.getByRole("button", { name: "Add to Monera" })).toHaveCount(0);
+    await page.getByRole("button", { name: "Done" }).click();
+    await expect(page.getByText(/^Found /)).toBeHidden();
+    expect(drive.statements()).toHaveLength(1);
 
     await page.getByRole("link", { name: "Transactions" }).click();
-    await expect(page.getByText(/\d+ transactions? · /)).toHaveText("4 transactions · Spent €187.99");
+    await expect(page.getByText(/\d+ transactions? · /)).toHaveText("4 transactions · 1 upcoming · Spent €187.99");
+  });
+
+  test("says when a statement's rows are in a currency Monera doesn't count", async ({ page }) => {
+    const gbp = NEW_STATEMENT.replace(/,EUR,/g, ",GBP,");
+    await chooseFile(page, csvFile("gbp.csv", gbp));
+    await expect(page.getByText("These are in GBP. Monera only counts EUR, so they won't be added to your figures.")).toBeVisible();
+  });
+
+  test("keeps the chosen file when saving it fails, so it can be tried again", async ({ page, drive }) => {
+    const upload = /upload\/drive\/v3\/files\?.*uploadType=multipart/;
+    await page.route(upload, (route) => route.fulfill({ status: 500, headers: { "access-control-allow-origin": "*" } }));
+    await chooseFile(page, csvFile("june-extra.csv", NEW_STATEMENT));
+    await page.getByRole("button", { name: "Add to Monera" }).click();
+    await expect(alerts(page)).toBeVisible();
+    await expect(page.getByText("Found 2 transactions")).toBeVisible();
+    expect(drive.statements()).toHaveLength(1);
+
+    await page.unroute(upload);
+    await page.getByRole("button", { name: "Add to Monera" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Added 2 transactions." })).toBeVisible();
+    expect(drive.statements().map((s) => s.name)).toContain("june-extra.csv");
   });
 
   test("removes a statement after confirming", async ({ page, drive }) => {
     await page.getByRole("button", { name: "Remove revolut-2026-06.csv" }).click();
     await page.getByRole("button", { name: "Remove", exact: true }).click();
     await expect(page.getByText("No statements added yet")).toBeVisible();
-    // Moved to the Drive bin, not deleted, so it can be restored.
+    // Moved to the Drive bin, not deleted, so it can be restored; no "Add bills" nudge after a removal.
+    await expect(page.getByRole("link", { name: "Add bills" })).toHaveCount(0);
     await expect(page.getByText("Statement removed. It's in your Google Drive bin if you need it back.")).toBeVisible();
     expect(drive.statements()).toHaveLength(0);
   });

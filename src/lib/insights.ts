@@ -3,6 +3,9 @@ import { addMonths, clampDayToMonth, getPeriodBounds, getPeriodKey, getPeriodRan
 import { cleanDescription } from "@/lib/format";
 import { roundMoney } from "@/lib/utils";
 import { getPeriodSpend, netExpenseByCategory } from "@/lib/finance";
+import type { CoverageSummary } from "@/lib/coverage";
+import { pairRefunds } from "@/lib/refunds";
+import { sameChargeName } from "@/lib/chargeNames";
 
 export interface CategoryTotals {
   needs: number;
@@ -55,53 +58,85 @@ export function withoutHidden<T extends { name: string }>(items: T[], hidden: st
   return hidden.length === 0 ? items : items.filter((i) => !isHiddenName(i.name, hidden));
 }
 
-/**
- * Words that say nothing about who was paid: company suffixes, payment
- * wording and web addresses. "Acme Ltd" and "Gym Ltd" aren't the same charge.
- */
-const COMMON_WORDS = new Set([
-  "ltd", "limited", "inc", "llc", "plc", "gmbh", "the", "and", "for", "from",
-  "payment", "payments", "card", "transfer", "bill", "fee", "fees", "plan",
-  "monthly", "subscription", "www", "com", "net", "org",
-]);
-const nameWords = (s: string) =>
-  new Set((s.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []).filter((w) => !COMMON_WORDS.has(w) && !/^\d+$/.test(w)));
-
-/**
- * Whether two names could be the same charge written differently: a bill the
- * user named "Revolut Metal plan" and the statement's "Metal plan fee". True
- * when they share a distinctive word of 3+ letters (common words such as
- * "ltd" or "plan", and plain numbers, don't count). Still loose on its own,
- * so callers always pair it with the same amount.
- */
-export function sameChargeName(a: string, b: string): boolean {
-  const words = nameWords(a);
-  return [...nameWords(b)].some((w) => words.has(w));
-}
+// Shared with refund pairing; still exported from here for existing callers.
+export { sameChargeName } from "@/lib/chargeNames";
 
 export interface MerchantGroup {
   key: string;
   name: string;
+  /** What was kept: charges less money back from the same place (never below zero). */
   total: number;
+  /** Money back from this place in the same period. */
+  refunded: number;
+  /** Number of charges (refunds not counted). */
   count: number;
-  /** Newest first. */
+  /** Charges and refunds, newest first. */
   transactions: Transaction[];
 }
 
-/** Transactions grouped by merchant, biggest total first. */
-export function groupByMerchant(transactions: Transaction[]): MerchantGroup[] {
+/**
+ * Charges grouped by merchant, biggest first. `refunds` (money back) are netted
+ * against the place they came from, so a purchase refunded in full no longer
+ * ranks as a big spend. A statement refund goes to the purchase it pays back
+ * (refundedPurchase: same amount, on or before it), since shops name refunds
+ * differently ("www.shop*City" / "Refund from Shop"); otherwise to a place of
+ * the same name. Only within the same category, as spending is netted, so the
+ * rows add up to it.
+ *
+ * Pairing looks through `purchases` (all of them, as the categorizer does),
+ * preferring one whose name shares a word with the refund, and
+ * each purchase is paid back once: two €15 refunds go to two €15 purchases. A
+ * refund whose purchase isn't among `charges` (bought last period) stays off
+ * the rows, as does money back with no place here; the caller shows it separately.
+ */
+export function groupByMerchant(charges: Transaction[], refunds: Transaction[] = [], purchases: Transaction[] = charges): MerchantGroup[] {
   const groups = new Map<string, MerchantGroup>();
-  for (const tx of transactions) {
+  for (const tx of charges) {
     const key = merchantKey(tx.description);
-    const group = groups.get(key) ?? { key, name: cleanDescription(tx.description), total: 0, count: 0, transactions: [] };
+    const group = groups.get(key) ?? { key, name: cleanDescription(tx.description), total: 0, refunded: 0, count: 0, transactions: [] };
     group.total += tx.amount;
     group.count += 1;
     group.transactions.push(tx);
     groups.set(key, group);
   }
+  const inCharges = new Set(charges.map((c) => c.id));
+  // The shared pairing (name first, then latest same amount, each purchase
+  // once), kept to the refund's own category, as spending is netted.
+  const pairs = pairRefunds(
+    refunds.filter((r) => r.refund),
+    purchases.filter((p) => p.type === "expense"),
+    (r, p) => p.category === r.category
+  );
+  for (const tx of [...refunds].sort((a, b) => a.date.localeCompare(b.date))) {
+    let group: MerchantGroup | undefined;
+    const paired = pairs.get(tx.id);
+    if (paired) {
+      // Its purchase is outside these rows (an earlier period): it's money back, not this row's.
+      if (!inCharges.has(paired.id)) continue;
+      group = groups.get(merchantKey(paired.description));
+    } else {
+      group = groups.get(merchantKey(tx.description));
+    }
+    if (!group || !group.transactions.some((c) => c.type === "expense" && c.category === tx.category)) continue;
+    group.refunded += tx.amount;
+    group.transactions.push(tx);
+  }
   return [...groups.values()]
-    .map((g) => ({ ...g, total: roundMoney(g.total), transactions: g.transactions.sort((a, b) => b.date.localeCompare(a.date)) }))
+    .map((g) => ({
+      ...g,
+      total: roundMoney(Math.max(0, g.total - g.refunded)),
+      refunded: roundMoney(g.refunded),
+      transactions: g.transactions.sort((a, b) => b.date.localeCompare(a.date)),
+    }))
     .sort((a, b) => b.total - a.total);
+}
+
+/**
+ * Money back that nets against spending: income in a spending category. Not
+ * Uncategorized (pay lands there) and not Savings (moves back from a pocket).
+ */
+export function isRefund(tx: Transaction): boolean {
+  return !tx.excluded && tx.type === "income" && (tx.category === "Needs" || tx.category === "Wants");
 }
 
 export interface Subscription {
@@ -118,6 +153,12 @@ export interface Subscription {
   lastDate: string;
   /** Charged every month (1) or every other month (2). */
   everyMonths: 1 | 2;
+  /**
+   * The category of this place's latest charge, so an expected charge lands in
+   * the same circle: the user's latest choice wins (a gym moved to Needs).
+   * Missing means Wants.
+   */
+  category?: "Needs" | "Wants";
 }
 
 /** What a subscription costs per month, whatever its billing rhythm. */
@@ -172,20 +213,52 @@ export function detectSubscriptions(transactions: Transaction[]): Subscription[]
     if (medianInterval < 20 || medianInterval > 65) continue;
     if (!intervals.every((iv) => Math.abs(iv - medianInterval) <= medianInterval * 0.5)) continue;
 
-    const latest = g.dates.indexOf(dates[dates.length - 1]);
+    // Whether it's a subscription is decided on Wants alone (so rent never is).
+    // Once it is, charges the user later moved to Needs (a gym) carry it on, so
+    // it stays current instead of looking stopped.
+    const later = continuedInNeeds(transactions, key, mid, dates[dates.length - 1]);
+    const all = [
+      ...g.dates.map((date, i) => ({ date, amount: g.amounts[i], category: "Wants" as const })),
+      ...later.map((t) => ({ date: t.date, amount: t.amount, category: "Needs" as const })),
+    ].sort((a, b) => a.date.localeCompare(b.date));
+    const newest = all[all.length - 1];
     subs.push({
       key,
       name: g.name,
-      amount: roundMoney(g.amounts[latest]),
-      total: roundMoney(g.amounts.reduce((s, a) => s + a, 0)),
-      months: g.months.size,
-      firstDate: dates[0],
-      lastDate: dates[dates.length - 1],
+      amount: roundMoney(newest.amount),
+      total: roundMoney(all.reduce((s, c) => s + c.amount, 0)),
+      months: new Set(all.map((c) => c.date.slice(0, 7))).size,
+      firstDate: all[0].date,
+      lastDate: newest.date,
       everyMonths: medianInterval > 35 ? 2 : 1,
+      category: newest.category,
     });
   }
 
   return subs.sort((a, b) => b.months - a.months || b.amount - a.amount);
+}
+
+/**
+ * A subscription's charges after `after` that the user put in Needs: the same
+ * place at about its price (within 15%, as detection allows).
+ */
+function continuedInNeeds(transactions: Transaction[], key: string, price: number, after: string): Transaction[] {
+  return transactions.filter((t) =>
+    !t.excluded && t.type === "expense" && t.category === "Needs" && t.date > after &&
+    Math.abs(t.amount - price) <= Math.max(0.5, price * 0.15) && merchantKey(t.description) === key
+  );
+}
+
+/**
+ * The charges behind a detected subscription, newest first: its Wants charges,
+ * and later ones moved to Needs (see detectSubscriptions).
+ */
+export function subscriptionCharges(sub: Pick<Subscription, "key">, transactions: Transaction[]): Transaction[] {
+  const wants = transactions.filter((t) => !t.excluded && t.type === "expense" && t.category === "Wants" && merchantKey(t.description) === sub.key);
+  if (wants.length === 0) return [];
+  const lastWants = wants.reduce((m, t) => (t.date > m ? t.date : m), wants[0].date);
+  const later = continuedInNeeds(transactions, sub.key, roundMoney(median(wants.map((t) => t.amount))), lastWants);
+  return [...wants, ...later].sort((a, b) => b.date.localeCompare(a.date));
 }
 
 /**
@@ -210,8 +283,9 @@ export interface PeriodInsights {
   comparedToSamePoint: boolean;
 }
 
-/** One pay period's spending, compared with the period before. */
 /**
+ * One pay period's spending, compared with the period before.
+ *
  * `now` is how far this period is known: today, or the statement's last day when
  * statements end earlier. Regular bills are known up to today regardless
  * (`billsNow`), so on last period's side they're cut at today's point too:
@@ -256,4 +330,90 @@ export function buildPeriodInsights(
     prevSpending: roundMoney(prevTotal - prevByCategory.Savings),
     comparedToSamePoint,
   };
+}
+
+/**
+ * A subscription not charged for longer than its rhythm allows (one and a half
+ * of its intervals) before the newest statement day: probably stopped. Judged
+ * against the statements, not today, so a statement not added yet isn't
+ * mistaken for a cancellation.
+ */
+export function isStopped(s: Pick<Subscription, "lastDate" | "everyMonths">, lastStatementDay: string | null): boolean {
+  if (!lastStatementDay) return false;
+  const days = (Date.parse(lastStatementDay) - Date.parse(s.lastDate)) / 86_400_000;
+  return days > s.everyMonths * 30.5 * 1.5;
+}
+
+/**
+ * Subscriptions that aren't already one of the user's bills (same name and
+ * amount), so a charge is never listed, or added to a monthly total, twice.
+ */
+export function withoutBills<T extends Pick<Subscription, "name" | "amount">>(subs: T[], bills: { name: string; amount: number }[]): T[] {
+  return subs.filter((s) => !bills.some((b) => Math.round(b.amount * 100) === Math.round(s.amount * 100) && sameChargeName(b.name, s.name)));
+}
+
+/**
+ * The detected subscriptions the user hid (names in settings.excludedSubscriptions).
+ * Only these go under "Hidden": one left out because it's already a bill was
+ * never hidden, and "Show" couldn't bring it back.
+ */
+export function hiddenSubscriptionNames(
+  all: Pick<Subscription, "name" | "amount">[],
+  excluded: string[],
+  bills: { name: string; amount: number }[] = []
+): string[] {
+  // One hidden and later added as a bill isn't listed either way, so Show couldn't bring it back.
+  return withoutBills(all, bills).filter((s) => isHiddenName(s.name, excluded)).map((s) => s.name);
+}
+
+/** The first day the statements cover: the earliest statement row or covered day. */
+export function firstStatementDay(transactions: { date: string; source: string }[], coverage: CoverageSummary | null): string | null {
+  let first: string | null = coverage?.from ?? null;
+  for (const t of transactions) if (t.source === "statement" && (!first || t.date < first)) first = t.date;
+  return first;
+}
+
+/**
+ * Whether "more/less than last period" is fair. The running period needs a
+ * statement (`noStatement` otherwise: its figure is only bills), and both
+ * periods need full statement cover: no partly imported last period, no gap.
+ */
+export function periodComparison(args: {
+  transactions: { date: string; source: string }[];
+  coverage: CoverageSummary | null;
+  latestStatementDay: string | null;
+  periodKey: string;
+  paydayOfMonth: number;
+  today: string;
+}): { noStatement: boolean; canCompare: boolean } {
+  const { transactions, coverage, latestStatementDay: latest, periodKey, paydayOfMonth, today } = args;
+  const range = getPeriodRange(periodKey, paydayOfMonth);
+  const prev = getPeriodRange(addMonths(periodKey, -1), paydayOfMonth);
+  const running = periodKey === getPeriodKey(today, paydayOfMonth);
+  const noStatement = running && (!latest || latest < range.from);
+  const first = firstStatementDay(transactions, coverage);
+  const prevPartial = !first || first > prev.from;
+  const gap = (coverage?.gaps ?? []).some((g) => g.from <= range.to && g.to >= prev.from);
+  return { noStatement, canCompare: !noStatement && !prevPartial && !gap };
+}
+
+/**
+ * The year the running pay period is keyed in. With payday 31 the period that
+ * runs 31 Dec – 30 Jan belongs to December's year, so most of January opens
+ * on the old year, where the spending is.
+ */
+export function yearOfPayPeriod(today: string, paydayOfMonth: number): number {
+  return Number(getPeriodKey(today, paydayOfMonth).slice(0, 4));
+}
+
+/**
+ * When the statements start partway through `year`'s pay periods, that first
+ * day ("since 24 May"), so a year total isn't read as the full year. Null when
+ * the data covers the year from its start, or starts after it.
+ */
+export function yearDataStart(firstDay: string | null, year: number, paydayOfMonth: number): string | null {
+  if (!firstDay) return null;
+  const from = getPeriodRange(`${year}-01`, paydayOfMonth).from;
+  const to = getPeriodRange(`${year}-12`, paydayOfMonth).to;
+  return firstDay > from && firstDay <= to ? firstDay : null;
 }

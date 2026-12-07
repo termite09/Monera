@@ -294,3 +294,19 @@ describe("isHiddenName", () => {
     expect(isHiddenName("Corner Shop", [])).toBe(false);
   });
 });
+
+describe("subscriptions that stopped, and bills", () => {
+  it("counts one as stopped once it's missed one and a half of its charges", async () => {
+    const { isStopped } = await import("@/lib/insights");
+    expect(isStopped({ lastDate: "2026-04-01", everyMonths: 1 }, "2026-06-14")).toBe(true);
+    expect(isStopped({ lastDate: "2026-05-20", everyMonths: 1 }, "2026-06-14")).toBe(false);
+    expect(isStopped({ lastDate: "2026-04-20", everyMonths: 2 }, "2026-06-14")).toBe(false);
+    expect(isStopped({ lastDate: "2026-01-01", everyMonths: 1 }, null)).toBe(false);
+  });
+
+  it("drops a subscription that's already one of the user's bills", async () => {
+    const { withoutBills } = await import("@/lib/insights");
+    const subs = [{ name: "Netflix", amount: 12.99 }, { name: "Spotify", amount: 10.99 }];
+    expect(withoutBills(subs, [{ name: "Netflix plan", amount: 12.99 }]).map((s) => s.name)).toEqual(["Spotify"]);
+  });
+});

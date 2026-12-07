@@ -1,7 +1,7 @@
 import { Transaction, ParsedCSV } from "@/types";
 import { parseRevolutCSV, isRevolutHeader } from "./revolut";
 import { detectDateOrder, parseStatementDate } from "./dates";
-import { splitCsvLine, csvLines, parseMoney } from "./csv";
+import { splitCsvLine, csvLines, parseMoney, isAccountingNegative } from "./csv";
 import { occurrenceId } from "@/lib/utils";
 
 // Find the first header index whose name contains any of the candidates
@@ -25,6 +25,9 @@ function currencyOf(amountHeader: string, amounts: string[]): string {
   for (const a of amounts) for (const [sym, iso] of Object.entries(symbols)) if (a.includes(sym)) return iso;
   return "EUR";
 }
+
+/** Dates earlier versions could read: ids of those rows must never move. */
+const READ_BEFORE = /^(\d{4}-\d{2}-\d{2}|\d{2}[/-]\d{2}[/-]\d{4})/;
 
 /**
  * Generic CSV parser for non-Revolut exports. Auto-detects the date,
@@ -51,13 +54,16 @@ function parseGenericCSV(lines: string[]): ParsedCSV {
   const order = detectDateOrder(rows.map((v) => v[dateIdx] ?? ""));
   const fileCurrency = currencyOf(headers[amountIdx >= 0 ? amountIdx : debitIdx >= 0 ? debitIdx : creditIdx] ?? "", rows.map((v) => v[amountIdx >= 0 ? amountIdx : debitIdx >= 0 ? debitIdx : creditIdx] ?? ""));
 
-  const transactions: Transaction[] = [];
-  const counts = new Map<string, number>();
-  for (const v of rows) {
-    if (v.length < headers.length) continue;
+  const read: { tx: Omit<Transaction, "id">; dedupKey: string; readBefore: boolean }[] = [];
+  // Rows that look like transactions but can't be read are listed as errors, so
+  // the preview says how many were skipped instead of losing them quietly. Rows
+  // with neither a date nor an amount (a blank line, a closing balance note) aren't.
+  rows.forEach((v, n) => {
+    if (v.length < headers.length) return;
+    const row = n + 1;
+    const rawDate = v[dateIdx] ?? "";
 
-    const date = parseStatementDate(v[dateIdx], order);
-    if (!date) continue;
+    const date = parseStatementDate(rawDate, order);
 
     let amount = NaN;
     // Many banks fill both columns, writing 0.00 in the one not used, so a
@@ -69,7 +75,18 @@ function parseGenericCSV(lines: string[]): ParsedCSV {
     if (amountIdx >= 0 && v[amountIdx]) amount = parseMoney(v[amountIdx]);
     else if (!isNaN(nonZero(debitIdx))) amount = -nonZero(debitIdx);
     else if (!isNaN(nonZero(creditIdx))) amount = nonZero(creditIdx);
-    if (isNaN(amount) || amount === 0) continue;
+    // What's in the amount columns, for the error; a 0.00 in both is just an empty row.
+    const amountText = [amountIdx, debitIdx, creditIdx].map((i) => (i >= 0 ? (v[i] ?? "").trim() : "")).find(Boolean) ?? "";
+
+    if (!date) {
+      if (rawDate.trim() || amountText) errors.push(`Row ${row}: Could not read the date "${rawDate}"`);
+      return;
+    }
+    if (isNaN(amount)) {
+      if (amountText && isNaN(parseMoney(amountText))) errors.push(`Row ${row}: Could not read the amount "${amountText}"`);
+      return;
+    }
+    if (amount === 0) return;
 
     const description = (descIdx >= 0 ? v[descIdx] : "") || "Unknown";
     const columnCurrency = currencyIdx >= 0 ? v[currencyIdx] : "";
@@ -77,10 +94,11 @@ function parseGenericCSV(lines: string[]): ParsedCSV {
     // The id is built exactly as before this file's date order and currency were
     // worked out (each date read on its own, EUR when there's no currency
     // column), so changes saved against these rows keep applying.
-    const dedupKey = `${parseStatementDate(v[dateIdx]) ?? date}|${description}|${amount}|${columnCurrency || "EUR"}`;
+    // "(12.50)" and "12.50-" used to read as positive, so their ids keep that sign.
+    const idAmount = amountIdx >= 0 && v[amountIdx] && isAccountingNegative(v[amountIdx]) ? -amount : amount;
+    const dedupKey = `${parseStatementDate(v[dateIdx]) ?? date}|${description}|${idAmount}|${columnCurrency || "EUR"}`;
 
-    transactions.push({
-      id: occurrenceId(dedupKey, counts),
+    read.push({ dedupKey, readBefore: READ_BEFORE.test(rawDate), tx: {
       date,
       description,
       amount: Math.abs(amount),
@@ -90,8 +108,17 @@ function parseGenericCSV(lines: string[]): ParsedCSV {
       source: "statement",
       categorySource: "auto",
       excluded: false,
-    });
+    } });
+  });
+
+  // Ids go first to rows earlier versions could read, so a row read for the
+  // first time (an unpadded date) never takes an existing row's id.
+  const counts = new Map<string, number>();
+  const ids = new Map<number, string>();
+  for (const pass of [true, false]) {
+    read.forEach((r, n) => { if (r.readBefore === pass) ids.set(n, occurrenceId(r.dedupKey, counts)); });
   }
+  const transactions: Transaction[] = read.map((r, n) => ({ id: ids.get(n)!, ...r.tx }));
 
   return { transactions, errors };
 }

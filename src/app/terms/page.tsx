@@ -1,15 +1,38 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 
-export const metadata = {
+const DESCRIPTION =
+  "The terms for using Monera, a free, open-source budgeting app for Revolut that keeps your data in your own Google Drive.";
+
+// Its own description and share preview, not the home page's. openGraph and
+// twitter replace the root layout's whole object, so the shared fields repeat.
+export const metadata: Metadata = {
   title: "Terms of Service",
+  description: DESCRIPTION,
+  alternates: { canonical: "/terms" },
+  openGraph: {
+    type: "website",
+    siteName: "Monera",
+    locale: "en_US",
+    url: "/terms",
+    title: "Terms of Service · Monera",
+    description: DESCRIPTION,
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Terms of Service · Monera",
+    description: DESCRIPTION,
+  },
 };
 
 export default function TermsPage() {
   return (
     <div className="min-h-screen bg-background px-6 py-16">
       <div className="max-w-2xl mx-auto">
-        <Link href="/login" className="tap-area text-xs text-muted-foreground hover:text-foreground mb-10 inline-block">
-          ← Back
+        {/* Reached from the home page and the sign-in screen: home suits both
+            ("/" sends a signed-in visitor on to the dashboard). */}
+        <Link href="/" className="tap-area text-xs text-muted-foreground hover:text-foreground mb-10 inline-block">
+          ← Monera home
         </Link>
 
         <h1 className="text-3xl font-serif text-foreground mb-2">Terms of Service</h1>

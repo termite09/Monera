@@ -1,20 +1,22 @@
 "use client";
 
-import { useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Plus, X } from "lucide-react";
+import { cn } from "@/lib/utils";
 
-function KeywordEditor({ label, hint, placeholder, keywords, onChange }: {
+function KeywordEditor({ label, hint, placeholder, keywords, onChange, draft, setDraft }: {
   label: string;
   hint: string;
   placeholder: string;
   keywords: string[];
   onChange: (next: string[]) => void;
+  /** What's typed but not added yet: the form counts it, and Save adds it. */
+  draft: string;
+  setDraft: (v: string) => void;
 }) {
-  const [draft, setDraft] = useState("");
 
   const add = () => {
     const kw = draft.trim().toLowerCase();
@@ -71,7 +73,9 @@ function KeywordEditor({ label, hint, placeholder, keywords, onChange }: {
 }
 
 /** The keyword lists that tell Monera which payments are pay, own transfers and savings moves. Saved by the Basics form. */
-export function RecognisingPay({ salary, setSalary, selfTransfer, setSelfTransfer, savingsVault, setSavingsVault, repayments, setRepayments }: {
+type Drafts = { salary: string; selfTransfer: string; savingsVault: string };
+
+export function RecognisingPay({ salary, setSalary, selfTransfer, setSelfTransfer, savingsVault, setSavingsVault, repayments, setRepayments, payKnown, drafts, setDrafts }: {
   salary: string[];
   setSalary: (v: string[]) => void;
   selfTransfer: string[];
@@ -80,13 +84,17 @@ export function RecognisingPay({ salary, setSalary, selfTransfer, setSelfTransfe
   setSavingsVault: (v: string[]) => void;
   repayments: boolean;
   setRepayments: (v: boolean) => void;
+  /** Pay can be told apart: a pay keyword, or the pay amount under Basics. */
+  payKnown: boolean;
+  drafts: Drafts;
+  setDrafts: (update: (d: Drafts) => Drafts) => void;
 }) {
+  const draftFor = (key: keyof Drafts) => ({ draft: drafts[key], setDraft: (v: string) => setDrafts((d) => ({ ...d, [key]: v })) });
+  // Switching it on needs pay to be recognisable, or pay would be taken for a
+  // friend's share. Already on, it can always be switched off.
+  const canTurnOn = payKnown || repayments;
   return (
-    <section aria-labelledby="recognising-pay" className="flex flex-col gap-4 pt-2">
-      <div>
-        <h2 id="recognising-pay" className="text-xl font-semibold tracking-[-0.01em] text-foreground">Recognising your pay</h2>
-        <p className="text-sm text-muted-foreground mt-0.5 max-w-[65ch]">So nothing is counted twice.</p>
-      </div>
+    <section aria-label="How Monera reads your statement" className="flex flex-col gap-4">
 
       <KeywordEditor
         label="Pay keywords"
@@ -94,6 +102,7 @@ export function RecognisingPay({ salary, setSalary, selfTransfer, setSelfTransfe
         placeholder="e.g. employer name"
         keywords={salary}
         onChange={setSalary}
+        {...draftFor("salary")}
       />
       <KeywordEditor
         label="Your own transfers"
@@ -101,6 +110,7 @@ export function RecognisingPay({ salary, setSalary, selfTransfer, setSelfTransfe
         placeholder="e.g. your full name"
         keywords={selfTransfer}
         onChange={setSelfTransfer}
+        {...draftFor("selfTransfer")}
       />
       <KeywordEditor
         label="Savings and investments"
@@ -108,21 +118,26 @@ export function RecognisingPay({ salary, setSalary, selfTransfer, setSelfTransfe
         placeholder="e.g. eur savings"
         keywords={savingsVault}
         onChange={setSavingsVault}
+        {...draftFor("savingsVault")}
       />
       <Card>
         <CardContent className="px-4 py-4">
-          <label className="flex items-start gap-3 cursor-pointer">
+          <label className={cn("flex items-start gap-3", canTurnOn ? "cursor-pointer" : "cursor-not-allowed")}>
             <input
               type="checkbox"
               checked={repayments}
+              disabled={!canTurnOn}
+              aria-describedby="repayments-hint"
               onChange={(e) => setRepayments(e.target.checked)}
-              className="size-4 mt-1 shrink-0 cursor-pointer accent-primary"
+              className="size-4 mt-1 shrink-0 cursor-pointer accent-primary disabled:cursor-not-allowed"
             />
             <span>
               <span className="block text-base font-semibold text-foreground">Money from friends pays back my spending</span>
-              <span className="block text-xs text-muted-foreground mt-0.5 max-w-[65ch]">
+              <span id="repayments-hint" className="block text-xs text-muted-foreground mt-0.5 max-w-[65ch]">
                 When someone sends you their share of a bill, it takes that off your spending instead of counting as income.
-                Your pay is still recognised by your pay keywords, so add them first if your pay arrives in this account.
+                {canTurnOn
+                  ? " Your pay is still recognised by your pay keywords and pay amount."
+                  : " First add your pay amount above or a pay keyword, so your pay is never taken for a friend's share."}
               </span>
             </span>
           </label>

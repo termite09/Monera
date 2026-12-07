@@ -43,3 +43,13 @@ describe("partnersStillCounted", () => {
     expect(partnersStillCounted([unrelated], all)).toEqual([]);
   });
 });
+
+describe("refunds in another currency", () => {
+  it("never pair with a purchase in a different currency of the same face value", async () => {
+    const { refundedPurchase } = await import("@/lib/refunds");
+    const base = { description: "x", category: "Needs" as const, source: "statement" as const, categorySource: "auto" as const, excluded: false };
+    const gbpPurchase = { ...base, id: "p", date: "2026-06-01", amount: 20, type: "expense" as const, currency: "GBP" };
+    const eurRefund = { ...base, id: "r", date: "2026-06-03", amount: 20, type: "income" as const, currency: "EUR", refund: true };
+    expect(refundedPurchase(eurRefund, [gbpPurchase])).toBeUndefined();
+  });
+});

@@ -93,3 +93,25 @@ describe("a pay keyword that would be too broad", () => {
     expect(payKeywordFor("Transfer from 44213378")).toBe("transfer from 44213378");
   });
 });
+
+describe("pay keywords with a reference in the middle", () => {
+  it("still match next month when the changing part sits between the words", async () => {
+    const { payKeywordFor, matchesPayKeyword } = await import("@/lib/earlyPay");
+    const keyword = payKeywordFor("ACME 05/2026 SALARY");
+    expect(keyword).toBe("acme salary");
+    expect(matchesPayKeyword({ description: "ACME 06/2026 SALARY" }, [keyword])).toBe(true);
+  });
+
+  it("drop month names too", async () => {
+    const { payKeywordFor, matchesPayKeyword } = await import("@/lib/earlyPay");
+    const keyword = payKeywordFor("Salary May Northwind");
+    expect(keyword).toBe("salary northwind");
+    expect(matchesPayKeyword({ description: "Salary June Northwind" }, [keyword])).toBe(true);
+  });
+
+  it("don't match when the words come in another order or one is missing", async () => {
+    const { matchesPayKeyword } = await import("@/lib/earlyPay");
+    expect(matchesPayKeyword({ description: "Salary refund ACME" }, ["acme salary"])).toBe(false);
+    expect(matchesPayKeyword({ description: "ACME store" }, ["acme salary"])).toBe(false);
+  });
+});

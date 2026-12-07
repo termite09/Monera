@@ -4,8 +4,8 @@ import { SheetTotal } from "./SheetTotal";
 import { formatCurrency, formatDate, cleanDescription } from "@/lib/format";
 
 interface Props {
-  /** The period's income, as the Income card shows it. */
-  total: number;
+  /** The period's income, as the Income card shows it; null when a period that ended has no statement. */
+  total: number | null;
   /** Pay the user told us to expect (Basics, or a Period override). */
   salaryBasis: number;
   /** True when the pay deposit was found in the statement (it replaces salaryBasis). */
@@ -30,7 +30,8 @@ export function IncomeSheet({ total, salaryBasis, salaryFromStatement, salaryTxI
       </SheetHeader>
       <SheetTotal amount={total} />
       <div className="flex-1 overflow-y-auto min-h-0">
-        {!salaryFromStatement && salaryBasis > 0 && (
+        {/* A period that ended with no statement: there's no pay still to come. */}
+        {total !== null && !salaryFromStatement && salaryBasis > 0 && (
           <div className="flex items-center gap-3 py-1.5 border-b border-border mb-0.5">
             <div className="flex-1 min-w-0">
               <p className="text-sm font-medium text-foreground">Expected pay</p>
@@ -44,7 +45,9 @@ export function IncomeSheet({ total, salaryBasis, salaryFromStatement, salaryTxI
           </div>
         )}
         {deposits.length === 0 ? (
-          <p className="text-sm text-muted-foreground py-2 text-center">No money in from your statement this period yet.</p>
+          <p className="text-sm text-muted-foreground py-2 text-center">
+            {total === null ? "No statement covers this pay period." : "No money in from your statement this period yet."}
+          </p>
         ) : (
           <ul className="divide-y divide-border">
             {deposits.map((tx) => (

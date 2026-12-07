@@ -1,74 +1,150 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Separator } from "@/components/ui/separator";
 import { ordinal, getDisplayCurrency } from "@/lib/format";
 import { useSaveStatus } from "@/hooks/useSaveStatus";
 import type { Settings } from "@/types";
 import { applyListChange } from "@/lib/utils";
 import type { SettingsChange } from "@/hooks/useSettings";
 import { RecognisingPay } from "./RecognisingPay";
+import { ChevronDown } from "lucide-react";
 import { SaveButton } from "./SaveButton";
+import { sayNotSaved } from "./saveFailed";
 import { BudgetSplitFields, fromSplitDraft, splitTotal, toSplitDraft } from "./BudgetSplitFields";
 
 const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((v, i) => v === b[i]);
 const incomeText = (n: number | undefined) => (n ? String(n) : "");
+const sameSplit = (a: ReturnType<typeof toSplitDraft>, b: ReturnType<typeof toSplitDraft>) =>
+  a.needs === b.needs && a.wants === b.wants && a.savings === b.savings;
+/** A keyword typed but not added yet, ready to join its list. */
+const pending = (draft: string) => draft.trim().toLowerCase();
+const withPending = (list: string[], draft: string) => (pending(draft) && !list.includes(pending(draft)) ? [...list, pending(draft)] : list);
 
-/** Basics: payday, standing pay, budget split and the keywords that recognise pay. Mount with a `key` to reset. */
+/** What the form was opened with (or last saved): what "Unsaved changes" and a save's edit are worked out against. */
+function baseOf(settings: Settings) {
+  return {
+    payday: String(settings.paydayOfMonth),
+    income: incomeText(settings.defaultIncome),
+    split: toSplitDraft(settings.defaultBudgetRule),
+    salary: settings.salaryKeywords,
+    selfTransfer: settings.selfTransferKeywords,
+    savingsVault: settings.savingsVaultKeywords,
+    repayments: settings.repaymentsReduceSpending ?? false,
+  };
+}
+
+/**
+ * Basics: payday, standing pay, budget split and the keywords that recognise pay.
+ * When the saved settings change (a save, another device) while nothing is
+ * being edited, it shows the new values, so it's never stale.
+ */
 export function DefaultsForm({ settings, updateSettings, onDirtyChange }: {
   settings: Settings;
   updateSettings: (change: SettingsChange) => Promise<void>;
   onDirtyChange?: (dirty: boolean) => void;
 }) {
-  const [payday, setPayday] = useState(String(settings.paydayOfMonth));
-  const [split, setSplit] = useState(() => toSplitDraft(settings.defaultBudgetRule));
-  const [defaultIncome, setDefaultIncome] = useState(incomeText(settings.defaultIncome));
-  const [salary, setSalary] = useState(settings.salaryKeywords);
-  const [selfTransfer, setSelfTransfer] = useState(settings.selfTransferKeywords);
-  const [savingsVault, setSavingsVault] = useState(settings.savingsVaultKeywords);
-  const [repayments, setRepayments] = useState(settings.repaymentsReduceSpending ?? false);
+  const [base, setBase] = useState(() => baseOf(settings));
+  const [payday, setPayday] = useState(base.payday);
+  const [split, setSplit] = useState(base.split);
+  const [defaultIncome, setDefaultIncome] = useState(base.income);
+  const [salary, setSalary] = useState(base.salary);
+  const [selfTransfer, setSelfTransfer] = useState(base.selfTransfer);
+  const [savingsVault, setSavingsVault] = useState(base.savingsVault);
+  const [repayments, setRepayments] = useState(base.repayments);
+  // Keywords typed but not added yet still count: Save adds them.
+  const [drafts, setDrafts] = useState({ salary: "", selfTransfer: "", savingsVault: "" });
   const { status, run } = useSaveStatus();
-  // The keyword lists as this form loaded or last saved them: what a save's edit
-  // is worked out against. Not the live settings, which reload in the background
-  // and can hold keywords added elsewhere since (removing those would be wrong).
-  const [base, setBase] = useState({ salary: settings.salaryKeywords, selfTransfer: settings.selfTransferKeywords, savingsVault: settings.savingsVaultKeywords });
 
-  const paydayNum = Math.min(31, Math.max(1, parseInt(payday, 10) || 1));
+  const paydayValue = parseInt(payday, 10);
+  const paydayValid = /^\d+$/.test(payday.trim()) && paydayValue >= 1 && paydayValue <= 31;
+  const paydayNum = paydayValid ? paydayValue : Math.min(31, Math.max(1, paydayValue || 1));
   const total = splitTotal(split);
-  const savedSplit = toSplitDraft(settings.defaultBudgetRule);
-  const dirty =
-    payday !== String(settings.paydayOfMonth) ||
-    split.needs !== savedSplit.needs || split.wants !== savedSplit.wants || split.savings !== savedSplit.savings ||
-    defaultIncome !== incomeText(settings.defaultIncome) ||
-    !sameList(salary, base.salary) ||
-    !sameList(selfTransfer, base.selfTransfer) ||
-    !sameList(savingsVault, base.savingsVault) ||
-    repayments !== (settings.repaymentsReduceSpending ?? false);
+  const payKnown =
+    withPending(salary, drafts.salary).length > 0 ||
+    (parseFloat(defaultIncome) || 0) > 0 ||
+    Object.values(settings.monthlyBudgets ?? {}).some((b) => (b.income ?? 0) > 0);
+  // Money from friends needs pay to be recognisable, or pay would be taken for a friend's share.
+  const friendsBlocked = repayments && !payKnown;
+
+  const changed = {
+    payday: payday !== base.payday,
+    income: defaultIncome !== base.income,
+    split: !sameSplit(split, base.split),
+    salary: !sameList(withPending(salary, drafts.salary), base.salary),
+    selfTransfer: !sameList(withPending(selfTransfer, drafts.selfTransfer), base.selfTransfer),
+    savingsVault: !sameList(withPending(savingsVault, drafts.savingsVault), base.savingsVault),
+    repayments: repayments !== base.repayments,
+  };
+  const dirty = Object.values(changed).some(Boolean);
+
+  // Nothing edited, but the saved values moved on: show them (React's "adjust
+  // state while rendering" pattern, so there's no flash of the old values).
+  const live = baseOf(settings);
+  if (!dirty && JSON.stringify(live) !== JSON.stringify(base)) {
+    setBase(live);
+    setPayday(live.payday);
+    setDefaultIncome(live.income);
+    setSplit(live.split);
+    setSalary(live.salary);
+    setSelfTransfer(live.selfTransfer);
+    setSavingsVault(live.savingsVault);
+    setRepayments(live.repayments);
+  }
+  const canSave = dirty && total === 100 && paydayValid && !friendsBlocked;
+
+  const describe = (words: string[], label: string) =>
+    words.length === 0 ? null : `${label}: ${words.length <= 2 ? words.join(", ") : `${words.length} words`}`;
+  const readingSummary =
+    [
+      describe(salary, "Pay"),
+      describe(savingsVault, "Savings"),
+      describe(selfTransfer, "Own transfers"),
+      repayments ? "Money from friends: on" : null,
+    ].filter(Boolean).join(" · ") || "Nothing set yet";
 
   const handleSave = () => {
-    if (total !== 100) return;
+    if (!canSave) return;
+    const lists = {
+      salary: withPending(salary, drafts.salary),
+      selfTransfer: withPending(selfTransfer, drafts.selfTransfer),
+      savingsVault: withPending(savingsVault, drafts.savingsVault),
+    };
     let saved: Settings | null = null;
+    // What was sent: a field typed into while the save was on its way keeps what was typed.
+    const sent = { payday, defaultIncome, split, salary, selfTransfer, savingsVault, repayments, drafts };
+    const keepTyped = <T,>(was: T, done: T) => (now: T) => (now === was ? done : now);
     run(() =>
-      // Keyword lists save as this form's edit applied to the latest copy, so
-      // keywords added elsewhere meanwhile (e.g. "Is this your pay?") are kept.
+      // Only what was changed here is written, onto Drive's latest copy: a change
+      // made on another device meanwhile (pay, payday, a keyword) is kept.
       updateSettings((s) => (saved = {
         ...s,
-        paydayOfMonth: paydayNum,
-        defaultIncome: Math.max(0, parseFloat(defaultIncome) || 0),
-        defaultBudgetRule: fromSplitDraft(split),
-        salaryKeywords: applyListChange(s.salaryKeywords, base.salary, salary),
-        selfTransferKeywords: applyListChange(s.selfTransferKeywords, base.selfTransfer, selfTransfer),
-        savingsVaultKeywords: applyListChange(s.savingsVaultKeywords, base.savingsVault, savingsVault),
-        repaymentsReduceSpending: repayments,
+        ...(changed.payday && { paydayOfMonth: paydayNum }),
+        ...(changed.income && { defaultIncome: Math.max(0, parseFloat(defaultIncome) || 0) }),
+        ...(changed.split && { defaultBudgetRule: fromSplitDraft(split) }),
+        salaryKeywords: applyListChange(s.salaryKeywords, base.salary, lists.salary),
+        selfTransferKeywords: applyListChange(s.selfTransferKeywords, base.selfTransfer, lists.selfTransfer),
+        savingsVaultKeywords: applyListChange(s.savingsVaultKeywords, base.savingsVault, lists.savingsVault),
+        ...(changed.repayments && { repaymentsReduceSpending: repayments }),
       })).then(() => {
-        // Show the lists as saved: they can include keywords added elsewhere meanwhile.
-        const done = saved ?? settings;
-        setSalary(done.salaryKeywords);
-        setSelfTransfer(done.selfTransferKeywords);
-        setSavingsVault(done.savingsVaultKeywords);
-        setBase({ salary: done.salaryKeywords, selfTransfer: done.selfTransferKeywords, savingsVault: done.savingsVaultKeywords });
+        // Show what was saved (it can include changes made elsewhere); nothing is unsaved now.
+        const done = baseOf(saved ?? settings);
+        setSalary(keepTyped(sent.salary, done.salary));
+        setSelfTransfer(keepTyped(sent.selfTransfer, done.selfTransfer));
+        setSavingsVault(keepTyped(sent.savingsVault, done.savingsVault));
+        setDrafts(keepTyped(sent.drafts, { salary: "", selfTransfer: "", savingsVault: "" }));
+        setPayday(keepTyped(sent.payday, done.payday));
+        setDefaultIncome(keepTyped(sent.defaultIncome, done.income));
+        setSplit(keepTyped(sent.split, done.split));
+        setRepayments(keepTyped(sent.repayments, done.repayments));
+        setBase(done);
+      }, (err) => {
+        // What was typed stays, so Save can simply be pressed again.
+        sayNotSaved(err);
+        throw err;
       })
     );
   };
@@ -86,58 +162,66 @@ export function DefaultsForm({ settings, updateSettings, onDirtyChange }: {
         <p className="text-sm text-muted-foreground mt-0.5 max-w-[65ch]">Used for every pay period, unless you change one under Period.</p>
       </div>
 
+      {/* Payday, pay and split: what everyone sets, in one card. */}
       <Card>
-        <CardHeader className="pb-3 pt-4 px-4">
-          <CardTitle className="text-lg font-semibold text-foreground"><h3>Payday</h3></CardTitle>
-        </CardHeader>
-        <CardContent className="px-4 pb-4 flex flex-col gap-1.5">
-          <Label htmlFor="payday">Day of the month you get paid</Label>
-          <Input id="payday" type="number" inputMode="numeric" min={1} max={31} value={payday} onChange={(e) => setPayday(e.target.value)} placeholder="e.g. 24" className="h-11 max-w-48" />
-          <p className="text-xs text-muted-foreground max-w-[65ch]">
-            Each pay period starts on the {ordinal(paydayNum)}{paydayNum > 28 ? ", or the last day of shorter months" : ""}.
-          </p>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader className="pb-3 pt-4 px-4">
-          <CardTitle className="text-lg font-semibold text-foreground"><h3>Your pay</h3></CardTitle>
-        </CardHeader>
-        <CardContent className="px-4 pb-4 flex flex-col gap-1.5">
-          <Label htmlFor="default-income">Pay per period ({getDisplayCurrency().trim()})</Label>
-          <Input
-            id="default-income"
-            type="number"
-            min={0}
-            inputMode="decimal"
-            value={defaultIncome}
-            onChange={(e) => setDefaultIncome(e.target.value)}
-            placeholder="e.g. 2000"
-            className="h-11 max-w-48 font-mono tabular-nums"
-          />
-          <p className="text-xs text-muted-foreground max-w-[65ch]">
-            Used until your statement shows your pay.
-          </p>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader className="pb-3 pt-4 px-4">
-          <CardTitle className="text-lg font-semibold text-foreground"><h3>Budget split</h3></CardTitle>
-        </CardHeader>
-        <CardContent className="px-4 pb-4 flex flex-col gap-3">
+        <CardContent className="px-4 py-4 flex flex-col gap-4">
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="payday">Payday (day of the month)</Label>
+            <Input
+              id="payday" type="number" inputMode="numeric" min={1} max={31} value={payday}
+              onChange={(e) => setPayday(e.target.value)} placeholder="e.g. 24"
+              aria-invalid={!paydayValid} aria-describedby="payday-hint"
+              className="h-11 max-w-48"
+            />
+            <p id="payday-hint" className={paydayValid ? "text-xs text-muted-foreground" : "text-xs text-destructive"}>
+              {paydayValid
+                ? `Each pay period starts on the ${ordinal(paydayNum)}${paydayNum > 28 ? ", or the last day of shorter months" : ""}.`
+                : "Enter a day from 1 to 31."}
+            </p>
+          </div>
+          <Separator />
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="default-income">Pay per period ({getDisplayCurrency().trim()})</Label>
+            <Input
+              id="default-income" type="number" min={0} inputMode="decimal" value={defaultIncome}
+              onChange={(e) => setDefaultIncome(e.target.value)} placeholder="e.g. 2000"
+              aria-describedby="income-hint"
+              className="h-11 max-w-48 font-mono tabular-nums"
+            />
+            <p id="income-hint" className="text-xs text-muted-foreground">Used until your statement shows your pay.</p>
+          </div>
+          <Separator />
           <BudgetSplitFields idPrefix="basics" value={split} onChange={setSplit} showHints />
         </CardContent>
       </Card>
 
-      <RecognisingPay
-        salary={salary} setSalary={setSalary}
-        selfTransfer={selfTransfer} setSelfTransfer={setSelfTransfer}
-        savingsVault={savingsVault} setSavingsVault={setSavingsVault}
-        repayments={repayments} setRepayments={setRepayments}
-      />
+      {/* Most people never need these, so they're folded away, with what's set shown on the fold. */}
+      <details className="group">
+        <summary className="flex items-center justify-between gap-3 cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden rounded-xl border border-border bg-card px-4 py-3 hover:bg-secondary/50 transition-colors">
+          <span className="min-w-0">
+            <span className="block text-base font-semibold text-foreground">How Monera reads your statement</span>
+            <span className="block text-xs text-muted-foreground mt-0.5 truncate">{readingSummary}</span>
+          </span>
+          <ChevronDown size={18} className="shrink-0 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden />
+        </summary>
+        <div className="mt-4">
+          <RecognisingPay
+            salary={salary} setSalary={setSalary}
+            selfTransfer={selfTransfer} setSelfTransfer={setSelfTransfer}
+            savingsVault={savingsVault} setSavingsVault={setSavingsVault}
+            repayments={repayments} setRepayments={setRepayments}
+            payKnown={payKnown}
+            drafts={drafts} setDrafts={setDrafts}
+          />
+        </div>
+      </details>
 
-      <SaveButton status={status} onClick={handleSave} dirty={dirty} disabled={!dirty || total !== 100} />
+      {friendsBlocked && (
+        <p className="text-sm text-destructive" role="alert">
+          Money from friends needs your pay amount or a pay keyword, so your pay is never taken for a friend&apos;s share.
+        </p>
+      )}
+      <SaveButton status={status} onClick={handleSave} dirty={dirty} disabled={!canSave} />
     </div>
   );
 }

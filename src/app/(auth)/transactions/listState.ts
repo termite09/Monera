@@ -42,17 +42,53 @@ export function saveFilters(filters: Filters): void {
   try { sessionStorage.setItem(FILTER_KEY, JSON.stringify(filters)); } catch { /* storage blocked */ }
 }
 
-/** Expenses and Savings are kept apart: moving money to savings isn't spending. */
+/**
+ * Expenses and Savings are kept apart: moving money to savings isn't spending.
+ * Money back for a purchase (a refund, or a friend's share when that option is
+ * on) carries the purchase's category and is listed with it, so the list adds
+ * up to the same Spent as the dashboard. Other money in (pay) is only Income.
+ */
 export function inList(t: Transaction, list: ListType): boolean {
   if (list === "all") return true;
-  if (list === "income") return t.type === "income";
-  if (t.type === "income") return false;
+  if (list === "income") return t.type === "income" && t.category === "Uncategorized";
+  if (t.type === "income" && t.category === "Uncategorized") return false;
   return list === "savings" ? t.category === "Savings" : t.category !== "Savings";
+}
+
+/** A search matches the name as it's shown on the row (no "•", single spaces), or the notes. `query` is lower case. */
+export function matchesSearch(t: Transaction, query: string): boolean {
+  if (!query) return true;
+  return cleanDescription(t.description).toLowerCase().includes(query) || (t.notes ?? "").toLowerCase().includes(query);
+}
+
+/**
+ * Where a search that found nothing on screen does find something: in all
+ * categories of the same list (when a category is picked), or else in another
+ * list. `rows` are everything in the dates; `query` is lower case. Undefined
+ * when there's nowhere else to look, so the dates are the honest answer.
+ */
+export function searchElsewhere(
+  rows: Transaction[], query: string, category: CategoryFilter, list: ListType
+): { count: number; list: ListType; allCategories: boolean } | undefined {
+  if (!query) return undefined;
+  const hits = rows.filter((t) => matchesSearch(t, query));
+  if (category !== "All") {
+    const count = hits.filter((t) => inList(t, list)).length;
+    if (count > 0) return { count, list, allCategories: true };
+  }
+  if (list === "all") return undefined;
+  const others = (["expense", "income", "savings"] as const).filter((l) => l !== list);
+  for (const other of others) {
+    const count = hits.filter((t) => inList(t, other)).length;
+    if (count > 0) return { count, list: other, allCategories: false };
+  }
+  return undefined;
 }
 
 export const compareBy: Record<SortField, (a: Transaction, b: Transaction) => number> = {
   date: (a, b) => a.date.localeCompare(b.date),
-  description: (a, b) => a.description.localeCompare(b.description),
+  // By the name as it's shown on the row, so a "•" or a doubled space can't put rows out of order.
+  description: (a, b) => cleanDescription(a.description).localeCompare(cleanDescription(b.description)),
   amount: (a, b) => a.amount - b.amount,
   category: (a, b) => a.category.localeCompare(b.category),
 };
@@ -87,20 +123,36 @@ function csvCell(value: string): string {
   return /[",\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }
 
-/** Downloads `rows` as a CSV file named `filename`. */
-export function downloadCsv(rows: Transaction[], filename: string): void {
-  const lines = [
-    "Date,Description,Category,Amount,Notes,Left out",
+/** What a row is, in words: money out, money back for a purchase, or money in. */
+function rowType(t: Transaction): string {
+  if (t.type === "expense") return "Expense";
+  if (t.refund) return "Refund";
+  return t.category === "Uncategorized" ? "Income" : "Money back";
+}
+
+/**
+ * The CSV text for `rows`. Refunds and money back keep the category they're
+ * netted against, so adding up a category matches the totals on screen.
+ */
+export function csvText(rows: Transaction[]): string {
+  return [
+    "Date,Description,Type,Category,Amount,Notes,Left out",
     ...rows.map((t) => [
       t.date,
       csvCell(cleanDescription(t.description)),
-      t.type === "income" ? "Income" : t.category,
+      rowType(t),
+      rowType(t) === "Income" ? "" : t.category,
       (t.type === "income" ? t.amount : -t.amount).toFixed(2),
       csvCell(t.notes ?? ""),
       t.excluded ? "yes" : "",
     ].join(",")),
-  ];
-  const url = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" }));
+  ].join("\n");
+}
+
+/** Downloads `rows` as a CSV file named `filename`. */
+export function downloadCsv(rows: Transaction[], filename: string): void {
+  // The byte-order mark tells Excel the file is UTF-8, so "€" and accents open correctly.
+  const url = URL.createObjectURL(new Blob(["\uFEFF" + csvText(rows)], { type: "text/csv;charset=utf-8" }));
   const a = document.createElement("a");
   a.href = url;
   a.download = filename;

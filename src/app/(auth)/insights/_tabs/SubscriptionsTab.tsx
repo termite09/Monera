@@ -7,7 +7,7 @@ import { formatCurrency, formatDate, formatShortDate, formatMonthShort, formatMo
 import { getCategoryTextClass, getCategorySwatchClass } from "@/lib/categories";
 import { cn, roundMoney } from "@/lib/utils";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { merchantKey, monthlyCost, type Subscription } from "@/lib/insights";
+import { isStopped, monthlyCost, subscriptionCharges, type Subscription } from "@/lib/insights";
 import { billPeriodLabel, billStatus } from "@/lib/recurring";
 import { HiddenItems } from "../_components/HiddenItems";
 
@@ -18,14 +18,15 @@ interface Props {
   recurringPayments: RecurringPayment[];
   /** Every bill charged so far, from the app data. */
   billsPaid: Transaction[];
-  /** Already filtered — hidden subscriptions removed by the parent. */
+  /** Already filtered by the parent: hidden ones and ones that are already a bill are left out. */
   subscriptions: Subscription[];
+  /** The newest day the statements cover, for telling stopped subscriptions apart. */
+  lastStatementDay?: string | null;
   transactions: Transaction[];
   /** "YYYY-MM-DD" */
   today: string;
   /** The running pay period, for telling current bills from ended or future ones. */
   currentPeriodKey: string;
-  /** How many detected subscriptions are currently hidden. */
   /** Detected subscriptions the user has hidden. */
   hiddenNames: string[];
   onHide: (name: string) => void;
@@ -33,7 +34,7 @@ interface Props {
   onShowAll: () => void;
 }
 
-export function SubscriptionsTab({ recurringPayments, billsPaid, subscriptions, transactions, today, currentPeriodKey, hiddenNames, onHide, onShow, onShowAll }: Props) {
+export function SubscriptionsTab({ recurringPayments, billsPaid, subscriptions, lastStatementDay = null, transactions, today, currentPeriodKey, hiddenNames, onHide, onShow, onShowAll }: Props) {
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
   // Hiding removes the row that had focus; the heading takes it instead of the page.
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -60,18 +61,21 @@ export function SubscriptionsTab({ recurringPayments, billsPaid, subscriptions, 
   // The monthly total only counts bills charging now, not ended or future ones.
   const activeBills = recurringPayments.filter((p) => billStatus(p, currentPeriodKey) === "active");
   const billsMonthly = roundMoney(activeBills.reduce((s, p) => s + p.amount, 0));
-  const subsMonthly = roundMoney(subscriptions.reduce((s, sub) => s + monthlyCost(sub), 0));
+  // Ones that seem to have stopped stay listed, last and dimmed, but aren't in the monthly total.
+  const stopped = new Set(subscriptions.filter((sub) => isStopped(sub, lastStatementDay)).map((sub) => sub.key));
+  const listed = [...subscriptions].sort((a, b) => Number(stopped.has(a.key)) - Number(stopped.has(b.key)));
+  const subsMonthly = roundMoney(subscriptions.filter((sub) => !stopped.has(sub.key)).reduce((s, sub) => s + monthlyCost(sub), 0));
 
   return (
     <>
       <Card>
         <CardHeader className="pb-2 pt-4 px-4 flex-row items-center justify-between">
           <CardTitle className="flex items-center gap-2 text-lg font-semibold text-foreground">
-            <CalendarClock size={13} aria-hidden /> <h2>Your regular bills</h2>
+            <CalendarClock size={16} aria-hidden /> <h2>Your regular bills</h2>
           </CardTitle>
-          {activeBills.length > 1 && (
-            <span className="text-xs text-muted-foreground">
-              <span className="font-mono tabular-nums">{formatCurrency(billsMonthly)}</span> a month
+          {activeBills.length > 0 && (
+            <span className="text-sm text-muted-foreground whitespace-nowrap shrink-0">
+              <span className="font-medium text-foreground font-mono tabular-nums">{formatCurrency(billsMonthly)}</span> a month
             </span>
           )}
         </CardHeader>
@@ -122,14 +126,20 @@ export function SubscriptionsTab({ recurringPayments, billsPaid, subscriptions, 
         <CardHeader className="pb-2 pt-4 px-4">
           <div className="flex items-center justify-between gap-2">
             <CardTitle className="flex items-center gap-2 text-lg font-semibold text-foreground">
-              <CreditCard size={13} aria-hidden /> <h2 ref={headingRef} tabIndex={-1} className="focus-visible:outline-none">Subscriptions we found</h2>
+              <CreditCard size={16} aria-hidden /> <h2 ref={headingRef} tabIndex={-1} className="focus-visible:outline-none">Subscriptions we found</h2>
             </CardTitle>
-            {subscriptions.length > 0 && (
+            {subscriptions.length > stopped.size ? (
               <span className="text-sm text-muted-foreground whitespace-nowrap shrink-0">
                 <span className="font-medium text-foreground font-mono tabular-nums">~{formatCurrency(subsMonthly)}</span> a month
               </span>
+            ) : subscriptions.length > 0 && (
+              // Every one seems stopped: said where the total would be.
+              <span className="text-sm text-muted-foreground whitespace-nowrap shrink-0">None charging now</span>
             )}
           </div>
+          {stopped.size > 0 && subscriptions.length > stopped.size && (
+            <p className="text-xs text-muted-foreground text-right">Not counting {stopped.size} that {stopped.size === 1 ? "seems" : "seem"} stopped</p>
+          )}
           <HiddenItems
             names={hiddenNames}
             note={HIDDEN_NOTE}
@@ -146,14 +156,11 @@ export function SubscriptionsTab({ recurringPayments, billsPaid, subscriptions, 
             </p>
           ) : (
             <div className="flex flex-col divide-y divide-border -mx-4">
-              {subscriptions.map((s) => {
+              {listed.map((s) => {
                 const isOpen = expandedKey === s.key;
+                const isStoppedSub = stopped.has(s.key);
                 // The same charges detection grouped together, newest first.
-                const charges = isOpen
-                  ? transactions
-                      .filter((t) => !t.excluded && t.type === "expense" && t.category === "Wants" && merchantKey(t.description) === s.key)
-                      .sort((a, b) => b.date.localeCompare(a.date))
-                  : [];
+                const charges = isOpen ? subscriptionCharges(s, transactions) : [];
                 return (
                   <div key={s.key} className="border-b border-border last:border-0">
                     <div className="flex items-center gap-1 pr-2">
@@ -164,16 +171,20 @@ export function SubscriptionsTab({ recurringPayments, billsPaid, subscriptions, 
                         className="flex-1 min-w-0 flex items-center gap-2 px-4 py-3 hover:bg-secondary/50 transition-colors text-left"
                       >
                         <span className="flex-1 min-w-0">
-                          <span className="block text-sm text-foreground wrap-break-word">{s.name}</span>
-                          <span className="block text-xs text-muted-foreground">Last charged {thisYear(s.lastDate) ? formatShortDate(s.lastDate) : formatDate(s.lastDate)}</span>
+                          {/* Dimmed (still readable) when it seems to have stopped. */}
+                          <span className={cn("block text-sm wrap-break-word", isStoppedSub ? "text-muted-foreground" : "text-foreground")}>{s.name}</span>
+                          {/* The history sits under the name, so the right side stays narrow and the name keeps the room on a phone. */}
+                          <span className="block text-xs text-muted-foreground">
+                            {isStoppedSub ? "Stopped? " : ""}Last charged {thisYear(s.lastDate) ? formatShortDate(s.lastDate) : formatDate(s.lastDate)}
+                            {" · "}<span className="font-mono tabular-nums">{formatCurrency(s.total)}</span> paid since {since(s.firstDate)}
+                          </span>
                         </span>
                         <span className="text-right shrink-0">
-                          <span className="block text-sm font-medium tabular-nums text-foreground font-mono">
-                            {formatCurrency(s.amount)}<span className="font-sans font-normal text-muted-foreground">{s.everyMonths === 2 ? " every 2 months" : " a month"}</span>
+                          <span className={cn("block text-sm font-medium tabular-nums font-mono", isStoppedSub ? "text-muted-foreground" : "text-foreground")}>
+                            {isStoppedSub && <span className="font-sans font-normal text-muted-foreground">was </span>}
+                            {formatCurrency(s.amount)}
                           </span>
-                          <span className="block text-xs text-muted-foreground">
-                            <span className="font-mono tabular-nums">{formatCurrency(s.total)}</span> paid since {since(s.firstDate)}
-                          </span>
+                          <span className="block text-xs text-muted-foreground">{s.everyMonths === 2 ? " every 2 months" : " a month"}</span>
                         </span>
                         <ChevronDown
                           size={14}

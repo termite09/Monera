@@ -1,7 +1,5 @@
-import { Fragment } from "react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
 import { BUDGET_SPLIT_ROWS } from "@/config/constants";
 
@@ -41,13 +39,11 @@ export function BudgetSplitFields({ idPrefix, value, onChange, showHints = false
   const total = splitTotal(value);
   return (
     <>
-      {BUDGET_SPLIT_ROWS.map(({ key, label, hint, placeholder }, i) => (
-        <Fragment key={key}>
-          {i > 0 && <Separator />}
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor={`${idPrefix}-${key}`}>
-              {label} %{showHints && <span className="font-normal text-muted-foreground"> · {hint.toLowerCase()}</span>}
-            </Label>
+      {/* Side by side: three short numbers read as one split, and the form stays short on a phone. */}
+      <div className="grid grid-cols-3 gap-3 max-w-sm">
+        {BUDGET_SPLIT_ROWS.map(({ key, label, placeholder }) => (
+          <div key={key} className="flex flex-col gap-1.5">
+            <Label htmlFor={`${idPrefix}-${key}`}>{label} %</Label>
             <Input
               id={`${idPrefix}-${key}`}
               type="number"
@@ -56,11 +52,19 @@ export function BudgetSplitFields({ idPrefix, value, onChange, showHints = false
               value={value[key]}
               onChange={(e) => onChange({ ...value, [key]: e.target.value })}
               placeholder={placeholder}
-              className="h-11 max-w-28"
+              aria-describedby={showHints ? `${idPrefix}-split-hints` : undefined}
+              className="h-11"
             />
           </div>
-        </Fragment>
-      ))}
+        ))}
+      </div>
+      {showHints && (
+        <ul id={`${idPrefix}-split-hints`} className="text-xs text-muted-foreground max-w-[65ch] flex flex-col gap-0.5">
+          {BUDGET_SPLIT_ROWS.map(({ key, label, hint }) => (
+            <li key={key}><span className="font-medium text-foreground">{label}</span>: {hint.toLowerCase()}</li>
+          ))}
+        </ul>
+      )}
       <p className="text-xs text-muted-foreground max-w-[65ch]" aria-live="polite">
         Adds up to <span className={cn("font-mono tabular-nums font-medium", total !== 100 ? "text-destructive" : "text-foreground")}>{total}%</span>
         {total !== 100 && <span className="text-destructive">. It needs to be 100%.</span>}

@@ -20,7 +20,7 @@ Export a statement from Revolut, drop it in, and see where your pay went — cou
 - **Subscriptions and upcoming bills** — spot regular charges and see what's due before payday.
 - **Categories that learn** — fix one transaction and similar ones follow.
 - **Numbers you can check** — duplicates across overlapping exports, refunds, fees and pending payments are handled, and Monera tells you if a statement is missing.
-- **Your data stays yours** — everything lives in a `Monera/` folder in your Google Drive. Monera can only see files it created, and has no server or database of its own.
+- **Your data stays yours** — everything lives in a `Monera/` folder in your Google Drive. Monera can only see files it created, and has no database of its own: your data never passes through its server.
 
 <details>
 <summary>All features</summary>
@@ -148,6 +148,13 @@ src/
 │   ├── statements.ts            # Reading, checking and saving uploaded statements
 │   ├── coverage.ts              # What the statements cover, and any stretch missing between them
 │   ├── migrateSettings.ts       # Version-aware settings migration (fills missing defaults on load)
+│   ├── pipeline.ts              # From loaded statements to figures: rules, leave-outs, early pay, one currency
+│   ├── earlyPay.ts              # Pay that lands just before payday, and pay keywords
+│   ├── categorizer/             # Keyword rules, savings moves, refunds and friends' repayments
+│   ├── dedup/                   # One payment across overlapping exports; leave-outs
+│   ├── transfers.ts             # Your own transfers and vault mirrors, left out
+│   ├── refunds.ts               # Which purchase a refund pays back
+│   ├── ruleChanges.ts           # Saving a rules edit onto Drive's latest copy
 │   ├── parser/                  # CSV / XLSX parsing, amounts and dates
 │   ├── spreadsheet.ts           # XLSX → CSV conversion
 │   └── google/                  # Drive API wrappers and folder helpers
@@ -155,6 +162,12 @@ src/
 ```
 
 Components used by one page live next to it, in that page's `_components/`, `_sheets/` or `_tabs/` folder. Only pieces shared across pages live in `src/components/`. Data flows one way: `lib/google` talks to Drive, the hooks cache it and queue saves, `AppDataContext` hands it to pages, and the money logic in `lib/` is plain functions with unit tests.
+
+### Known limits
+
+- **Two devices saving in the same second.** Every save re-reads Drive's latest copy and applies only its own change, so edits from another device are kept. Drive offers no way to lock a file, though, so two saves of the same file landing within the same moment can still lose one.
+- **First setup on two devices at once.** Both can create a `Monera/` folder; Monera then uses the newest one consistently.
+- **A pending purchase identical to a settled one.** Two identical purchases on one day, one still pending when exported, can show as one until a later export shows both settled.
 
 ### Drive folder layout
 
@@ -185,7 +198,7 @@ Monera/
 ## Privacy & Security
 
 - **No server-side storage.** Data never leaves your Google Drive. Monera has no backend database.
-- **No browser storage of financial data.** Transaction data is kept only in memory during the session. Transaction-list filter preferences are stored in sessionStorage, which clears when the tab closes. The IDs of Monera's own Drive folders and files are kept in localStorage so return visits open faster — IDs only, no financial data. The offline cache holds only the app's own files and public pages, never signed-in screens, and is cleared on sign-out.
+- **No browser storage of financial data.** Transaction data is kept only in memory during the session. Transaction-list filter preferences are stored in sessionStorage, which clears when the tab closes. The IDs of Monera's own Drive folders and files are kept in localStorage so return visits open faster: IDs only, no financial data, under a key that names the Google account, removed on sign-out. The offline cache holds only the app's own files and public pages, never signed-in screens, and is cleared on sign-out.
 - **Minimal OAuth scope.** `drive.file` grants access only to the files Monera creates — it cannot read the rest of your Drive.
 - **Strict Content Security Policy.** Every page gets a fresh nonce (`src/proxy.ts`): only Monera's own scripts can run, so an injected script can't reach the access token in the page. HSTS and a Permissions-Policy are set too.
 - **Persistent sessions.** Google OAuth is configured to always issue a refresh token, so the server renews the 1-hour access token 5 minutes before it expires — users stay signed in without being interrupted.

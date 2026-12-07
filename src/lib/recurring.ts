@@ -4,6 +4,11 @@ import { formatMonthYear } from "@/lib/format";
 import { generateId } from "@/lib/utils";
 import { sameChargeName } from "@/lib/insights";
 
+/** The id of a bill's occurrence on one day ("YYYY-MM-DD"). */
+export function billOccurrenceId(billId: string, date: string): string {
+  return generateId(`recurring-${billId}@${date}`);
+}
+
 /**
  * Expands configured recurring payments into synthetic expense transactions
  * for a given budget period: each day the bill falls on inside it, usually one
@@ -29,14 +34,17 @@ export function getRecurringTransactions(
     if (r.endMonth && periodKey > r.endMonth) continue;
 
     // A budget period spans two calendar months; keep the bill's day in each that
-    // falls inside it. The first keeps the id it always had, so saved category
-    // changes and leave-outs still apply; a second gets its own.
+    // falls inside it.
     const days = [...new Set([onDay(start, r.dayOfMonth), onDay(end, r.dayOfMonth)].map(toDateStr))]
       .filter((d) => d >= toDateStr(start) && d <= toDateStr(end))
       .sort();
 
     days.forEach((date, n) => txs.push({
-      id: generateId(n === 0 ? `recurring-${r.id}-${periodKey}` : `recurring-${r.id}-${periodKey}-${n + 1}`),
+      // Keyed by the day it falls on, so changing payday never moves a saved
+      // choice to another occurrence. The id it had before (keyed by pay period)
+      // is kept as an alias, so choices saved under it still apply.
+      id: billOccurrenceId(r.id, date),
+      aliases: [generateId(n === 0 ? `recurring-${r.id}-${periodKey}` : `recurring-${r.id}-${periodKey}-${n + 1}`)],
       date,
       description: r.name,
       amount: r.amount,
@@ -151,4 +159,65 @@ export function billStatus(r: Pick<RecurringPayment, "startMonth" | "endMonth">,
   if (r.startMonth && periodKey < r.startMonth) return "upcoming";
   if (r.endMonth && periodKey > r.endMonth) return "ended";
   return "active";
+}
+
+/**
+ * Moves bill choices saved under a bill occurrence's old id (keyed by pay
+ * period) onto its id keyed by date. The old id names a different occurrence
+ * once the payday changes, so a leave-out or move saved under it would jump to
+ * another month; moved now, it stays on the bill it was made for.
+ * `oldToNew` maps each old id to the occurrence's id (built with the payday in
+ * use). Category moves, plain leave-outs and "all:" marks are all rewritten.
+ * Running it again changes nothing. A choice already saved under the new id
+ * wins over one under the old.
+ */
+export function rehomeBillChoices<C>(
+  overrides: Record<string, C>,
+  excludedIds: string[],
+  oldToNew: Map<string, string>
+): { overrides: Record<string, C>; excludedIds: string[]; changed: boolean } {
+  let changed = false;
+  const nextOverrides: Record<string, C> = {};
+  for (const [id, cat] of Object.entries(overrides)) {
+    const to = oldToNew.get(id);
+    if (to === undefined) { nextOverrides[id] = cat; continue; }
+    changed = true;
+    if (!(to in overrides) && !(to in nextOverrides)) nextOverrides[to] = cat;
+  }
+  const seen = new Set<string>();
+  const nextExcluded: string[] = [];
+  for (const entry of excludedIds) {
+    let next = entry;
+    if (entry.startsWith("all:")) {
+      const ids = entry.slice(4).split("|");
+      const moved = [...new Set(ids.map((id) => oldToNew.get(id) ?? id))];
+      if (moved.length !== ids.length || moved.some((id, i) => id !== ids[i])) next = "all:" + moved.join("|");
+    } else {
+      next = oldToNew.get(entry) ?? entry;
+    }
+    if (next !== entry) changed = true;
+    if (seen.has(next)) { changed = true; continue; }
+    seen.add(next);
+    nextExcluded.push(next);
+  }
+  return changed ? { overrides: nextOverrides, excludedIds: nextExcluded, changed } : { overrides, excludedIds, changed };
+}
+
+/**
+ * Old bill ids to new, from each occurrence's id and its aliases. An old id that
+ * is also a loaded row's id (or names two occurrences) is left alone, so a
+ * statement row's choices are never touched.
+ */
+export function billIdMoves(billAliases: Map<string, string[]>, rowIds: Set<string>): Map<string, string> {
+  const moves = new Map<string, string>();
+  const clash = new Set<string>();
+  for (const [id, aliases] of billAliases) {
+    for (const old of aliases) {
+      if (old === id || rowIds.has(old) || billAliases.has(old)) continue;
+      if (moves.has(old) && moves.get(old) !== id) clash.add(old);
+      moves.set(old, id);
+    }
+  }
+  clash.forEach((old) => moves.delete(old));
+  return moves;
 }

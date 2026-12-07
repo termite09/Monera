@@ -2,6 +2,7 @@
 
 import { AlertCircle, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { signOutAndClear } from "@/lib/session";
 
 interface SetupScreenProps {
   error?: string | null;
@@ -9,6 +10,11 @@ interface SetupScreenProps {
   /** Heading and explanation shown with an error. */
   errorTitle?: string;
   errorMessage?: string;
+  /**
+   * The Monera folder in Drive, offered when retrying keeps failing: the user
+   * can look at (or remove) a damaged file there. Never changed by Monera itself.
+   */
+  folderHref?: string;
 }
 
 export function SetupScreen({
@@ -16,6 +22,7 @@ export function SetupScreen({
   onRetry,
   errorTitle = "Setup didn't finish",
   errorMessage = "We couldn't open your Monera folder in Google Drive. This is usually temporary, so please try again.",
+  folderHref,
 }: SetupScreenProps) {
   return (
     <main
@@ -38,6 +45,19 @@ export function SetupScreen({
               <Button onClick={onRetry} className="mt-6 w-full">
                 Try again
               </Button>
+            )}
+            {folderHref && (
+              <p className="mt-5 text-xs text-muted-foreground max-w-xs">
+                Still failing? A file may be damaged.{" "}
+                <a href={folderHref} target="_blank" rel="noopener noreferrer" className="tap-area underline underline-offset-2 text-foreground">
+                  Open your Monera folder in Drive
+                </a>{" "}
+                to check it, or{" "}
+                <button type="button" onClick={() => signOutAndClear()} className="tap-area underline underline-offset-2 text-foreground">
+                  sign out
+                </button>
+                .
+              </p>
             )}
           </>
         ) : (

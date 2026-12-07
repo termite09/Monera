@@ -11,8 +11,11 @@ import { AppTour } from "@/components/onboarding/AppTour";
 import { useAppData } from "@/contexts/AppDataContext";
 import { useToday } from "@/hooks/useToday";
 import { latestStatementDay } from "@/lib/coverage";
-import { buildPeriodInsights, detectSubscriptions, groupByMerchant, isHiddenName, withoutHidden } from "@/lib/insights";
-import { addMonths, getCurrentPeriodKey, getPeriodRange, inRange, parseDateStr, toDateStr } from "@/lib/periods";
+import {
+  buildPeriodInsights, detectSubscriptions, firstStatementDay, groupByMerchant, hiddenSubscriptionNames, isHiddenName, isRefund,
+  periodComparison, withoutBills, withoutHidden, yearDataStart, yearOfPayPeriod,
+} from "@/lib/insights";
+import { addMonths, getPeriodKey, getPeriodRange, inRange, parseDateStr, toDateStr } from "@/lib/periods";
 import { addOnce, roundMoney } from "@/lib/utils";
 import { Segmented, TabPanel } from "@/components/ui/segmented";
 
@@ -27,7 +30,7 @@ const INSIGHTS_SLIDES = [
   },
   {
     title: "Dig into the detail",
-    body: "Bills & subscriptions lists your bills and the regular charges Monera found. Year shows the whole year by pay period.",
+    body: "Bills & subs lists your bills and the regular charges Monera found. Year shows the whole year by pay period.",
   },
 ];
 
@@ -35,7 +38,7 @@ type InsightsTab = "merchants" | "subscriptions" | "year";
 
 const INSIGHTS_TABS: { value: InsightsTab; label: string }[] = [
   { value: "merchants", label: "Merchants" },
-  { value: "subscriptions", label: "Bills & subscriptions" },
+  { value: "subscriptions", label: "Bills & subs" },
   { value: "year", label: "Year" },
 ];
 
@@ -47,12 +50,23 @@ export default function InsightsPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const today = useToday();
-  const [tab, setTab] = useState<InsightsTab>(() => {
+  const [tab, setTabState] = useState<InsightsTab>(() => {
     const t = searchParams.get("tab");
     return isInsightsTab(t) ? t : "merchants";
   });
-  // Kept here, not in the Year tab, so the header can show it.
-  const [year, setYear] = useState(() => Number(today.slice(0, 4)));
+  // Kept in the address, so Back from a period opened on the dashboard returns to this tab.
+  const setTab = (t: InsightsTab) => {
+    setTabState(t);
+    router.replace(`/insights?tab=${t}`, { scroll: false });
+  };
+  // The running pay period, from the same "today" as the rest of the page.
+  const currentKey = getPeriodKey(today, paydayOfMonth);
+  // Kept here, not in the Year tab, so the header can show it. Until the user
+  // picks one it follows the running pay period's year (payday 31: most of
+  // January is still December's period), and settings arriving after the
+  // first render move it too.
+  const [chosenYear, setYear] = useState<number | null>(null);
+  const year = chosenYear ?? yearOfPayPeriod(today, paydayOfMonth);
 
   // Recurring bills for BOTH this and the previous period, so the "vs last
   // period" comparison sees last period's bills too. Only what has happened counts.
@@ -73,48 +87,71 @@ export default function InsightsPage() {
   const dueThisPeriod = useMemo(() => {
     const tomorrow = parseDateStr(today);
     tomorrow.setDate(tomorrow.getDate() + 1);
-    const { to } = getPeriodRange(getCurrentPeriodKey(paydayOfMonth), paydayOfMonth);
+    const { to } = getPeriodRange(currentKey, paydayOfMonth);
     const due = bills(toDateStr(tomorrow), to).filter((t) => !t.excluded && t.category !== "Savings");
     return roundMoney(due.reduce((s, t) => s + t.amount, 0));
-  }, [bills, today, paydayOfMonth]);
+  }, [bills, today, currentKey, paydayOfMonth]);
 
   // Every bill charged so far, for "paid since" on Subscriptions: charges the
   // statement also shows count too, since this is the bill's own history.
   const billsPaid = useMemo(() => bills(billsStart, today, { evenIfInStatement: true }), [bills, billsStart, today]);
+
+  const lastStatementDay = useMemo(() => latestStatementDay(transactions, coverage), [transactions, coverage]);
+  const firstDay = useMemo(() => firstStatementDay(transactions, coverage), [transactions, coverage]);
+  // The first pay-period year with any data, so Previous year stops there.
+  const firstYear = useMemo(() => {
+    const first = transactions.reduce<string | null>((min, t) => (t.source !== "recurring" && (!min || t.date < min) ? t.date : min), firstDay);
+    return first ? yearOfPayPeriod(first, paydayOfMonth) : undefined;
+  }, [transactions, firstDay, paydayOfMonth]);
+  // The first day anything in the year's total comes from: a bill can be counted
+  // from before the first statement row (it starts with that pay period).
+  const yearFrom = useMemo(
+    () => yearDataStart(yearTxs.reduce<string | null>((min, t) => (!t.excluded && (!min || t.date < min) ? t.date : min), firstDay), year, paydayOfMonth),
+    [yearTxs, firstDay, year, paydayOfMonth]
+  );
 
   const insights = useMemo(
     () => {
       // "So far" means as far as the statements go: when they end before today,
       // last period is compared up to that day, not up to today, or the days
       // not imported yet would read as money not spent.
-      const latest = latestStatementDay(transactions, coverage);
       const { from } = getPeriodRange(periodKey, paydayOfMonth);
-      const upTo = latest && latest >= from && latest < today ? latest : today;
+      const upTo = lastStatementDay && lastStatementDay >= from && lastStatementDay < today ? lastStatementDay : today;
       // Bills are known up to today either way, so they're compared up to today.
       return buildPeriodInsights(currentTxs, periodKey, paydayOfMonth, parseDateStr(upTo), parseDateStr(today));
     },
-    [currentTxs, periodKey, paydayOfMonth, today, transactions, coverage]
+    [currentTxs, periodKey, paydayOfMonth, today, lastStatementDay]
   );
 
-  // Where the money went this period: spending only (savings moves aren't shops).
+  // Whether "more/less than last period" is fair (see periodComparison).
+  const comparison = useMemo(
+    () => periodComparison({ transactions, coverage, latestStatementDay: lastStatementDay, periodKey, paydayOfMonth, today }),
+    [transactions, coverage, lastStatementDay, periodKey, paydayOfMonth, today]
+  );
+
+  // Where the money went this period: spending only (savings moves aren't shops),
+  // each place net of the money it gave back.
   const allMerchants = useMemo(() => {
     const range = getPeriodRange(periodKey, paydayOfMonth);
-    const spending = currentTxs.filter(
-      (tx) => !tx.excluded && tx.type === "expense" && tx.category !== "Savings" && inRange(tx.date, range)
-    );
-    return groupByMerchant(spending);
-  }, [currentTxs, periodKey, paydayOfMonth]);
+    const inPeriod = currentTxs.filter((tx) => inRange(tx.date, range));
+    const spending = inPeriod.filter((tx) => !tx.excluded && tx.type === "expense" && tx.category !== "Savings");
+    // Refunds pair against every purchase, as the categorizer does, so one for
+    // last period's purchase isn't taken off an unrelated place this period.
+    return groupByMerchant(spending, inPeriod.filter(isRefund), transactions.filter((t) => t.type === "expense"));
+  }, [currentTxs, transactions, periodKey, paydayOfMonth]);
   const hiddenMerchants = useMemo(() => settings.hiddenMerchants ?? [], [settings.hiddenMerchants]);
   const merchants = useMemo(() => withoutHidden(allMerchants, hiddenMerchants), [allMerchants, hiddenMerchants]);
-  // Merchant rows are charges; "spent" takes refunds off. The gap is shown so the two add up.
-  const charged = roundMoney(allMerchants.reduce((s, m) => s + m.total, 0));
-  const refunded = roundMoney(charged - insights.spending);
+  // What every row adds up to (hidden ones too). Money back for a purchase made
+  // before this period has no row to come off, so it's shown so the two add up.
+  const rowsTotal = roundMoney(allMerchants.reduce((s, m) => s + m.total, 0));
+  const otherRefunds = roundMoney(rowsTotal - insights.spending);
 
   // Subscriptions span all history, not just the selected period.
   const allSubscriptions = useMemo(() => detectSubscriptions(transactions), [transactions]);
+  // Not hidden, and not already one of the user's bills (no charge counted twice).
   const subscriptions = useMemo(
-    () => withoutHidden(allSubscriptions, settings.excludedSubscriptions ?? []),
-    [allSubscriptions, settings.excludedSubscriptions]
+    () => withoutBills(withoutHidden(allSubscriptions, settings.excludedSubscriptions ?? []), settings.recurringPayments),
+    [allSubscriptions, settings.excludedSubscriptions, settings.recurringPayments]
   );
 
   // Hiding only tidies a list, and the row vanishes at once, so the undo is offered
@@ -131,8 +168,8 @@ export default function InsightsPage() {
       list === "hiddenMerchants" ? "It still counts in your spending totals." : "Your spending figures don't change."
     );
   };
-  // Only the hidden ones that would otherwise be listed.
-  const hiddenSubscriptions = allSubscriptions.filter((s) => !subscriptions.includes(s)).map((s) => s.name);
+  // Only the ones the user hid; one that's already a bill isn't listed at all.
+  const hiddenSubscriptions = hiddenSubscriptionNames(allSubscriptions, settings.excludedSubscriptions ?? [], settings.recurringPayments);
 
   return (
     <PageShell>
@@ -143,7 +180,8 @@ export default function InsightsPage() {
         paydayOfMonth={paydayOfMonth}
         isLoading={isLoading}
         showPeriod={tab === "merchants"}
-        yearNav={tab === "year" ? { year, onChange: setYear } : undefined}
+        // No stepping into years that haven't started: they could only show €0.00.
+        yearNav={tab === "year" ? { year, onChange: setYear, min: firstYear, max: Math.max(Number(today.slice(0, 4)), yearOfPayPeriod(today, paydayOfMonth)) } : undefined}
       />
 
       <div className="p-4 max-w-2xl mx-auto flex flex-col gap-4 pt-5 md:max-w-[1040px] md:mx-0 md:px-6 min-[100rem]:mx-auto">
@@ -173,10 +211,12 @@ export default function InsightsPage() {
                 <MerchantsTab
                   hasSpending={allMerchants.length > 0}
                   periodSpending={insights.spending}
-                  charged={charged}
-                  refunded={refunded}
+                  rowsTotal={rowsTotal}
+                  otherRefunds={otherRefunds}
                   prevSpending={insights.prevSpending}
                   comparedToSamePoint={insights.comparedToSamePoint}
+                  canCompare={comparison.canCompare}
+                  noStatement={comparison.noStatement}
                   merchants={merchants}
                   hiddenNames={hiddenMerchants}
                   onHide={(name) => hide("hiddenMerchants", name)}
@@ -189,9 +229,10 @@ export default function InsightsPage() {
                   recurringPayments={settings.recurringPayments}
                   billsPaid={billsPaid}
                   subscriptions={subscriptions}
+                  lastStatementDay={lastStatementDay}
                   transactions={transactions}
                   today={today}
-                  currentPeriodKey={getCurrentPeriodKey(paydayOfMonth)}
+                  currentPeriodKey={currentKey}
                   hiddenNames={hiddenSubscriptions}
                   onHide={(name) => hide("excludedSubscriptions", name)}
                   onShow={(name) => show("excludedSubscriptions", name)}
@@ -203,6 +244,9 @@ export default function InsightsPage() {
                   transactions={yearTxs}
                   paydayOfMonth={paydayOfMonth}
                   year={year}
+                  currentKey={currentKey}
+                  dataFrom={yearFrom}
+                  today={today}
                   dueThisPeriod={dueThisPeriod}
                   onPeriodClick={(key) => { setPeriodKey(key); router.push("/dashboard"); }}
                 />

@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 const FAQ = [
   {
     q: "Is my data really private?",
-    a: "Yes. There's no Monera server or database. Your data is saved only in your own Google Drive.",
+    a: "Yes. Monera has no database: your data goes straight from your browser to your own Google Drive and never passes through Monera.",
   },
   {
     q: "Does it only work with Revolut?",
@@ -35,15 +35,20 @@ const FAQ = [
 // One pay period, walked through (example dates, the same as the hero's).
 const MONTH = [
   { when: "24 May · payday", title: "A new period starts", body: "Your pay sets the budget: Needs, Wants and Savings for the month ahead." },
-  { when: "1 Jun · rent day", title: "Bills are set aside", body: "Rent paid from another bank counts, and bills still to come are held back." },
+  { when: "1 Jun · rent day", title: "Bills are set aside", body: "Add rent or bills you pay from another bank, and they count too. Bills still to come are held back." },
   { when: "Any day · export", title: "Drop in a statement", body: "Export a CSV or Excel file from Revolut. Overlapping exports are fine: every payment counts once." },
   { when: "15 Jun · today", title: "You know what's safe", body: "Each statement updates what's left until payday, and about how much you can spend a day." },
 ];
+
+/** The home page's own address; every other page sets its own. */
+export const metadata = { alternates: { canonical: "/" } };
 
 // Comparison cells: `true` → check, `false` → dim cross, string → text.
 const COMPARISON: { feature: string; monera: boolean | string; emma: boolean | string; snoop: boolean | string; revolut: boolean | string }[] = [
   { feature: "Where your data lives", monera: "Your Google Drive", emma: "Emma's servers", snoop: "Snoop's servers", revolut: "Revolut's servers" },
   { feature: "No bank login needed", monera: true, emma: false, snoop: false, revolut: "It's your bank" },
+  // The honest trade-off of no bank login.
+  { feature: "Updates on its own", monera: "You add a statement", emma: true, snoop: true, revolut: true },
   { feature: "Price", monera: "Free", emma: "Free, with paid plans", snoop: "Free, with paid plans", revolut: "Free" },
   { feature: "Open-source", monera: true, emma: false, snoop: false, revolut: false },
 ];
@@ -55,7 +60,8 @@ const COMPARISON: { feature: string; monera: boolean | string; emma: boolean | s
 function PaydayCard() {
   const progress = 71; // 15 Jun is 22 of the 31 days from 24 May to 24 Jun
   return (
-    <figure className="flex flex-col gap-3" aria-label="Example: €982.13 safe to spend, about €109.12 a day for the 9 days until payday on 24 June">
+    <figure className="flex flex-col gap-3">
+      <figcaption className="sr-only">An example of what Monera shows</figcaption>
       <div className="bg-card border border-border rounded-xl p-6 sm:p-8 flex flex-col gap-2">
         <span className="text-sm font-semibold text-foreground">Safe to spend</span>
         <span className="font-mono text-5xl sm:text-6xl font-medium text-foreground tracking-tight leading-none">€982.13</span>
@@ -87,8 +93,8 @@ function PaydayCard() {
 }
 
 function Cell({ value }: { value: boolean | string }) {
-  if (value === true) return <Check size={18} className="text-primary mx-auto" aria-label="Yes" />;
-  if (value === false) return <X size={18} className="text-muted-foreground mx-auto" aria-label="No" />;
+  if (value === true) return <Check size={18} className="text-primary mx-auto" role="img" aria-label="Yes" />;
+  if (value === false) return <X size={18} className="text-muted-foreground mx-auto" role="img" aria-label="No" />;
   return <span className="text-xs text-muted-foreground">{value}</span>;
 }
 
@@ -125,7 +131,7 @@ export default async function Home() {
       {/* Nav */}
       <header className="px-6 py-5 flex items-center justify-between max-w-5xl mx-auto w-full">
         <span className="font-serif text-2xl text-foreground tracking-tight">Monera</span>
-        <div className="flex items-center gap-4">
+        <nav aria-label="Main" className="flex items-center gap-4">
           <a
             href={GITHUB_URL}
             target="_blank"
@@ -136,11 +142,11 @@ export default async function Home() {
           </a>
           <Link
             href="/login"
-            className="text-sm font-medium bg-primary text-primary-foreground px-4 py-2 rounded-lg hover:bg-primary/90 transition-colors"
+            className="inline-flex items-center min-h-11 text-sm font-medium bg-primary text-primary-foreground px-4 rounded-lg hover:bg-primary/90 transition-colors"
           >
             Sign in
           </Link>
-        </div>
+        </nav>
       </header>
 
       <main className="flex-1 w-full">
@@ -163,7 +169,7 @@ export default async function Home() {
               </a>
             </div>
             <p className="text-sm text-muted-foreground max-w-[48ch]">
-              Free and open-source. No bank login. There&apos;s no Monera server, so your data can&apos;t be on one.
+              Sign in with Google. Free and open-source, no bank login.
             </p>
           </div>
           <PaydayCard />
@@ -175,7 +181,8 @@ export default async function Home() {
           <p className="mt-3 mb-8 text-base text-muted-foreground leading-relaxed max-w-[60ch]">
             Your bank app shows what you&apos;ve spent. Monera shows what&apos;s left to spend before payday.
           </p>
-          <div className="h-2.5 rounded-full bg-primary mb-5" aria-hidden />
+          {/* Reads as a timeline only when the steps sit side by side. */}
+          <div className="hidden lg:block h-2.5 rounded-full bg-primary mb-5" aria-hidden />
           <ol className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
             {MONTH.map((m) => (
               <li key={m.title} className="flex flex-col gap-1.5 border-l-2 border-primary pl-3.5">
@@ -214,8 +221,8 @@ export default async function Home() {
               Your money is nobody&apos;s business but yours.
             </h2>
             <p className="text-base text-muted-foreground leading-relaxed max-w-[60ch]">
-              There&apos;s no Monera server and no database. Everything is saved in a folder in your own Google
-              Drive, and Monera can&apos;t see anything else there. It&apos;s open-source, so you don&apos;t have to take
+              Monera has no database. Everything is saved in a folder in your own Google Drive, straight from your
+              browser, and Monera can&apos;t see anything else there. It&apos;s open-source, so you don&apos;t have to take
               our word for it.
             </p>
             <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer" className="tap-area self-start text-sm text-foreground underline underline-offset-2 hover:text-primary">
@@ -255,7 +262,7 @@ export default async function Home() {
                   <th scope="col" className="text-center font-semibold text-foreground py-3 px-3">Monera</th>
                   <th scope="col" className="text-center font-normal text-muted-foreground py-3 px-3">Emma</th>
                   <th scope="col" className="text-center font-normal text-muted-foreground py-3 px-3">Snoop</th>
-                  <th scope="col" className="text-center font-normal text-muted-foreground py-3 px-3">Revolut built-in</th>
+                  <th scope="col" className="text-center font-normal text-muted-foreground py-3 px-3">Revolut&apos;s budgeting</th>
                 </tr>
               </thead>
               <tbody>

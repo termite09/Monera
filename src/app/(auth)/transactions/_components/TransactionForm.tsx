@@ -105,6 +105,8 @@ export function TransactionForm({ onSubmit, onCancel, currency, initialValues, s
           value={date}
           onChange={(e) => { setDate(e.target.value); clearError("date"); }}
           aria-describedby={errors.date ? "tx-date-error" : undefined}
+          aria-invalid={errors.date ? true : undefined}
+          aria-required
           className={cn("h-11", errorClass("date"))}
         />
         {fieldError("date")}
@@ -118,6 +120,8 @@ export function TransactionForm({ onSubmit, onCancel, currency, initialValues, s
           onChange={(e) => { setDescription(e.target.value); clearError("description"); }}
           placeholder="e.g. Wolt delivery"
           aria-describedby={errors.description ? "tx-description-error" : undefined}
+          aria-invalid={errors.description ? true : undefined}
+          aria-required
           className={cn("h-11", errorClass("description"))}
         />
         {fieldError("description")}
@@ -133,6 +137,8 @@ export function TransactionForm({ onSubmit, onCancel, currency, initialValues, s
           placeholder="0.00"
           inputMode="decimal"
           aria-describedby={errors.amount ? "tx-amount-error" : undefined}
+          aria-invalid={errors.amount ? true : undefined}
+          aria-required
           className={cn("h-11 font-mono tabular-nums", errorClass("amount"))}
         />
         {fieldError("amount")}

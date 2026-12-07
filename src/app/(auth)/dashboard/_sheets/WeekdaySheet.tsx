@@ -48,10 +48,15 @@ export function WeekdaySheet({ point, transactions, rangeLabel, title }: Props) 
           <div key={tx.id} className="flex items-center gap-3 py-1.5">
             <div className="flex-1 min-w-0">
               <p className="text-sm text-foreground wrap-break-word leading-snug">{cleanDescription(tx.description)}</p>
-              {!sameDate && <p className="text-xs text-muted-foreground">{formatDate(tx.date)}</p>}
+              {(!sameDate || tx.type === "income") && (
+                <p className="text-xs text-muted-foreground">
+                  {[!sameDate && formatDate(tx.date), tx.type === "income" && "Refund"].filter(Boolean).join(" · ")}
+                </p>
+              )}
             </div>
             <span className="text-sm tabular-nums font-mono shrink-0 text-foreground">
-              {tx.type === "income" ? "+" : "−"}{formatCurrency(tx.amount)}
+              {/* As in every panel: money out unsigned, money back in with "+". */}
+              {tx.type === "income" && "+"}{formatCurrency(tx.amount)}
             </span>
           </div>
         ))}

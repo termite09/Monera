@@ -1,7 +1,7 @@
 import { Transaction, Settings, PeriodSummary } from "@/types";
-import { getPeriodRange, inRange, parseDateStr, toDateStr } from "@/lib/periods";
+import { getPeriodRange, inRange, MS_PER_DAY, paydayIn, parseDateStr, toDateStr } from "@/lib/periods";
 import { newestStatementRow } from "@/lib/coverage";
-import { matchesPayKeyword, periodDate } from "@/lib/earlyPay";
+import { EARLY_PAY_DAYS, isDeclinedPay, matchesPayKeyword, periodDate } from "@/lib/earlyPay";
 import { roundMoney } from "@/lib/utils";
 import { getPeriodSpend } from "@/lib/finance";
 
@@ -51,6 +51,26 @@ export function findPayCandidate(transactions: Transaction[]): Transaction | nul
   return deposits.reduce<Transaction | null>((best, t) => (!best || t.amount > best.amount ? t : best), null);
 }
 
+/** Pay this many days after payday is just late, not a sign of a different payday. */
+const LATE_PAY_DAYS = 3;
+
+/**
+ * The day to offer as payday when pay arrived on `payDate`, or null when it
+ * fits the payday given: up to EARLY_PAY_DAYS before it (weekends, "last
+ * working day") or LATE_PAY_DAYS after. Measured between real dates, so pay
+ * on 30 June for a payday on the 1st, or on 1 July for one on the 31st, fits.
+ */
+export function suggestedPayday(payDate: string, paydayOfMonth: number): number | null {
+  const paid = parseDateStr(payDate);
+  const fits = [-1, 0, 1].some((step) => {
+    const month = new Date(paid.getFullYear(), paid.getMonth() + step, 1);
+    const payday = new Date(month.getFullYear(), month.getMonth(), paydayIn(month.getFullYear(), month.getMonth(), paydayOfMonth));
+    const daysAfter = Math.round((paid.getTime() - payday.getTime()) / MS_PER_DAY);
+    return daysAfter >= -EARLY_PAY_DAYS && daysAfter <= LATE_PAY_DAYS;
+  });
+  return fits ? null : paid.getDate();
+}
+
 /** Income, spending and budget allocations for one pay period. */
 export function computeBudget(transactions: Transaction[], settings: Settings, periodKey: string) {
   const { paydayOfMonth } = settings;
@@ -72,7 +92,10 @@ export function computeBudget(transactions: Transaction[], settings: Settings, p
   const salaryBasis = configuredIncome > 0 ? configuredIncome : Math.max(0, defaultIncome);
 
   const detectedIncome = roundMoney(periodIncomeTxs.reduce((s, t) => s + t.amount, 0));
-  const salaryTxs = findSalaryTxs(periodIncomeTxs, settings.salaryKeywords, salaryBasis);
+  // A deposit the user said isn't pay is never taken for pay (it still counts as income).
+  const notPay = new Set(settings.notPayIds ?? []);
+  const payCandidates = periodIncomeTxs.filter((t) => !isDeclinedPay(t, notPay));
+  const salaryTxs = findSalaryTxs(payCandidates, settings.salaryKeywords, salaryBasis);
   const detectedSalary = roundMoney(salaryTxs.reduce((s, t) => s + t.amount, 0));
 
   // Everything that isn't pay: freelance, transfers from friends, interest...
@@ -115,9 +138,15 @@ export function computeBudget(transactions: Transaction[], settings: Settings, p
     salaryUsed,
     salaryFromStatement,
     salaryTxIds: salaryTxs.map((t) => t.id),
+    /**
+     * Whether the user's pay is known: they entered it, or a deposit matches a
+     * saved pay keyword. Without either, the largest deposit is only a guess
+     * (it could be €20 from a friend), so Safe to spend isn't worked out from it.
+     */
+    payKnown: salaryBasis > 0 || salaryTxs.some((t) => matchesKeyword(t, settings.salaryKeywords)),
     /** The deposit we took to be pay, when it wasn't matched by a saved keyword — worth confirming. */
     unconfirmedSalaryTx:
-      salaryBasis > 0 && salaryFromStatement && !salaryTxs.some((t) => matchesKeyword(t, settings.salaryKeywords))
+      salaryFromStatement && !salaryTxs.some((t) => matchesKeyword(t, settings.salaryKeywords))
         ? salaryTxs[0]
         : null,
   };

@@ -38,6 +38,8 @@ export class FakeDrive {
   private seq = 0;
   /** Answer every request with 401, as Drive does for an expired token. */
   unauthorized = false;
+  /** When set, only requests carrying this access token are accepted; the rest get 401. */
+  acceptedToken: string | null = null;
   /** Small on purpose, so every listing exercises the app's pagination. */
   maxPageSize = 3;
   /** Names of files whose download fails with a server error, as during a Drive outage. */
@@ -95,6 +97,13 @@ export class FakeDrive {
     return JSON.parse(item.content) as T;
   }
 
+  /** Changes one of the app-data JSON files, as another device saving would. */
+  changeAppFile<T>(key: AppFile, change: (current: T) => T): void {
+    const item = [...this.items.values()].find((i) => i.name === APP_FILES[key]);
+    if (!item) throw new Error(`No ${APP_FILES[key]} in the fake Drive`);
+    item.content = JSON.stringify(change(JSON.parse(item.content) as T));
+  }
+
   folders(): string[] {
     return [...this.items.values()].filter((i) => i.mimeType === FOLDER).map((i) => i.name);
   }
@@ -109,7 +118,8 @@ export class FakeDrive {
     const request = route.request();
     const method = request.method();
     if (method === "OPTIONS") return route.fulfill({ status: 204, headers: CORS });
-    if (this.unauthorized) return this.json(route, 401, { error: { code: 401, message: "Invalid Credentials" } });
+    const wrongToken = this.acceptedToken !== null && request.headers()["authorization"] !== `Bearer ${this.acceptedToken}`;
+    if (this.unauthorized || wrongToken) return this.json(route, 401, { error: { code: 401, message: "Invalid Credentials" } });
 
     const url = new URL(request.url());
     const fileId = url.pathname.match(/\/files\/([^/]+)$/)?.[1];

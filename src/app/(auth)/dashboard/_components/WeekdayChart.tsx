@@ -3,6 +3,7 @@
 import { BarChart, Bar, XAxis, Tooltip, ResponsiveContainer, Cell } from "recharts";
 import { formatCurrency } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { fullDayName, type WeekdayPoint } from "@/lib/weekday";
 
 interface WeekdayChartProps {
@@ -39,6 +40,8 @@ function BarTooltip({ active, payload }: { active?: boolean; payload?: { payload
 }
 
 export function WeekdayChart({ data, onDayClick, emptyLabel }: WeekdayChartProps) {
+  // With reduced motion on, bars appear at once instead of growing.
+  const reduceMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
   if (data.every((d) => d.amount === 0)) {
     return (
       <div className="flex items-center justify-center text-sm text-muted-foreground h-40 md:h-48">
@@ -60,6 +63,7 @@ export function WeekdayChart({ data, onDayClick, emptyLabel }: WeekdayChartProps
               dataKey="amount"
               radius={[4, 4, 0, 0]}
               animationDuration={600}
+              isAnimationActive={!reduceMotion}
               style={onDayClick ? { cursor: "pointer" } : undefined}
               onClick={onDayClick ? (bar) => onDayClick(bar.payload as WeekdayPoint) : undefined}
             >
@@ -89,7 +93,7 @@ export function WeekdayChart({ data, onDayClick, emptyLabel }: WeekdayChartProps
               {entry.day}
             </button>
           ) : (
-            <span key={entry.day} className={cls} aria-label={spoken}>{entry.day}</span>
+            <span key={entry.day} className={cls}><span aria-hidden>{entry.day}</span><span className="sr-only">{spoken}</span></span>
           );
         })}
       </div>

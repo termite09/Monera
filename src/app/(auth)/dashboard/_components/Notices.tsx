@@ -45,30 +45,39 @@ export function MissingStatementNotice({ gaps }: { gaps: { from: string; to: str
 }
 
 /** In place of Safe to spend when no statement covers this period: say so and offer the fix, as a real button. */
-export function NoStatementCard({ paydayLabel, latestImported }: { paydayLabel: string; latestImported: string | null }) {
+export function NoStatementCard({ paydayLabel, latestImported, past = false }: { paydayLabel: string; latestImported: string | null; past?: boolean }) {
   return (
     <section aria-labelledby="safe-heading" className="rounded-xl border border-border bg-card p-5 md:px-6 flex flex-col gap-1.5">
-      <h2 id="safe-heading" className="text-sm font-semibold text-foreground">Safe to spend</h2>
+      <h2 id="safe-heading" className="text-sm font-semibold text-foreground">{past ? "Left this period" : "Safe to spend"}</h2>
       <p className="font-mono tabular-nums font-medium text-3xl sm:text-4xl leading-tight text-muted-foreground" aria-hidden>—</p>
       <p className="text-base leading-relaxed text-foreground/80 max-w-[52ch]">
-        Add this pay period&apos;s statement to see what&apos;s safe to spend before payday on {paydayLabel}.
+        {past
+          ? "No statement covers this pay period, so there's nothing to add up."
+          : <>Add this pay period&apos;s statement to see what&apos;s safe to spend before payday on {paydayLabel}.</>}
       </p>
       {latestImported && <p className="text-xs text-muted-foreground">Your latest statement ends {formatShortDate(latestImported)}.</p>}
       <Button asChild className="mt-2 self-start">
-        <Link href="/upload"><Upload size={16} className="mr-1.5" aria-hidden />Add this period&apos;s statement</Link>
+        <Link href="/upload"><Upload size={16} className="mr-1.5" aria-hidden />{past ? "Add a statement" : <>Add this period&apos;s statement</>}</Link>
       </Button>
     </section>
   );
 }
 
 /** "Is this your pay?" for the deposit taken to be pay, until it's confirmed. */
-export function PayPrompt({ tx, onConfirm, onDecline }: { tx: Transaction; onConfirm: () => void; onDecline: () => void }) {
+export function PayPrompt({ tx, replacesEntered = true, onConfirm, onDecline }: {
+  tx: Transaction;
+  /** The user entered their pay: this deposit is used instead of it. */
+  replacesEntered?: boolean;
+  onConfirm: () => void;
+  onDecline: () => void;
+}) {
   return (
     <section aria-labelledby="pay-heading" className="rounded-xl border border-primary/30 bg-primary/3 px-4 py-4 md:px-6 flex flex-col gap-3 sm:flex-row sm:items-center">
       <div className="flex-1 min-w-0">
         <h2 id="pay-heading" className="text-base font-semibold text-foreground">Is this your pay?</h2>
         <p className="text-sm text-foreground/80 mt-0.5">
-          We found {money(tx.amount)} from {cleanDescription(tx.description)} on {formatShortDate(tx.date)}, and we&apos;re counting it as your pay instead of the amount you entered.
+          We found {money(tx.amount)} from {cleanDescription(tx.description)} on {formatShortDate(tx.date)}
+          {replacesEntered ? <>, and we&apos;re counting it as your pay instead of the amount you entered.</> : <>. Say yes to count it as your pay and see what&apos;s safe to spend.</>}
         </p>
       </div>
       <div className="flex gap-2 shrink-0">

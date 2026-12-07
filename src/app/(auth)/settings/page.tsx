@@ -9,13 +9,13 @@ import { Header } from "@/components/layout/Header";
 import { DISCUSSIONS_URL } from "@/config/constants";
 import { ErrorState } from "@/components/layout/ErrorState";
 import { useAppData } from "@/contexts/AppDataContext";
-import { getPeriodLabel } from "@/lib/format";
 import { signOutAndClear } from "@/lib/session";
 import { Segmented, TabPanel } from "@/components/ui/segmented";
 import { PeriodForm } from "./_components/PeriodForm";
 import { DefaultsForm } from "./_components/DefaultsForm";
 import { RecurringForm } from "./_components/RecurringForm";
-import { LeaveGuard } from "./_components/LeaveGuard";
+import { LeaveGuard, allowLeaving, leavePage } from "./_components/LeaveGuard";
+import { sayNotSaved } from "./_components/saveFailed";
 import { RulesForm } from "./_components/RulesForm";
 import { AppTour } from "@/components/onboarding/AppTour";
 
@@ -59,14 +59,57 @@ export default function SettingsPage() {
     updateSettings, updateRules, structure,
   } = useAppData();
   const { paydayOfMonth } = settings;
-  const [tab, setTab] = useState(() => tabFromParam(searchParams.get("tab")));
-  // Basics and Period keep a Save button; their unsaved changes make leaving ask first.
+  const [tab, setTabState] = useState(() => tabFromParam(searchParams.get("tab")));
+  // Says Period's unsaved edits were cleared because the pay period moved on its own.
+  const [periodNote, setPeriodNote] = useState(false);
+  // The tab is kept in the address, so a reload returns to it. The history
+  // entry's state is kept as it is (Next.js supports this), so the leave guard's
+  // marker survives a tab switch.
+  const setTab = useCallback((t: SettingsTab) => {
+    setTabState(t);
+    // The "period changed" note has been seen once Period is left.
+    if (t !== "period") setPeriodNote(false);
+    window.history.replaceState({ ...window.history.state }, "", `/settings?tab=${t}`);
+  }, []);
+  // Unsaved edits on any tab make leaving ask first: Basics and Period before
+  // Save, and in Bills and Rules a half-typed bill or rule word.
   const [basicsDirty, setBasicsDirty] = useState(false);
   const [periodDirty, setPeriodDirty] = useState(false);
+  // New Period edits replace the "period changed" note: it's about the old ones.
+  const onPeriodDirty = useCallback((d: boolean) => {
+    setPeriodDirty(d);
+    if (d) setPeriodNote(false);
+  }, []);
+  const [billsDirty, setBillsDirty] = useState(false);
+  const [rulesDirty, setRulesDirty] = useState(false);
 
+  // Leaving asks first with any unsaved edit (links are caught by LeaveGuard itself).
+  const dirty = basicsDirty || periodDirty || billsDirty || rulesDirty;
+  const [pendingLeave, setPendingLeave] = useState<(() => void) | null>(null);
+  const askFirst = (action: () => void, losesEdits = dirty) => (losesEdits ? setPendingLeave(() => action) : action());
+
+  // The pay period can also move without being asked for (the payday changed, or
+  // passed). Period's unsaved edits belong to the old one, so say they were cleared.
+  const [requestedKey, setRequestedKey] = useState(periodKey);
+  const [shownKey, setShownKey] = useState(periodKey);
+  if (periodKey !== shownKey) {
+    setShownKey(periodKey);
+    setPeriodNote(periodDirty && periodKey !== requestedKey);
+  }
+  const switchPeriod = (key: string) => {
+    setRequestedKey(key);
+    setPeriodKey(key);
+  };
+
+  // Saved first; only then off to the dashboard (through the guard, so Back needs one press).
   const replayGuide = useCallback(async () => {
-    await updateSettings((s) => ({ ...s, tourPages: {} }));
-    router.push("/dashboard");
+    try {
+      await updateSettings((s) => ({ ...s, tourPages: {} }));
+    } catch (err) {
+      sayNotSaved(err);
+      return;
+    }
+    leavePage(router, "/dashboard");
   }, [updateSettings, router]);
 
   // Forms copy settings into local state when they mount; remounting them once
@@ -78,7 +121,8 @@ export default function SettingsPage() {
       {/* The period picker only matters on the Period tab; elsewhere the place stays empty. */}
       <Header
         periodKey={periodKey}
-        onPeriodChange={setPeriodKey}
+        // Only Period's edits belong to one pay period; the other tabs keep theirs.
+        onPeriodChange={(key) => askFirst(() => switchPeriod(key), periodDirty)}
         paydayOfMonth={paydayOfMonth}
         isLoading={isLoading}
         showPeriod={tab === "period"}
@@ -109,7 +153,8 @@ export default function SettingsPage() {
             </div>
           </div>
           <button type="button"
-            onClick={signOutAndClear}
+            // Asks first with unsaved edits: signing out ends the session before the page goes.
+            onClick={() => askFirst(() => { allowLeaving(); signOutAndClear(); })}
             className="flex items-center gap-1.5 px-3 min-h-11 rounded-lg border border-border text-sm text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors shrink-0"
           >
             <LogOut size={14} aria-hidden />
@@ -137,26 +182,28 @@ export default function SettingsPage() {
             <DefaultsForm key={loadedKey} settings={settings} updateSettings={updateSettings} onDirtyChange={setBasicsDirty} />
           </div>
 
-          <div hidden={tab !== "period"} className="flex flex-col gap-6">
-            <p className="text-sm text-muted-foreground -mt-2">
-              Only for <span className="font-medium text-foreground">{getPeriodLabel(periodKey, paydayOfMonth)}</span>. Other periods use{" "}
-              <button type="button" onClick={() => setTab("basics")} className="text-primary underline underline-offset-2">Basics</button>.
-            </p>
-            <PeriodForm key={`${periodKey}-${loadedKey}`} periodKey={periodKey} settings={settings} updateSettings={updateSettings} onDirtyChange={setPeriodDirty} />
+          <div hidden={tab !== "period"}>
+            {periodNote && (
+              <p role="status" className="text-sm text-muted-foreground mb-4">The pay period changed, so the unsaved changes for the last one were cleared.</p>
+            )}
+            <PeriodForm key={`${periodKey}-${loadedKey}`} periodKey={periodKey} settings={settings} updateSettings={updateSettings} onDirtyChange={onPeriodDirty} />
           </div>
 
           <div hidden={tab !== "bills"}>
-            <RecurringForm key={loadedKey} settings={settings} updateSettings={updateSettings} />
+            <RecurringForm key={loadedKey} settings={settings} updateSettings={updateSettings} onDirtyChange={setBillsDirty} />
           </div>
 
           <div hidden={tab !== "rules"}>
-            <RulesForm key={rulesLoaded ? "loaded" : "loading"} rules={rules} updateRules={updateRules} />
+            <RulesForm key={rulesLoaded ? "loaded" : "loading"} rules={rules} updateRules={updateRules} onDirtyChange={setRulesDirty} />
           </div>
         </TabPanel>
 
         <AppTour pageKey="settings" slides={SETTINGS_SLIDES} />
-        <LeaveGuard dirty={basicsDirty || periodDirty} />
+        <LeaveGuard dirty={dirty} pendingAction={pendingLeave} onSettle={() => setPendingLeave(null)} />
 
+        {/* Account things, once, under Basics: not repeated at the foot of every tab. */}
+        {tab === "basics" && (
+          <>
         {/* Your data — make the privacy claim checkable from inside the app */}
         {structure?.rootId && (
           <section aria-labelledby="your-data" className="mt-2 pt-4 border-t border-border">
@@ -195,11 +242,13 @@ export default function SettingsPage() {
 
         {/* Replay guide */}
         <div className="pt-4 border-t border-border">
-          <button onClick={replayGuide} type="button" className="tap-area text-sm text-primary hover:underline">
+          <button onClick={() => askFirst(replayGuide)} type="button" className="tap-area text-sm text-primary hover:underline">
             Replay app guide
           </button>
           <p className="text-xs text-muted-foreground mt-0.5">Restarts the tour on the dashboard.</p>
         </div>
+          </>
+        )}
       </div>
     </PageShell>
   );

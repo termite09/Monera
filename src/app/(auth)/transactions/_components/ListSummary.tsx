@@ -2,8 +2,10 @@ import { Download } from "lucide-react";
 import { formatCurrency, plural } from "@/lib/format";
 
 /** The list's count and total (with refunds shown, so it adds up) and the export button. */
-export function ListSummary({ count, label, total, gross, refunded, showRefund, canExport, onExport }: {
+export function ListSummary({ count, upcoming = 0, label, total, gross, refunded, showRefund, canExport, onExport, onSearchAllDates }: {
   count: number;
+  /** Rows listed but not happened yet (bills still to come): shown, not counted. */
+  upcoming?: number;
   /** What the total is: "Spent", "Received", "Saved" or "Net". */
   label: string;
   total: number;
@@ -12,11 +14,14 @@ export function ListSummary({ count, label, total, gross, refunded, showRefund, 
   showRefund: boolean;
   canExport: boolean;
   onExport: () => void;
+  /** While a search shows results for some dates only: widens it to every date. */
+  onSearchAllDates?: () => void;
 }) {
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
       <p className="text-xs text-muted-foreground max-w-[70ch] flex-1 min-w-0 inline-flex flex-wrap items-center gap-x-1">
         {plural(count, "transaction")}
+        {upcoming > 0 && <>{" "}·{" "}{upcoming} upcoming</>}
         {" "}·{" "}{label}{" "}
         <span className="font-medium text-foreground tabular-nums font-mono text-sm">{formatCurrency(total)}</span>
         {showRefund && (
@@ -25,6 +30,15 @@ export function ListSummary({ count, label, total, gross, refunded, showRefund, 
           </span>
         )}
       </p>
+      {onSearchAllDates && (
+        <button
+          type="button"
+          onClick={onSearchAllDates}
+          className="min-h-11 sm:min-h-9 text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+        >
+          Search all dates
+        </button>
+      )}
       <button
         type="button"
         onClick={onExport}

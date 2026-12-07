@@ -1,7 +1,7 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState } from "react";
-import { Trash2, Plus, Search } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Trash2, Plus, Search, Pencil } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -12,25 +12,31 @@ import { cn } from "@/lib/utils";
 import { BUDGET_CATEGORIES } from "@/config/constants";
 import { notifyUndo } from "@/lib/notify";
 import { Category, CategoryRule } from "@/types";
+import { withRuleFor } from "@/lib/ruleChanges";
+import { type DraftRule, plainRules, rowsBack, rowsFor, sameRules, withId } from "./rulesList";
+import { sayNotSaved } from "./saveFailed";
 
-/** A rule while it's being edited. The id is local only — it keeps a row stable while its keyword changes. */
-interface DraftRule extends CategoryRule {
-  id: number;
-}
-
-let nextId = 0;
-const withId = (rule: CategoryRule): DraftRule => ({ ...rule, id: nextId++ });
+/** Search and the category filter only help with a longer list (the same as Bills). */
+const SEARCH_FROM = 6;
 
 /**
  * Keyword → category rules, saved as you go: adding, removing and changing a
  * category save straight away (with Undo); a keyword saves when you leave the
- * field or press Enter, so typing doesn't write on every key. Mount with a `key` to reset.
+ * field or press Enter, so typing doesn't write on every key. While nothing is
+ * being typed or saved, the list follows the saved rules (a refresh from Drive,
+ * another device, a failed save put back). A typed rule word that isn't added
+ * yet counts as unsaved (`onDirtyChange`). Mount with a `key` to reset.
  */
-export function RulesForm({ rules, updateRules }: {
+export function RulesForm({ rules, updateRules, onDirtyChange }: {
   rules: CategoryRule[];
   updateRules: (next: CategoryRule[], before: CategoryRule[]) => Promise<CategoryRule[]>;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const [items, setItems] = useState(() => rules.map(withId));
+  // The saved rules the rows were last built from or saved as: what a save's edit is worked out against.
+  const [base, setBase] = useState(rules);
+  // Saves on their way to Drive; the list only follows the saved rules once they've all landed.
+  const [saving, setSaving] = useState(0);
   const [search, setSearch] = useState("");
   const [catFilter, setCatFilter] = useState<Category | "">("");
   const [newKw, setNewKw] = useState("");
@@ -39,41 +45,61 @@ export function RulesForm({ rules, updateRules }: {
   const [selectMode, setSelectMode] = useState(false);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // The rule whose keyword is being typed, and what it was, so Escape can put it back.
+  const [editing, setEditing] = useState<{ id: number; original: string } | null>(null);
+  // The same, read by handlers: Enter removes the field, and the blur that can follow must not save it twice.
+  const editingRef = useRef(editing);
+  // A rename refused because another rule has that word.
+  const [renameError, setRenameError] = useState<number | null>(null);
+  // What gets focus once it appears: a row's word (by id), or the "Word in the name" field.
+  const focusNext = useRef<number | "add" | null>(null);
+  const focusRef = (key: number | "add") => (el: HTMLElement | null) => {
+    if (el && focusNext.current === key) { focusNext.current = null; el.focus(); }
+  };
 
-  // The latest list and saved rules, for saves and undos that run after later changes.
+  // Nothing typed or on its way, but the saved rules moved on: show them (React's
+  // "adjust state while rendering" pattern, so there's no flash of the old list).
+  if (editing === null && saving === 0 && !sameRules(rules, base)) {
+    setBase(rules);
+    setItems(rowsFor(rules, items));
+  }
+
+  // The latest list and base, for saves and undos that run after later changes.
   const itemsRef = useRef(items);
-  const rulesRef = useRef(rules);
+  const baseRef = useRef(base);
+  const newKwRef = useRef(newKw);
   useLayoutEffect(() => {
     itemsRef.current = items;
-    rulesRef.current = rules;
+    baseRef.current = base;
+    newKwRef.current = newKw;
   });
 
-  /** Applies a change to the latest list and saves the result. */
-  // The list as last saved from here: what a save's edit is worked out against
-  // (typing changes the rows on screen before the keyword is saved).
-  const committedRef = useRef<CategoryRule[]>(rules);
-  const commit = (change: (prev: DraftRule[]) => DraftRule[]) => {
+  /** Applies a change to the latest list and saves the result; resolves with whether it saved. */
+  const commit = (change: (prev: DraftRule[]) => DraftRule[]): Promise<boolean> => {
     const next = change(itemsRef.current);
+    const before = baseRef.current;
+    const after = plainRules(next);
     itemsRef.current = next;
+    baseRef.current = after;
     setItems(next);
-    const plain = (list: DraftRule[]) => list.map(({ keyword, category }) => ({ keyword, category }));
-    const before = committedRef.current;
-    committedRef.current = plain(next);
-    updateRules(plain(next), before)
-      .then((saved) => {
-        if (itemsRef.current === next) committedRef.current = saved;
-        // Show what was saved (it can include another device's rules), unless more changes came since.
-        if (itemsRef.current === next && JSON.stringify(plain(next)) !== JSON.stringify(saved)) {
-          const shown = saved.map(withId);
+    setBase(after);
+    setRenameError(null);
+    setSaving((n) => n + 1);
+    return updateRules(after, before)
+      .then(() => true, (err) => {
+        sayNotSaved(err);
+        // Not saved: unless more changes came since, show the list as it was,
+        // so nothing looks saved that isn't. Drive's copy follows.
+        if (itemsRef.current === next) {
+          const shown = rowsBack(before, next);
           itemsRef.current = shown;
+          baseRef.current = before;
           setItems(shown);
+          setBase(before);
         }
+        return false;
       })
-      .catch(() => {
-        // useRules has put the saved rules back and said so; show those again.
-        committedRef.current = rulesRef.current;
-        setItems(rulesRef.current.map(withId));
-      });
+      .finally(() => setSaving((n) => n - 1));
   };
   /** Changes a row on screen only (typing), saved later by commitKeyword. */
   const edit = (change: (prev: DraftRule[]) => DraftRule[]) => setItems(change);
@@ -85,6 +111,21 @@ export function RulesForm({ rules, updateRules }: {
       return next;
     });
 
+  const startEditing = (r: DraftRule) => {
+    const e = { id: r.id, original: r.keyword };
+    editingRef.current = e;
+    setEditing(e);
+    setRenameError(null);
+  };
+  const finishEditing = (r: DraftRule, keep: boolean) => {
+    const e = editingRef.current;
+    if (!e || e.id !== r.id) return;
+    editingRef.current = null;
+    if (keep) commitKeyword(r, e.original);
+    else edit((prev) => prev.map((x) => (x.id === r.id ? { ...x, keyword: e.original } : x)));
+    setEditing(null);
+  };
+
   const handleAddRule = () => {
     const keyword = newKw.trim().toLowerCase();
     if (!keyword) return;
@@ -93,9 +134,18 @@ export function RulesForm({ rules, updateRules }: {
       return;
     }
     setDupError(false);
-    const added = withId({ keyword, category: newCat });
-    commit((prev) => [added, ...prev]);
-    notifyUndo(`Added a rule for “${keyword}”`, () => commit((prev) => prev.filter((r) => r.id !== added.id)));
+    const category = newCat;
+    const added = withId({ keyword, category });
+    // Placed like a rule made from Transactions: at the top, but after any longer
+    // rule containing the word, so "uber" never takes over "uber eats".
+    commit((prev) => {
+      const at = withRuleFor(plainRules(prev), keyword, category).findIndex((r) => r.keyword === keyword);
+      return [...prev.slice(0, at), added, ...prev.slice(at)];
+    }).then((saved) => {
+      if (saved) notifyUndo(`Added a rule for “${keyword}”`, () => commit((prev) => prev.filter((r) => r.id !== added.id)));
+      // Not saved: put what was typed back, unless something new was typed meanwhile.
+      else if (!newKwRef.current.trim()) { setNewKw(keyword); setNewCat(category); }
+    });
     setNewKw("");
     setNewCat("Wants");
   };
@@ -104,40 +154,75 @@ export function RulesForm({ rules, updateRules }: {
   const changeCategory = (rule: DraftRule, category: Category) => {
     if (rule.category === category) return;
     const before = rule.category;
-    commit((prev) => prev.map((r) => (r.id === rule.id ? { ...r, category } : r)));
-    notifyUndo(`Moved “${rule.keyword}” to ${category}`, () => commit((prev) => prev.map((r) => (r.id === rule.id ? { ...r, category: before } : r))));
+    commit((prev) => prev.map((r) => (r.id === rule.id ? { ...r, category } : r))).then((saved) => {
+      if (saved) notifyUndo(`Moved “${rule.keyword}” to ${category}`, () => commit((prev) => prev.map((r) => (r.id === rule.id ? { ...r, category: before } : r))));
+    });
   };
-  /** Saves a typed keyword, unless it's unchanged; an empty one goes back to what was saved. */
-  const commitKeyword = (rule: DraftRule) => {
-    const saved = rulesRef.current;
-    const keyword = rule.keyword.trim();
-    if (!keyword) {
-      const index = itemsRef.current.findIndex((r) => r.id === rule.id);
-      const original = saved[index]?.keyword;
-      if (original) edit((prev) => prev.map((r) => (r.id === rule.id ? { ...r, keyword: original } : r)));
+  /**
+   * Saves a typed keyword. Empty, unchanged, or already another rule's word: it
+   * goes back to what it was (with a note for the last), so one rule never
+   * silently takes over another. Saved in lower case, like added rules.
+   */
+  const commitKeyword = (rule: DraftRule, original: string) => {
+    const keyword = rule.keyword.trim().toLowerCase();
+    const putBack = () => edit((prev) => prev.map((r) => (r.id === rule.id ? { ...r, keyword: original } : r)));
+    if (!keyword || keyword === original) return putBack();
+    if (itemsRef.current.some((r) => r.id !== rule.id && r.keyword === keyword)) {
+      putBack();
+      setRenameError(rule.id);
       return;
     }
-    const current = itemsRef.current.map(({ keyword: k, category }) => ({ keyword: k, category }));
-    if (JSON.stringify(current) === JSON.stringify(saved)) return;
-    commit((prev) => prev.map((r) => (r.id === rule.id ? { ...r, keyword } : r)));
+    setRenameError(null);
+    commit((prev) => prev.map((r) => (r.id === rule.id ? { ...r, keyword } : r))).then((saved) => {
+      if (saved) return notifyUndo(`Renamed “${original}” to “${keyword}”`, () => commit((prev) => prev.map((r) => (r.id === rule.id ? { ...r, keyword: original } : r))));
+      // Not saved: open the word again with what was typed, ready to try again,
+      // unless another word is being typed, the row has moved on, or focus has
+      // gone somewhere outside the list (the reopened field takes focus).
+      const row = itemsRef.current.find((r) => r.id === rule.id);
+      const focus = document.activeElement;
+      const focusFree = !focus || focus === document.body || !!focus.closest("[data-rules-list]");
+      if (editingRef.current || row?.keyword !== original || !focusFree) return;
+      edit((prev) => prev.map((r) => (r.id === rule.id ? { ...r, keyword } : r)));
+      const e = { id: rule.id, original };
+      editingRef.current = e;
+      setEditing(e);
+    });
   };
   const removeRules = (ids: Set<number>) => {
     const removed = itemsRef.current.flatMap((rule, index) => (ids.has(rule.id) ? [{ rule, index }] : []));
     if (removed.length === 0) return;
-    commit((prev) => prev.filter((r) => !ids.has(r.id)));
-    notifyUndo(removed.length === 1 ? `Removed the rule for “${removed[0].rule.keyword}”` : `Removed ${removed.length} rules`, () => restore(removed));
+    // Focus moves to the next rule on screen (or the one before); with none left, to adding one.
+    const shown = visible.filter((r) => !ids.has(r.id));
+    const at = visible.findIndex((r) => ids.has(r.id));
+    const neighbour = shown[at] ?? shown[at - 1];
+    focusNext.current = neighbour ? neighbour.id : "add";
+    commit((prev) => prev.filter((r) => !ids.has(r.id))).then((saved) => {
+      if (saved) notifyUndo(removed.length === 1 ? `Removed the rule for “${removed[0].rule.keyword}”` : `Removed ${removed.length} rules`, () => restore(removed));
+    });
   };
 
   const exitSelectMode = () => { setSelectMode(false); setSelected(new Set()); setConfirmDelete(false); };
 
-  const handleBulkDelete = () => {
-    removeRules(selected);
-    exitSelectMode();
-  };
-
   const visible = items.filter((r) =>
     (!search || r.keyword.includes(search.toLowerCase())) && (!catFilter || r.category === catFilter)
   );
+  const filtering = !!search || !!catFilter;
+  // Only the ticked rows on screen count, and only they are removed: rules a search or filter hides are never removed unseen.
+  const chosen = visible.filter((r) => selected.has(r.id));
+
+  const handleBulkDelete = () => {
+    removeRules(new Set(chosen.map((r) => r.id)));
+    exitSelectMode();
+  };
+
+  // A rule word typed but not added, or a rename typed but not saved, would be lost by leaving.
+  const editingRow = editing && items.find((r) => r.id === editing.id);
+  const dirty = newKw.trim() !== "" || (!!editing && !!editingRow && editingRow.keyword.trim().toLowerCase() !== editing.original);
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+    return () => onDirtyChange?.(false);
+  }, [dirty, onDirtyChange]);
+
   const allVisibleSelected = visible.length > 0 && visible.every((r) => selected.has(r.id));
 
   const toggleSelectAll = () => {
@@ -164,28 +249,31 @@ export function RulesForm({ rules, updateRules }: {
       <div>
         <h2 className="text-xl font-semibold tracking-[-0.01em] text-foreground">Rules</h2>
         <p className="text-sm text-muted-foreground mt-0.5 max-w-[65ch]">
-          Teach Monera where things belong: any transaction containing a word goes into that category. If two rules match, the first one wins.
+          A transaction whose name contains the word goes into that category. You can also make one by moving a transaction to another category.
         </p>
       </div>
 
       {/* Add new */}
       <Card>
         <CardHeader className="pb-3 pt-4 px-4">
-          <CardTitle className="text-lg font-semibold text-foreground">Add a rule</CardTitle>
+          <CardTitle className="text-lg font-semibold text-foreground"><h3>Add a rule</h3></CardTitle>
         </CardHeader>
-        <CardContent className="px-4 pb-4 flex flex-col gap-3">
+        <CardContent className="px-4 pb-4 flex flex-col gap-3 sm:grid sm:grid-cols-[1fr_9rem_auto] sm:items-start">
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor="rule-kw">Keyword (in description)</Label>
+            <Label htmlFor="rule-kw">Word in the name</Label>
             <Input
               id="rule-kw"
+              ref={focusRef("add")}
               value={newKw}
               onChange={(e) => { setNewKw(e.target.value); setDupError(false); }}
               onKeyDown={(e) => { if (e.key === "Enter") handleAddRule(); }}
               placeholder="e.g. netflix"
+              aria-invalid={dupError}
+              aria-describedby={dupError ? "rule-kw-err" : undefined}
               className={cn("h-11", dupError && "border-destructive focus-visible:ring-destructive")}
             />
             {dupError && (
-              <p className="text-xs text-destructive">There’s already a rule for this word.</p>
+              <p id="rule-kw-err" role="alert" className="text-xs text-destructive">There’s already a rule for this word.</p>
             )}
           </div>
           <div className="flex flex-col gap-1.5">
@@ -194,122 +282,177 @@ export function RulesForm({ rules, updateRules }: {
               {BUDGET_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
             </NativeSelect>
           </div>
-          <Button onClick={handleAddRule} variant="outline" className="w-full">
+          <Button onClick={handleAddRule} variant="outline" className="w-full h-11 sm:w-auto sm:mt-[1.375rem]">
             <Plus size={16} className="mr-1.5" aria-hidden />
             Add rule
           </Button>
         </CardContent>
       </Card>
 
-      {/* Search + category filter row */}
-      <div className="flex gap-2">
-        <div className="relative flex-1">
-          <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" aria-hidden />
-          <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search rules…"
-            aria-label="Search rules"
-            className="h-11 pl-9"
-          />
-        </div>
-        <NativeSelect
-          value={catFilter}
-          onChange={(e) => setCatFilter(e.target.value as Category | "")}
-          aria-label="Filter rules by category"
-          className="h-11 px-2 shrink-0"
-        >
-          <option value="">All</option>
-          {BUDGET_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
-        </NativeSelect>
-      </div>
-
-      {/* List header */}
-      <div className="flex items-center justify-between">
-        <p className="text-xs text-muted-foreground max-w-[65ch]">{visible.length} of {items.length} rules</p>
-        {!selectMode ? (
-          <button type="button" onClick={() => setSelectMode(true)} className="tap-area text-xs text-primary hover:underline">
-            Select
-          </button>
-        ) : (
-          <div className="flex items-center gap-3">
-            <button type="button" onClick={toggleSelectAll} className="tap-area text-xs text-primary hover:underline">
-              {allVisibleSelected ? "Deselect all" : "Select all"}
-            </button>
-            <button type="button" onClick={exitSelectMode} className="tap-area text-xs text-muted-foreground hover:underline">
-              Cancel
-            </button>
+      {/* Search + category filter: only with a longer list (or while one is in use, so it can be cleared) */}
+      {(items.length >= SEARCH_FROM || filtering) && (
+        <div className="flex gap-2">
+          <div className="relative flex-1">
+            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" aria-hidden />
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search rules…"
+              aria-label="Search rules"
+              className="h-11 pl-9"
+            />
           </div>
-        )}
-      </div>
+          <NativeSelect
+            value={catFilter}
+            onChange={(e) => setCatFilter(e.target.value as Category | "")}
+            aria-label="Filter rules by category"
+            className="h-11 px-2 shrink-0"
+          >
+            <option value="">All</option>
+            {BUDGET_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+          </NativeSelect>
+        </div>
+      )}
 
-      <Card className="overflow-hidden">
-        <CardContent className="p-0 max-h-[60vh] overflow-y-auto">
-          <div className="divide-y divide-border">
-            {visible.map((r) => (
-              <div key={r.id} className="flex items-center gap-2 py-2 px-3">
-                {selectMode && (
-                  <input
-                    type="checkbox"
-                    checked={selected.has(r.id)}
-                    onChange={() => toggleSelected(r.id)}
-                    aria-label={`Select rule ${r.keyword}`}
-                    className="size-5 rounded accent-primary shrink-0 cursor-pointer"
-                  />
-                )}
-                <Input
-                  value={r.keyword}
-                  onChange={(e) => updateRule(r.id, { keyword: e.target.value })}
-                  onBlur={() => commitKeyword(r)}
-                  onKeyDown={(e) => { if (e.key === "Enter") commitKeyword(r); }}
-                  disabled={selectMode}
-                  aria-label="Shop name contains"
-                  className="flex-1 min-w-0 h-11 sm:h-8 px-2 rounded-md bg-background focus-visible:ring-1 focus-visible:ring-offset-0 disabled:opacity-60 disabled:cursor-default"
-                />
-                <NativeSelect
-                  value={r.category}
-                  onChange={(e) => changeCategory(r, e.target.value as Category)}
-                  disabled={selectMode}
-                  aria-label={`Category for ${r.keyword || "this rule"}`}
-                  className={cn("h-11 sm:h-8 px-2 rounded-md bg-background text-xs font-medium", getCategoryTextClass(r.category))}
-                >
-                  {BUDGET_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
-                </NativeSelect>
-                {!selectMode && (
-                  <button
-                    type="button"
-                    onClick={() => removeRules(new Set([r.id]))}
-                    className="text-muted-foreground hover:text-destructive transition-colors size-11 sm:size-8 flex items-center justify-center rounded-md shrink-0"
-                    aria-label={`Remove ${r.keyword}`}
-                  >
-                    <Trash2 size={15} aria-hidden />
+      {items.length === 0 ? (
+        <Card>
+          <CardContent className="p-3">
+            <p className="text-sm text-muted-foreground text-center py-6">No rules yet</p>
+          </CardContent>
+        </Card>
+      ) : (
+        <>
+          {/* List header */}
+          <div className="flex items-center justify-between">
+            <p className="text-xs text-muted-foreground max-w-[65ch]">
+              {filtering ? `${visible.length} of ${items.length} rules` : `${items.length} rule${items.length === 1 ? "" : "s"}`}
+            </p>
+            {selectMode ? (
+              <div className="flex items-center gap-3">
+                {visible.length > 0 && (
+                  <button type="button" onClick={toggleSelectAll} className="tap-area text-xs text-primary hover:underline">
+                    {allVisibleSelected ? "Deselect all" : "Select all"}
                   </button>
                 )}
+                <button type="button" onClick={exitSelectMode} className="tap-area text-xs text-muted-foreground hover:underline">
+                  Cancel
+                </button>
               </div>
-            ))}
+            ) : (
+              // Picking several only helps with more than one.
+              items.length > 1 && (
+                <button type="button" onClick={() => setSelectMode(true)} className="tap-area text-xs text-primary hover:underline">
+                  Select
+                </button>
+              )
+            )}
           </div>
-        </CardContent>
-      </Card>
 
-      {/* Bulk delete action bar */}
-      {selectMode && selected.size > 0 && (
+          <Card className="overflow-hidden">
+            <CardContent className="p-0 max-h-[60vh] overflow-y-auto">
+              {visible.length === 0 ? (
+                <p className="text-sm text-muted-foreground text-center py-6">No rules match</p>
+              ) : (
+                <div data-rules-list className="divide-y divide-border">
+                  {visible.map((r) => (
+                    <div key={r.id} className="py-2 px-3">
+                      <div className="flex items-center gap-2">
+                        {selectMode && (
+                          <input
+                            type="checkbox"
+                            checked={selected.has(r.id)}
+                            onChange={() => toggleSelected(r.id)}
+                            aria-label={`Select rule ${r.keyword}`}
+                            className="size-5 rounded accent-primary shrink-0 cursor-pointer"
+                          />
+                        )}
+                        {editing?.id === r.id ? (
+                          <Input
+                            autoFocus
+                            value={r.keyword}
+                            onChange={(e) => updateRule(r.id, { keyword: e.target.value })}
+                            onBlur={() => finishEditing(r, true)}
+                            onKeyDown={(e) => {
+                              // preventDefault: the key must not also "press" the row button that gets focus back.
+                              if (e.key === "Enter") { e.preventDefault(); focusNext.current = r.id; finishEditing(r, true); }
+                              if (e.key === "Escape") { e.preventDefault(); focusNext.current = r.id; finishEditing(r, false); }
+                            }}
+                            aria-label={`Word for the “${editing.original}” rule`}
+                            className="flex-1 min-w-0 h-11 sm:h-8 px-2 rounded-md bg-background focus-visible:ring-1 focus-visible:ring-offset-0"
+                          />
+                        ) : (
+                          // Reads as a list, with a pencil to show the word can be changed.
+                          <button
+                            type="button"
+                            ref={focusRef(r.id)}
+                            onClick={() => startEditing(r)}
+                            disabled={selectMode}
+                            aria-label={`Edit rule ${r.keyword}`}
+                            aria-describedby={renameError === r.id ? `rule-err-${r.id}` : undefined}
+                            className="group flex-1 min-w-0 min-h-11 sm:min-h-8 px-2 flex items-center gap-1.5 text-left text-sm text-foreground rounded-md hover:bg-secondary disabled:hover:bg-transparent disabled:cursor-default transition-colors"
+                          >
+                            <span className="truncate">{r.keyword}</span>
+                            {!selectMode && (
+                              <Pencil size={12} aria-hidden className="shrink-0 text-muted-foreground sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-visible:opacity-100 transition-opacity" />
+                            )}
+                          </button>
+                        )}
+                        <NativeSelect
+                          value={r.category}
+                          onChange={(e) => changeCategory(r, e.target.value as Category)}
+                          disabled={selectMode}
+                          aria-label={`Category for ${r.keyword || "this rule"}`}
+                          className={cn("h-11 sm:h-8 px-2 rounded-md bg-background text-xs font-medium", getCategoryTextClass(r.category))}
+                        >
+                          {BUDGET_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+                        </NativeSelect>
+                        {!selectMode && (
+                          <button
+                            type="button"
+                            onClick={() => removeRules(new Set([r.id]))}
+                            className="text-muted-foreground hover:text-destructive transition-colors size-11 sm:size-8 flex items-center justify-center rounded-md shrink-0"
+                            aria-label={`Remove ${r.keyword}`}
+                          >
+                            <Trash2 size={15} aria-hidden />
+                          </button>
+                        )}
+                      </div>
+                      {renameError === r.id && (
+                        <p id={`rule-err-${r.id}`} role="alert" className="text-xs text-destructive mt-1 px-2">
+                          There’s already a rule for that word, so the rename was undone.
+                        </p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </>
+      )}
+
+      {items.length > 1 && (
+        <p className="text-xs text-muted-foreground -mt-2">If two rules match, the higher one wins.</p>
+      )}
+
+      {/* Bulk remove bar: counts only the ticked rules on screen, which are the ones removed */}
+      {selectMode && chosen.length > 0 && (
         <div className="rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 flex items-center justify-between gap-3">
-          <p className="text-sm text-foreground">{selected.size} rule{selected.size !== 1 ? "s" : ""} selected</p>
+          <p className="text-sm text-foreground">{chosen.length} rule{chosen.length !== 1 ? "s" : ""} selected</p>
           {confirmDelete ? (
             <div className="flex items-center gap-2">
               <p className="text-xs text-muted-foreground">Are you sure?</p>
-              <button type="button" onClick={handleBulkDelete} className="tap-area text-xs font-medium text-destructive hover:underline">Delete</button>
+              <button type="button" onClick={handleBulkDelete} className="tap-area text-xs font-medium text-destructive hover:underline">Remove</button>
               <button type="button" onClick={() => setConfirmDelete(false)} className="tap-area text-xs text-muted-foreground hover:underline">Cancel</button>
             </div>
           ) : (
             <button type="button" onClick={() => setConfirmDelete(true)} className="tap-area flex items-center gap-1.5 text-sm font-medium text-destructive hover:underline">
               <Trash2 size={14} aria-hidden />
-              Delete {selected.size}
+              Remove {chosen.length}
             </button>
           )}
         </div>
       )}
-
     </div>
   );
 }

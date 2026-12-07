@@ -12,15 +12,18 @@ export function SortHeader({ field, sort, onSort, className }: {
 }) {
   const active = sort.field === field;
   const Icon = !active ? ArrowUpDown : sort.dir === "desc" ? ArrowDown : ArrowUp;
+  // A column header (with its sort state) holding the button that sorts by it.
   return (
-    <button
-      type="button"
-      onClick={() => onSort(field)}
-      aria-label={`Sort by ${SORT_LABELS[field].toLowerCase()}${active ? `, ${sort.dir === "asc" ? "ascending" : "descending"}` : ""}`}
-      className={cn("tap-area flex items-center gap-1 transition-colors", active ? "text-foreground" : "hover:text-foreground", className)}
-    >
-      {SORT_LABELS[field]}
-      <Icon size={10} className={active ? undefined : "opacity-40"} aria-hidden />
-    </button>
+    <div role="columnheader" aria-sort={active ? (sort.dir === "asc" ? "ascending" : "descending") : "none"} className={cn("flex", className)}>
+      <button
+        type="button"
+        onClick={() => onSort(field)}
+        aria-label={`Sort by ${SORT_LABELS[field].toLowerCase()}${active ? `, ${sort.dir === "asc" ? "ascending" : "descending"}` : ""}`}
+        className={cn("tap-area flex items-center gap-1 transition-colors", active ? "text-foreground" : "hover:text-foreground")}
+      >
+        {SORT_LABELS[field]}
+        <Icon size={12} className={active ? undefined : "opacity-70"} aria-hidden />
+      </button>
+    </div>
   );
 }

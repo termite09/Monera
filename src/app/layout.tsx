@@ -42,7 +42,6 @@ export const metadata: Metadata = {
   },
   description: META_DESCRIPTION,
   applicationName: "Monera",
-  alternates: { canonical: "/" },
   manifest: "/manifest.json",
   icons: {
     icon: [
@@ -59,9 +58,9 @@ export const metadata: Metadata = {
   openGraph: {
     type: "website",
     siteName: "Monera",
+    url: "/",
     title: "Monera: know what's safe to spend until payday",
     description: OG_DESCRIPTION,
-    url: "https://mymonera.com",
     locale: "en_US",
   },
   twitter: {

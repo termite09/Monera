@@ -63,6 +63,17 @@ async function driveRequest(
   return response;
 }
 
+/**
+ * The error for a failed Drive call, with the status and Drive's reason, e.g.
+ * "Drive createFile failed: 403 storageQuotaExceeded", so the message shown can
+ * tell a full Drive from a passing fault.
+ */
+async function driveError(op: string, res: Response): Promise<Error> {
+  const body = await res.clone().json().catch(() => null);
+  const reason = body?.error?.errors?.[0]?.reason ?? body?.error?.status ?? res.statusText;
+  return new Error(`Drive ${op} failed: ${res.status}${reason ? ` ${reason}` : ""}`);
+}
+
 /** Every file matching a Drive query, newest first, following pagination. */
 export async function listFiles(
   accessToken: string,
@@ -73,14 +84,14 @@ export async function listFiles(
   do {
     const params = new URLSearchParams({
       q: query,
-      fields: "nextPageToken,files(id,name,mimeType,createdTime,size)",
+      fields: "nextPageToken,files(id,name,mimeType,createdTime,modifiedTime,size)",
       orderBy: "createdTime desc",
       pageSize: "1000",
     });
     if (pageToken) params.set("pageToken", pageToken);
 
     const res = await driveRequest(`${DRIVE_API}/files?${params}`, accessToken);
-    if (!res.ok) throw new Error(`Drive listFiles failed: ${res.statusText}`);
+    if (!res.ok) throw await driveError("listFiles", res);
     const data: { files?: DriveFile[]; nextPageToken?: string } = await res.json();
     files.push(...(data.files ?? []));
     pageToken = data.nextPageToken;
@@ -105,7 +116,7 @@ export async function createFolder(
     body: JSON.stringify(metadata),
   });
 
-  if (!res.ok) throw new Error(`Drive createFolder failed: ${res.statusText}`);
+  if (!res.ok) throw await driveError("createFolder", res);
   const data = await res.json();
   return data.id;
 }
@@ -120,7 +131,7 @@ export async function readFile(accessToken: string, fileId: string): Promise<str
     `${DRIVE_API}/files/${fileId}?alt=media`,
     accessToken
   );
-  if (!res.ok) throw new Error(`Drive readFile failed: ${res.statusText}`);
+  if (!res.ok) throw await driveError("readFile", res);
   return res.text();
 }
 
@@ -138,7 +149,7 @@ export async function writeFile(
       body: content,
     }
   );
-  if (!res.ok) throw new Error(`Drive writeFile failed: ${res.statusText}`);
+  if (!res.ok) throw await driveError("writeFile", res);
 }
 
 export async function createFile(
@@ -173,7 +184,7 @@ export async function createFile(
     }
   );
 
-  if (!res.ok) throw new Error(`Drive createFile failed: ${res.statusText}`);
+  if (!res.ok) throw await driveError("createFile", res);
   const data = await res.json();
   return data.id;
 }
@@ -188,5 +199,5 @@ export async function trashFile(accessToken: string, fileId: string): Promise<vo
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ trashed: true }),
   });
-  if (!res.ok) throw new Error(`Drive trashFile failed: ${res.statusText}`);
+  if (!res.ok) throw await driveError("trashFile", res);
 }

@@ -20,7 +20,7 @@ import { formatCurrency, formatLongDate, formatShortDate, plural } from "@/lib/f
 import { addOnce } from "@/lib/utils";
 import { useDashboardData } from "./useDashboardData";
 import { DrillDown, type SheetKind } from "./_sheets/DrillDown";
-import { heroCard } from "./_components/heroCard";
+import { heroCard, heroNote } from "./_components/heroCard";
 import { MissingStatementNotice, NoStatementCard, NoTransactionsYet, PayPrompt } from "./_components/Notices";
 import { SpendingByDayCard, type DayPick } from "./_components/SpendingByDayCard";
 
@@ -52,7 +52,7 @@ export default function DashboardPage() {
   const { paydayOfMonth } = settings;
   const today = useToday();
   const dash = useDashboardData({ transactions, bills, coverage, settings, periodKey, today });
-  const { range, budget, safeInfo, latestImported, periodGaps, timing, noStatement, dueBy, payday } = dash;
+  const { range, budget, safeInfo, latestImported, periodGaps, timing, noStatement, partial, upcoming, dueBy, toSave, figures, payday } = dash;
   const { summary, budgetAllocations, uncategorizedExpense, unconfirmedSalaryTx } = budget;
 
   const [sheet, setSheet] = useState<SheetKind | null>(null);
@@ -108,22 +108,30 @@ export default function DashboardPage() {
 
   const paydayLabel = formatLongDate(payday);
   const exchanged = exchangedOutBetween(range.from, range.to);
-  const freshness = latestImported ? <>Statement up to {formatShortDate(latestImported)}</> : null;
+  // An old statement leaves out what's been spent since, so Safe to spend reads
+  // too high: say so where the figure is, not just in small grey print.
+  const statementAge = latestImported ? Math.round((parseDateStr(today).getTime() - parseDateStr(latestImported).getTime()) / 86_400_000) : 0;
+  const stale = timing === "current" && !noStatement && statementAge > 3;
+  const note = heroNote({ timing, range, latestImported, partial, stale });
 
+  // No pay entered or confirmed: budgets worked out from a guessed deposit would
+  // be meaningless (and red), so the circles show no budget, as with no pay at all.
+  const payUnknown = safeInfo.reason === "no-income";
 
   const hero = heroCard({
-    safeInfo, summary, timing, paydayLabel, freshness,
+    safeInfo, summary, timing, paydayLabel, note, toSave,
     onSafe: () => setSheet("safe"),
     onLeft: () => setSheet("remaining"),
+    onAddPay: () => router.push("/settings?tab=basics"),
   });
 
   const summaryCards = [
     // Until the pay shows up in a statement, the figure is only what the user
     // told us to expect — so no "+", which would read as money received.
-    { label: "Income", amount: summary.income, sign: budget.salaryBasis > 0 && !budget.salaryFromStatement ? "" : "+", onClick: () => setSheet("income") },
-    // No statement for this period yet: we don't know what was spent or saved.
-    { label: "Spent", amount: noStatement ? null : summary.totalExpenses - summary.savings, onClick: () => setSheet("expenses") },
-    { label: "Saved", amount: noStatement ? null : summary.savings, onClick: () => setSheet("savings") },
+    { label: "Income", amount: figures.income, sign: budget.salaryBasis > 0 && !budget.salaryFromStatement ? "" : "+", onClick: () => setSheet("income") },
+    // No statement for this period, or it hasn't started: nothing spent or saved is known.
+    { label: "Spent", amount: figures.spent, onClick: () => setSheet("expenses") },
+    { label: "Saved", amount: figures.saved, onClick: () => setSheet("savings") },
   ];
 
   const donutSpent = {
@@ -191,7 +199,7 @@ export default function DashboardPage() {
           ) : (
             <>
               {noStatement ? (
-                <NoStatementCard paydayLabel={paydayLabel} latestImported={latestImported} />
+                <NoStatementCard paydayLabel={paydayLabel} latestImported={latestImported} past={timing === "past"} />
               ) : (
                 <SummaryCard {...hero} variant="hero" />
               )}
@@ -208,8 +216,15 @@ export default function DashboardPage() {
         {!isLoading && unconfirmedSalaryTx && !salaryPromptDismissed && (
           <PayPrompt
             tx={unconfirmedSalaryTx}
+            replacesEntered={budget.salaryBasis > 0}
             onConfirm={confirmSalary}
-            onDecline={() => { setSalaryPromptDismissed(true); router.push("/settings?tab=basics"); }}
+            onDecline={() => {
+              setSalaryPromptDismissed(true);
+              // Remembered, so this deposit isn't taken for pay or asked about again.
+              const id = unconfirmedSalaryTx.id;
+              updateSettings((s) => ({ ...s, notPayIds: addOnce(s.notPayIds, id) })).catch(() => {});
+              router.push("/settings?tab=basics");
+            }}
           />
         )}
 
@@ -228,8 +243,10 @@ export default function DashboardPage() {
                   category={category}
                   spent={donutSpent[category]}
                   due={dueBy[category]}
-                  allocated={budgetAllocations[allocation]}
-                  expected={noStatement}
+                  allocated={payUnknown ? 0 : budgetAllocations[allocation]}
+                  expected={noStatement || timing === "future"}
+                  upcoming={timing === "future"}
+                  past={timing === "past"}
                   info={info}
                   onClick={() => {
                     if (category !== "Savings") setExpandedCat(category);
@@ -244,9 +261,9 @@ export default function DashboardPage() {
         </div>
 
         {/* Support row: Upcoming + Weekday side-by-side on desktop, stacked beside the figures on very wide screens */}
-        <div className="flex flex-col gap-3 md:grid md:grid-cols-2 md:items-start min-[100rem]:flex min-[100rem]:flex-col min-[100rem]:items-stretch min-[100rem]:min-w-0">
+        <div className="flex flex-col gap-3 md:grid md:grid-cols-2 md:items-stretch min-[100rem]:flex min-[100rem]:flex-col min-[100rem]:items-stretch min-[100rem]:min-w-0">
           <UpcomingChargesCard
-            charges={safeInfo.billItems}
+            charges={upcoming}
             periodTiming={timing}
             today={today}
             paydayLabel={formatShortDate(toDateStr(payday))}

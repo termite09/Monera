@@ -57,5 +57,7 @@ export function useSettings(accessToken: string | undefined, structure: DriveStr
     settingsLoaded,
     settingsFailed: !settingsLoaded && query.isError && !(query.error instanceof DriveAuthError),
     refetchSettings: query.refetch,
+    /** Drive refused the token: the app gets a fresh one and loads again. */
+    needsReauth: query.error instanceof DriveAuthError,
   };
 }

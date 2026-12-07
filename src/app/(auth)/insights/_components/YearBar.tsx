@@ -1,8 +1,8 @@
 "use client";
 
-import { BarChart, Bar, XAxis, Tooltip, ResponsiveContainer, Rectangle, type BarShapeProps } from "recharts";
-import { toMonthKey } from "@/lib/periods";
-import { formatCurrency, getPeriodLabel } from "@/lib/format";
+import { BarChart, Bar, CartesianGrid, XAxis, YAxis, Tooltip, ResponsiveContainer, Rectangle, type BarShapeProps } from "recharts";
+import { getPeriodBounds, toDateStr, toMonthKey } from "@/lib/periods";
+import { formatCurrency, formatShortDate, getDisplayCurrency, getPeriodLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { CategoryTotals } from "@/lib/insights";
 import { MONTH_NAMES } from "@/config/constants";
@@ -24,6 +24,13 @@ const SERIES = [
   { key: "savings", name: "Savings", color: "var(--cat-savings)" },
 ] as const;
 
+/** A short axis figure: "€800", "€1.2k". */
+export function compactMoney(v: number): string {
+  const symbol = getDisplayCurrency();
+  if (v >= 1000) return `${symbol}${(Math.round(v / 100) / 10).toString()}k`;
+  return `${symbol}${Math.round(v)}`;
+}
+
 // Tapping a bar only shows its figures (on a phone, opening the period at once would
 // hide them); the month labels below open the period.
 export function YearBar({ totals, year, paydayOfMonth = 1, onPeriodClick, currentKey }: YearBarProps) {
@@ -40,6 +47,16 @@ export function YearBar({ totals, year, paydayOfMonth = 1, onPeriodClick, curren
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={data} margin={{ top: 5, right: 0, left: 0, bottom: 0 }}>
             <XAxis dataKey="month" hide />
+            {/* A few light lines with figures, so amounts read without tapping. */}
+            <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="3 3" />
+            <YAxis
+              width={44}
+              tickCount={3}
+              axisLine={false}
+              tickLine={false}
+              tickFormatter={(v: number) => compactMoney(v)}
+              tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
+            />
             {/* Stripes in each category's own colour mark the unfinished period. */}
             <defs>
               {SERIES.map((s) => (
@@ -48,7 +65,12 @@ export function YearBar({ totals, year, paydayOfMonth = 1, onPeriodClick, curren
                 </pattern>
               ))}
             </defs>
+            {/* The tooltip names the pay period itself (the "May" bar can run 24 May – 23 Jun) and its totals. */}
             <Tooltip
+              labelFormatter={(_, payload) => {
+                const d = payload?.[0]?.payload as (typeof data)[number] | undefined;
+                return d ? `${getPeriodLabel(d.periodKey, paydayOfMonth)} · Spent ${formatCurrency(d.needs + d.wants)} · Saved ${formatCurrency(d.savings)}` : "";
+              }}
               formatter={(v) => formatCurrency(v as number)}
               cursor={{ fill: "var(--secondary)", opacity: 0.6 }}
               contentStyle={{ fontSize: "12px", borderRadius: "8px", border: "1px solid var(--border)", background: "var(--card)", color: "var(--foreground)" }}
@@ -76,7 +98,7 @@ export function YearBar({ totals, year, paydayOfMonth = 1, onPeriodClick, curren
         </ResponsiveContainer>
       </div>
       {/* Period labels double as the keyboard/screen-reader way into each bar. */}
-      <div className="grid grid-cols-12 border-t border-border pt-1">
+      <div className="grid grid-cols-12 border-t border-border pt-1 ml-11">
         {data.map((d) => {
           const running = d.periodKey === currentKey;
           const spoken = `Pay period ${getPeriodLabel(d.periodKey, paydayOfMonth)}: ${formatCurrency(d.needs + d.wants)} spent, ${formatCurrency(d.savings)} saved${running ? " so far, still in progress" : ""}`;
@@ -90,13 +112,14 @@ export function YearBar({ totals, year, paydayOfMonth = 1, onPeriodClick, curren
               aria-label={`${spoken}. Open on the dashboard`}
               className={cn(className, "hover:text-foreground hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring")}
             >
-              {d.month}
+              <MonthLabel d={d} paydayOfMonth={paydayOfMonth} />
             </button>
           ) : (
-            <span key={d.periodKey} className={className} aria-label={spoken}>{d.month}</span>
+            <span key={d.periodKey} className={className} aria-label={spoken}><MonthLabel d={d} paydayOfMonth={paydayOfMonth} /></span>
           );
         })}
       </div>
+      {onPeriodClick && <p className="text-xs text-muted-foreground mt-1 px-1">Tap a month to open that pay period.</p>}
       <div className="flex flex-wrap items-center gap-3 mt-2 px-1 justify-end">
         {SERIES.map((s) => (
           <span key={s.key} className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -115,5 +138,20 @@ export function YearBar({ totals, year, paydayOfMonth = 1, onPeriodClick, curren
         )}
       </div>
     </div>
+  );
+}
+
+/**
+ * "Jan", or with a late payday (16th on) "31 Jan" on wider screens: that
+ * period is mostly the next month, so the start day keeps it honest.
+ */
+function MonthLabel({ d, paydayOfMonth }: { d: { month: string; periodKey: string }; paydayOfMonth: number }) {
+  if (paydayOfMonth < 16) return <>{d.month}</>;
+  const start = formatShortDate(toDateStr(getPeriodBounds(d.periodKey, paydayOfMonth).start));
+  return (
+    <>
+      <span className="md:hidden">{d.month}</span>
+      <span className="hidden md:inline">{start}</span>
+    </>
   );
 }

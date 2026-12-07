@@ -136,12 +136,16 @@ export function nextExcludedIds(current: string[], ids: Set<string>, shouldExclu
  * its ids in a mark), it stays out whatever copies later exports add. A
  * plain-id entry (saved before whole-payment marks) counts only if every copy
  * is listed: leaving out one copy of a double-counted purchase was a way round
- * the duplicate, not a wish to drop the purchase.
+ * the duplicate, not a wish to drop the purchase. Bills have no copies, so for
+ * them any of their ids counts.
  */
 export function isLeftOut(tx: Transaction, excludedIds: Set<string>): boolean {
   const ids = [tx.id, ...(tx.aliases ?? [])];
   const marked = markedIds(excludedIds);
-  return ids.some((id) => marked.has(id)) || ids.every((id) => excludedIds.has(id));
+  if (ids.some((id) => marked.has(id))) return true;
+  // A bill has no copies: its alias is only the id it had before, so a choice
+  // saved under either one counts.
+  return tx.source === "recurring" ? ids.some((id) => excludedIds.has(id)) : ids.every((id) => excludedIds.has(id));
 }
 
 /**

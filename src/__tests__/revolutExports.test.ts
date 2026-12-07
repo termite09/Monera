@@ -180,8 +180,14 @@ describe("savings vaults, whatever they're called", () => {
     expect(toVault).toMatchObject({ type: "expense", amount: 100, category: "Savings" });
   });
 
-  it("drops money taken back out of a vault: it's your own money either way", () => {
-    expect(txs.map((t) => t.description)).not.toContain("From EUR Holiday");
+  it("keeps money taken back out of a vault once, as Savings coming back, never as income", () => {
+    const back = txs.filter((t) => t.description === "From EUR Holiday");
+    expect(back).toHaveLength(1);
+    expect(back[0]).toMatchObject({ type: "income", amount: 40, category: "Savings", savingsMove: true });
+    const categorized = applyCategorizationRules(txs, [{ keyword: "from eur", category: "Wants" }], {}, { savingsKeywords: [], expectedPay: 50 });
+    expect(categorized.find((t) => t.description === "From EUR Holiday")!.category).toBe("Savings");
+    // 100 into the vault − 40 back out.
+    expect(netExpenseByCategory(categorized).Savings).toBe(60);
   });
 
   it("leaves other transfers at the same second alone", () => {

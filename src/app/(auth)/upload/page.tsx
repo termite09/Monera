@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Upload, FileText, CheckCircle, AlertCircle, Trash2, Loader2, X } from "lucide-react";
@@ -11,26 +11,41 @@ import { useAppData } from "@/contexts/AppDataContext";
 import { trashFile } from "@/lib/google/drive";
 import { listStatementFiles } from "@/lib/google/folders";
 import { readStatement, saveStatement, statementErrorMessage, type StatementPreview } from "@/lib/statements";
-import { formatDate, formatDateRange, formatDateSpan, plural } from "@/lib/format";
+import { formatDate, formatDateSpan, plural } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { StatementCheck } from "@/components/statements/StatementCheck";
+import { StatementCheck, STATEMENT_ACCEPT } from "@/components/statements/StatementCheck";
+import { addedMessage, countNewRows } from "@/components/statements/newRows";
+import { useBlockFileDrop } from "@/components/statements/useBlockFileDrop";
 import { RevolutExportHelp } from "@/components/onboarding/RevolutExportHelp";
 import { LoadMore } from "@/components/ui/LoadMore";
 
 const PAGE_SIZE = 5;
 
-type Status = { kind: "idle" } | { kind: "working" | "success" | "error"; message: string };
+type Status = { kind: "idle" } | { kind: "working" | "success" | "error"; message: string; added?: boolean };
 
 export default function UploadPage() {
-  const { accessToken, structure, settings, coverage, statementDatesOf, updateSettings, refetch } = useAppData();
+  const { accessToken, structure, settings, knownRows, currency, otherCurrency, transactions, coverage, statementDatesOf, updateSettings, refetch } = useAppData();
   const qc = useQueryClient();
   const [dragging, setDragging] = useState(false);
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   const [pending, setPending] = useState<StatementPreview | null>(null);
+  // Saving the chosen file: it stays in its check until saved, so a failure can be retried.
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  // Only rows Monera doesn't have yet: re-adding an overlapping export is normal.
+  const added = useMemo(() => (pending ? countNewRows(pending.content, knownRows, currency, { main: transactions.length, other: otherCurrency }) : null), [pending, knownRows, currency, transactions.length, otherCurrency]);
+  // The status message takes focus when the button that led to it is gone (after Add or Remove).
+  const statusRef = useRef<HTMLParagraphElement>(null);
+  const focusStatus = useRef(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const dropRef = useRef<HTMLButtonElement>(null);
+  // The file whose bin button gets focus back after "Keep".
+  const refocusBin = useRef<string | null>(null);
+  // Remove takes focus once, when the confirmation opens (its button replaced the bin).
+  const focusRemove = useRef(false);
 
   const filesKey = ["statements", structure?.statementsFolderId ?? "none"];
   const files = useQuery({
@@ -42,6 +57,7 @@ export default function UploadPage() {
   // Step 1: read and check the file locally. Nothing is written to Drive yet.
   const handleFile = async (file: File) => {
     setPending(null);
+    setSaveError("");
     setStatus({ kind: "working", message: "Reading your file…" });
     try {
       setPending(await readStatement(file));
@@ -54,16 +70,31 @@ export default function UploadPage() {
   // Step 2: the user confirmed — save the file to their Drive folder.
   const confirmImport = async () => {
     if (!accessToken || !structure || !pending) return;
-    const statement = pending;
-    setPending(null);
-    setStatus({ kind: "working", message: "Adding to your Monera folder…" });
+    const result = added;
+    setSaving(true);
+    setSaveError("");
     try {
-      await saveStatement(accessToken, structure, statement);
-      setStatus({ kind: "success", message: `Added ${plural(statement.count, "transaction")}. Your dashboard is up to date.` });
+      await saveStatement(accessToken, structure, pending);
+      setPending(null);
+      focusStatus.current = true;
+      setStatus({ kind: "working", message: "Updating your dashboard…" });
       qc.invalidateQueries({ queryKey: filesKey });
-      refetch();
+      // Only says the dashboard is up to date once it is.
+      const loaded = await refetch();
+      setStatus({
+        kind: "success",
+        added: !!result?.fresh,
+        message: !result?.fresh || result.switchesTo
+          ? (result ? addedMessage(result) : "Statement added.")
+          : loaded.isError
+            ? `Added ${plural(result.fresh, "transaction")}, but they couldn't be loaded just now. They'll show on your dashboard.`
+            : `Added ${plural(result.fresh, "transaction")}. Your dashboard is up to date.`,
+      });
     } catch (err) {
-      setStatus({ kind: "error", message: statementErrorMessage(err) });
+      // The file stays in its check, with the reason, so it can just be tried again.
+      setSaveError(statementErrorMessage(err));
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -72,16 +103,28 @@ export default function UploadPage() {
     setDeletingId(fileId);
     try {
       await trashFile(accessToken, fileId);
+      focusStatus.current = true;
       setStatus({ kind: "success", message: "Statement removed. It's in your Google Drive bin if you need it back." });
       qc.invalidateQueries({ queryKey: filesKey });
       refetch();
     } catch (err) {
+      focusStatus.current = true;
       setStatus({ kind: "error", message: statementErrorMessage(err, "Couldn't remove that file. Please try again.") });
     } finally {
       setDeletingId(null);
       setConfirmDeleteId(null);
     }
   };
+
+  useEffect(() => {
+    if (focusStatus.current && status.kind !== "idle") {
+      focusStatus.current = false;
+      statusRef.current?.focus();
+    }
+  }, [status]);
+
+  // Only the drop zone takes files; dropped elsewhere, the browser would open them.
+  useBlockFileDrop();
 
   const existingFiles = files.data ?? [];
   // Newest first, a page at a time, as on Transactions.
@@ -103,14 +146,14 @@ export default function UploadPage() {
         {coverage && (coverage.gaps.length === 0 ? (
           <p className="flex items-center gap-2 text-sm text-muted-foreground">
             <CheckCircle size={16} className="shrink-0 text-foreground" aria-hidden />
-            Your statements cover {formatDateRange(coverage.from, coverage.to)}, with no gaps.
+            Your statements cover {formatDateSpan(coverage.from, coverage.to)}, with no gaps.
           </p>
         ) : (
           <section aria-labelledby="gaps-heading" className="rounded-xl border border-border bg-card px-4 py-3 flex items-start gap-3">
             <AlertCircle size={18} className="mt-0.5 shrink-0 text-foreground" aria-hidden />
             <div className="min-w-0">
               <h2 id="gaps-heading" className="text-sm font-semibold text-foreground">
-                Missing {coverage.gaps.map((g) => formatDateRange(g.from, g.to)).join(", ")}
+                Missing {coverage.gaps.map((g) => formatDateSpan(g.from, g.to)).join(", ")}
               </h2>
               <p className="text-sm text-muted-foreground mt-0.5 max-w-[65ch]">
                 Your Revolut balance changed on those days but no statement covers them, so they aren&apos;t counted. Add a statement that includes them.
@@ -123,14 +166,16 @@ export default function UploadPage() {
         <input
           ref={fileInputRef}
           type="file"
-          accept=".csv,.xlsx,.xls"
+          accept={STATEMENT_ACCEPT}
           className="hidden"
           onChange={(e) => { const f = e.target.files?.[0]; if (f) handleFile(f); e.target.value = ""; }}
         />
         <button
+          ref={dropRef}
           type="button"
           onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
-          onDragLeave={() => setDragging(false)}
+          // Moving over its own icon and text isn't leaving it.
+          onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false); }}
           onDrop={(e) => {
             e.preventDefault();
             setDragging(false);
@@ -138,7 +183,7 @@ export default function UploadPage() {
             if (file) handleFile(file);
           }}
           onClick={() => fileInputRef.current?.click()}
-          disabled={status.kind === "working"}
+          disabled={status.kind === "working" || saving}
           className={cn(
             "w-full border-2 border-dashed rounded-xl p-8 text-center cursor-pointer transition-colors disabled:cursor-wait",
             "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
@@ -146,15 +191,26 @@ export default function UploadPage() {
           )}
         >
           <Upload size={32} className="mx-auto mb-3 text-muted-foreground" aria-hidden />
-          <span className="block text-sm font-medium text-foreground">Choose a file, or drop it here</span>
+          {/* Dropping a file only works with a mouse or trackpad, so phones aren't told to. */}
+          <span className="block text-sm font-medium text-foreground">Choose a file<span className="hidden pointer-fine:inline">, or drop it here</span></span>
           <span className="block text-xs text-muted-foreground mt-1">CSV or Excel (.xlsx). You&apos;ll see what we found before anything is saved.</span>
         </button>
 
         {/* Preview — confirm before writing to Drive */}
-        {pending && <StatementCheck statement={pending} onAdd={confirmImport} onCancel={() => setPending(null)} />}
+        {pending && (
+          <StatementCheck
+            statement={pending}
+            added={added!}
+            firstStatement={knownRows.ids.size === 0}
+            onDone={() => { setPending(null); dropRef.current?.focus(); }}
+            onAdd={confirmImport}
+            onCancel={() => { setPending(null); setSaveError(""); dropRef.current?.focus(); }}
+            saving={saving}
+            error={saveError}
+          />
+        )}
 
-        <RevolutExportHelp />
-
+        {/* Messages sit by the drop zone, not below the export help. */}
         {status.kind !== "idle" && (
           <Card className={cn(status.kind === "error" && "border-destructive/50")}>
             <CardContent className="p-4">
@@ -164,16 +220,19 @@ export default function UploadPage() {
                 ) : status.kind === "error" ? (
                   <AlertCircle size={18} className="text-destructive shrink-0 mt-0.5" aria-hidden />
                 ) : (
-                  <Loader2 size={16} className="animate-spin text-primary shrink-0 mt-0.5" aria-hidden />
+                  <Loader2 size={16} className="motion-safe:animate-spin text-primary shrink-0 mt-0.5" aria-hidden />
                 )}
-                <p className="text-sm text-foreground" role={status.kind === "error" ? "alert" : "status"}>{status.message}</p>
+                <p ref={statusRef} tabIndex={-1} className="text-sm text-foreground focus-visible:outline-none" role={status.kind === "error" ? "alert" : "status"}>{status.message}</p>
               </div>
             </CardContent>
           </Card>
         )}
 
+
+        <RevolutExportHelp />
+
         {/* Recurring bills nudge — shown once after a successful import */}
-        {status.kind === "success" && !settings.recurringNudgeDismissed && (
+        {status.kind === "success" && status.added && !settings.recurringNudgeDismissed && (
           <Card className="border-primary/30 bg-primary/3">
             <CardContent className="p-4 flex items-start justify-between gap-3">
               <p className="text-sm text-foreground leading-relaxed">
@@ -233,24 +292,26 @@ export default function UploadPage() {
                       {confirmDeleteId === file.id ? (
                         <div className="shrink-0 flex items-center gap-1">
                           <button type="button"
-                            onClick={() => setConfirmDeleteId(null)}
+                            onClick={() => { setConfirmDeleteId(null); refocusBin.current = file.id; }}
                             disabled={deletingId === file.id}
                             className="min-h-11 sm:min-h-8 px-3 rounded-md text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
                           >
                             Keep
                           </button>
                           <button type="button"
+                            ref={(el) => { if (el && focusRemove.current) { focusRemove.current = false; el.focus(); } }}
                             onClick={() => handleDelete(file.id)}
                             disabled={deletingId === file.id}
                             className="min-h-11 sm:min-h-8 px-3 flex items-center gap-1 rounded-md text-xs font-medium text-destructive bg-destructive/10 hover:bg-destructive/20 disabled:cursor-wait transition-colors"
                           >
-                            {deletingId === file.id ? <Loader2 size={12} className="animate-spin" aria-hidden /> : <Trash2 size={12} aria-hidden />}
+                            {deletingId === file.id ? <Loader2 size={12} className="motion-safe:animate-spin" aria-hidden /> : <Trash2 size={12} aria-hidden />}
                             Remove
                           </button>
                         </div>
                       ) : (
                         <button type="button"
-                          onClick={() => setConfirmDeleteId(file.id)}
+                          ref={(el) => { if (el && refocusBin.current === file.id) { refocusBin.current = null; el.focus(); } }}
+                          onClick={() => { focusRemove.current = true; setConfirmDeleteId(file.id); }}
                           className="shrink-0 size-11 sm:size-8 flex items-center justify-center rounded-md text-muted-foreground hover:text-destructive hover:bg-secondary transition-colors"
                           aria-label={`Remove ${file.name}`}
                         >

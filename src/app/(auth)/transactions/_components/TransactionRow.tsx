@@ -1,7 +1,7 @@
 "use client";
 
 import { memo, useState, useRef, useEffect } from "react";
-import { Repeat, Loader2, Pencil } from "lucide-react";
+import { Repeat, Loader2, Pencil, ChevronDown } from "lucide-react";
 import { Transaction } from "@/types";
 import { formatCurrency, formatShortDate, cleanDescription } from "@/lib/format";
 import { getCategoryTextClass, getCategorySwatchClass } from "@/lib/categories";
@@ -9,6 +9,8 @@ import { cn } from "@/lib/utils";
 
 interface TransactionRowProps {
   transaction: Transaction;
+  /** Its place in the whole list (the header is 1), as only a page of rows is on screen. */
+  rowIndex?: number;
   /** Today as "YYYY-MM-DD" — later rows are upcoming. */
   today: string;
   onDelete?: (id: string) => void | Promise<void>;
@@ -28,6 +30,7 @@ interface TransactionRowProps {
  */
 export const TransactionRow = memo(function TransactionRow({
   transaction,
+  rowIndex,
   today,
   onDelete,
   onEdit,
@@ -53,14 +56,16 @@ export const TransactionRow = memo(function TransactionRow({
 
   const stop = (e: React.MouseEvent) => e.stopPropagation();
   const name = cleanDescription(tx.description);
-  const category = isIncome ? null : onCategory && !excluded && !selectMode ? (
+  // Money in shows a category only when it's money back for a purchase (read-only: it follows the purchase).
+  const category = isIncome ? (tx.category !== "Uncategorized" ? <CategoryLabel tx={tx} /> : null) : onCategory && !excluded && !selectMode ? (
     <button
       type="button"
       onClick={(e) => { stop(e); onCategory(tx); }}
       aria-label={`Category of ${name}: ${tx.category}. Change`}
-      className="-mx-1 -my-0.5 px-1 py-0.5 rounded-md hover:bg-secondary transition-colors"
+      className="tap-area -mx-1 -my-0.5 px-1 py-0.5 rounded-md hover:bg-secondary transition-colors inline-flex items-center gap-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       <CategoryLabel tx={tx} />
+      <ChevronDown size={11} className="text-muted-foreground" aria-hidden />
     </button>
   ) : (
     <CategoryLabel tx={tx} />
@@ -74,16 +79,18 @@ export const TransactionRow = memo(function TransactionRow({
         checked && "bg-primary/5"
       )}
       // Mouse convenience in select mode; the checkbox is the keyboard route.
-      onClick={selectMode && !excluded ? (e) => onCheck?.(tx.id, e.shiftKey) : undefined}
+      role="row"
+      aria-rowindex={rowIndex}
+      onClick={selectMode ? (e) => onCheck?.(tx.id, e.shiftKey) : undefined}
     >
       {/* Date — day+month on top, year below when it isn't this year */}
-      <div className="shrink-0 w-12 sm:w-14 pt-0.5 flex flex-col leading-tight">
+      <div role="cell" className="shrink-0 w-12 sm:w-14 pt-0.5 flex flex-col leading-tight">
         <span className="text-xs text-muted-foreground tabular-nums font-mono">{formatShortDate(tx.date)}</span>
         {year && <span className="text-xs text-muted-foreground tabular-nums font-mono">{year}</span>}
       </div>
 
       {/* Description + optional notes and, for your own entries, edit/delete */}
-      <div className="flex-1 min-w-0 flex flex-col gap-0.5 pt-0.5">
+      <div role="cell" className="flex-1 min-w-0 flex flex-col gap-0.5 pt-0.5">
         <span className={cn("flex items-start gap-1.5 text-sm text-foreground min-w-0", excluded && "line-through")}>
           {isRecurring && (
             <Repeat size={12} className="text-muted-foreground shrink-0 mt-0.5" role="img" aria-label="Regular bill" />
@@ -114,7 +121,7 @@ export const TransactionRow = memo(function TransactionRow({
                 <button
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
-                  aria-label={`Delete ${name} for good`}
+                  aria-label={`Confirm delete ${name}`}
                   onClick={async () => {
                     if (deleting) return;
                     setDeleting(true);
@@ -131,7 +138,7 @@ export const TransactionRow = memo(function TransactionRow({
                   className="tap-area inline-flex items-center gap-1 font-medium text-destructive underline underline-offset-2 disabled:cursor-wait"
                 >
                   {deleting && <Loader2 size={12} className="animate-spin" aria-hidden />}
-                  Delete for good
+                  Delete
                 </button>
                 <button type="button" onClick={() => setConfirmDelete(false)} className="tap-area underline underline-offset-2 hover:text-foreground">
                   Keep
@@ -158,12 +165,13 @@ export const TransactionRow = memo(function TransactionRow({
 
       {/* Category — a fixed, left-aligned column so every swatch lines up (under the
           name on phones). Always rendered (invisible when hidden) to keep the columns stable. */}
-      <div className={cn("hidden sm:flex shrink-0 w-24 pt-0.5 justify-start", !showCategory && "invisible pointer-events-none")}>
+      <div role="cell" className={cn("hidden sm:flex shrink-0 w-24 pt-0.5 justify-start", !showCategory && "invisible pointer-events-none")}>
         {category}
       </div>
 
       {/* Amount — fixed width, right-aligned, so the column edge is straight. */}
       <span
+        role="cell"
         className={cn(
           "shrink-0 w-18 sm:w-24 pt-0.5 text-sm tabular-nums text-right font-mono whitespace-nowrap",
           excluded ? "line-through text-muted-foreground" : "text-foreground"
@@ -173,7 +181,7 @@ export const TransactionRow = memo(function TransactionRow({
       </span>
 
       {/* Selection — the same column on every row */}
-      <label className="shrink-0 w-11 sm:w-12 min-h-11 -my-3 flex items-center justify-center cursor-pointer" onClick={stop}>
+      <label role="cell" className="shrink-0 w-11 sm:w-12 min-h-11 -my-3 flex items-center justify-center cursor-pointer" onClick={stop}>
         {onCheck && (
           <input
             type="checkbox"
@@ -195,7 +203,7 @@ function CategoryLabel({ tx }: { tx: Transaction }) {
       <span className={cn("size-2 rounded-sm shrink-0", getCategorySwatchClass(tx.category))} aria-hidden />
       {tx.category}
       {tx.categorySource === "override" && (
-        <Pencil size={10} className="hidden sm:inline text-muted-foreground" aria-label="Set by you — rules won't change it" role="img" />
+        <Pencil size={10} className="shrink-0 text-muted-foreground" aria-label="Set by you — rules won't change it" role="img" />
       )}
     </span>
   );

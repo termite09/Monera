@@ -24,7 +24,10 @@ export interface WeekdayPoint {
 const isRefund = (t: Transaction) => t.type === "income" && t.category !== "Uncategorized";
 // Money moved to savings isn't spending, here as everywhere else in the app:
 // neither the move nor money coming back from savings shows on the chart.
-const isSpendingRow = (t: Transaction) => t.category !== "Savings" && (t.type === "expense" || isRefund(t));
+// Regular bills are left out too: rent falls on whatever weekday the landlord
+// picks, which says nothing about the user's spending habits.
+const isSpendingRow = (t: Transaction) =>
+  t.source !== "recurring" && t.category !== "Savings" && (t.type === "expense" || isRefund(t));
 
 /** Monday = 0 … Sunday = 6. */
 const weekdayIndex = (dateStr: string) => (parseDateStr(dateStr).getDay() + 6) % 7;

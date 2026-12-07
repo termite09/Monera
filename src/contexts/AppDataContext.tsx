@@ -1,11 +1,12 @@
 "use client";
 
-import { createContext, useCallback, useContext, useMemo, useEffect, useState, ReactNode } from "react";
+import { createContext, useCallback, useContext, useMemo, useEffect, useEffectEvent, useRef, useState, ReactNode } from "react";
 import { useSession } from "next-auth/react";
+import { DriveAuthError } from "@/lib/errors";
 import { Transaction, Settings, Category, CategoryRule } from "@/types";
 import { DriveStructure } from "@/lib/google/folders";
 import { useDrive } from "@/hooks/useDrive";
-import { useTransactions, type NewTransaction } from "@/hooks/useTransactions";
+import { useTransactions, type NewTransaction, type ChoicesSnapshot, type KnownRows } from "@/hooks/useTransactions";
 import { useSettings, type SettingsChange } from "@/hooks/useSettings";
 import { useRules } from "@/hooks/useRules";
 import { useToday } from "@/hooks/useToday";
@@ -13,6 +14,8 @@ import { billsBetween, billsStartDate } from "@/lib/recurring";
 import { newestStatementRow, statementCoverage, statementDates, type CoverageSummary } from "@/lib/coverage";
 import { SetupScreen } from "@/components/layout/SetupScreen";
 import { signOutAndClear } from "@/lib/session";
+import { toast } from "sonner";
+import { unreachableRetryDelayMs } from "@/lib/google/token";
 import { getCurrentPeriodKey, getPeriodKey, getPeriodRange, type DateRange } from "@/lib/periods";
 import { setDisplayCurrency } from "@/lib/format";
 import { exchangedOut, inMainCurrency } from "@/lib/pipeline";
@@ -27,6 +30,8 @@ interface AppDataContextValue {
   structure: DriveStructure | null;
   /** Only those in `currency`: amounts in different currencies can't be added up. */
   transactions: Transaction[];
+  /** Every row already loaded (ids, aliases, match keys), before anything is filtered out: for "N new" on a statement. */
+  knownRows: KnownRows;
   /** Transactions left out for being in another currency, and which currencies. */
   otherCurrency: { count: number; codes: string[] } | null;
   /**
@@ -65,6 +70,9 @@ interface AppDataContextValue {
   bulkUpdateCategory: (updates: { txId: string; category: Category }[]) => Promise<void>;
   bulkExclude: (ids: string[], shouldExclude: boolean) => Promise<void>;
   bulkResetToDefault: (ids: string[]) => Promise<void>;
+  /** Rows' saved categories and leave-outs, exactly, for an undo. */
+  snapshotChoices: (ids: string[]) => ChoicesSnapshot;
+  restoreChoices: (snapshot: ChoicesSnapshot) => Promise<void>;
   /** Takes a change to the latest settings, e.g. `(s) => ({ ...s, onboarded: true })`. */
   updateSettings: (change: SettingsChange) => Promise<void>;
   /** Saves an edit of the rules (from `before` to `next`) onto Drive's latest copy; resolves with the rules as saved. */
@@ -75,15 +83,17 @@ interface AppDataContextValue {
 
 const AppDataContext = createContext<AppDataContextValue | null>(null);
 
+const GOOGLE_UNREACHABLE_TOAST = "google-unreachable";
+
 export function AppDataProvider({ children }: { children: ReactNode }) {
   const [periodKey, setPeriodKey] = useState(() => getCurrentPeriodKey());
-  const { data: session } = useSession();
+  const { data: session, update: refreshSession } = useSession();
   const accessToken = session?.error ? undefined : session?.accessToken;
   const drive = useDrive(accessToken, session?.user?.email ?? undefined);
   const { structure } = drive;
-  const { settings, updateSettings, settingsLoaded, settingsFailed, refetchSettings } = useSettings(accessToken, structure);
-  const { rules, updateRules, rulesLoaded, rulesFailed, refetchRules } = useRules(accessToken, structure);
-  const tx = useTransactions(accessToken, structure, rules, settings);
+  const { settings, updateSettings, settingsLoaded, settingsFailed, refetchSettings, needsReauth: settingsRefused } = useSettings(accessToken, structure);
+  const { rules, updateRules, rulesLoaded, rulesFailed, refetchRules, needsReauth: rulesRefused } = useRules(accessToken, structure);
+  const tx = useTransactions(accessToken, structure, rules, settings, settingsLoaded);
 
   // Show amounts in the currency the user's statements are actually in (a GBP
   // account shows £), falling back to the settings default. Set during render —
@@ -145,10 +155,88 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     if (key !== periodKey) setPeriodKey(key);
   }
 
-  // If either hook detected an expired token, sign the user out immediately.
+  // Drive said the token isn't valid. After sleep or in a background tab the page
+  // can simply hold an old one: get a fresh one and load again once. Only no
+  // fresh token, or Drive refusing again, signs out.
+  const lastRetry = useRef(0);
+  // While Google can't be reached to renew the token: which attempt this is, and the next one's timer.
+  const unreachable = useRef<{ attempt: number; timer: ReturnType<typeof setTimeout> } | null>(null);
+  const [unreachableTick, setUnreachableTick] = useState(0);
+  // The token the loads use now (set after each commit), and a fresh token whose
+  // reload waits until the loads have it: refetching straight after
+  // refreshSession() would still send the old token, which Drive refuses.
+  const liveToken = useRef(accessToken);
+  const reloadWhenLive = useRef<string | null>(null);
+  // All four reload: any of them may have been refused while the token was
+  // renewed. Settings and rules only once the folders are known; before that
+  // they haven't run, and start by themselves once they are.
+  const reloadWithFreshToken = useEffectEvent(async () => {
+    try {
+      const results = await Promise.all([
+        drive.refetch(),
+        structure ? tx.refetch() : null,
+        structure ? refetchSettings() : null,
+        structure ? refetchRules() : null,
+      ]);
+      if (results.some((r) => r?.error instanceof DriveAuthError)) signOutAndClear("SessionExpired");
+    } catch {
+      signOutAndClear("SessionExpired");
+    }
+  });
+  const retryWithFreshToken = useEffectEvent(async (fromTimer = false) => {
+    if (unreachable.current && !fromTimer) return; // a retry is already scheduled
+    // At most one retry a minute: refusal again within it means the sign-in is over.
+    if (!fromTimer && Date.now() - lastRetry.current < 60_000) return signOutAndClear("SessionExpired");
+    lastRetry.current = Date.now();
+    const refused = accessToken;
+    // Not a sign-out: say so and try again, waiting longer each time.
+    const tryAgainLater = () => {
+      const attempt = (unreachable.current?.attempt ?? 0) + 1;
+      toast.loading("Can't reach Google. Trying again…", { id: GOOGLE_UNREACHABLE_TOAST, duration: Infinity });
+      unreachable.current = { attempt, timer: setTimeout(() => setUnreachableTick((n) => n + 1), unreachableRetryDelayMs(attempt)) };
+    };
+    try {
+      const fresh = await refreshSession();
+      // No answer at all (weak connection, server error): next-auth gives null.
+      if (fresh == null) return tryAgainLater();
+      if (!fresh.accessToken || fresh.error) return signOutAndClear("SessionExpired");
+      // The server couldn't reach Google and still holds the same expired token.
+      if (fresh.renewFailed && fresh.accessToken === refused) return tryAgainLater();
+      if (unreachable.current) {
+        unreachable.current = null;
+        toast.dismiss(GOOGLE_UNREACHABLE_TOAST);
+      }
+      if (liveToken.current === fresh.accessToken) return void reloadWithFreshToken();
+      reloadWhenLive.current = fresh.accessToken;
+    } catch {
+      signOutAndClear("SessionExpired");
+    }
+  });
+  const tokenRefused = drive.needsReauth || tx.needsReauth || settingsRefused || rulesRefused;
   useEffect(() => {
-    if (drive.needsReauth || tx.needsReauth) signOutAndClear();
-  }, [drive.needsReauth, tx.needsReauth]);
+    if (tokenRefused) retryWithFreshToken();
+  }, [tokenRefused]);
+  useEffect(() => {
+    if (unreachableTick > 0) retryWithFreshToken(true);
+  }, [unreachableTick]);
+  // Runs after the query hooks' own effects have handed them this render's token.
+  useEffect(() => {
+    liveToken.current = accessToken;
+    if (reloadWhenLive.current && reloadWhenLive.current === accessToken) {
+      reloadWhenLive.current = null;
+      reloadWithFreshToken();
+    }
+  }, [accessToken]);
+  useEffect(() => () => {
+    if (unreachable.current) clearTimeout(unreachable.current.timer);
+    toast.dismiss(GOOGLE_UNREACHABLE_TOAST);
+  }, []);
+
+  // The session itself reports the sign-in can't be renewed (revoked or expired):
+  // say so on the sign-in page rather than leaving a page that can't load or save.
+  useEffect(() => {
+    if (session?.error) signOutAndClear("SessionExpired");
+  }, [session?.error]);
 
   const value = useMemo<AppDataContextValue>(
     () => ({
@@ -158,6 +246,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       currency,
       structure,
       transactions,
+      knownRows: tx.knownRows,
       otherCurrency,
       bills,
       billsStart,
@@ -178,14 +267,16 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       bulkUpdateCategory: tx.bulkUpdateCategory,
       bulkExclude: tx.bulkExclude,
       bulkResetToDefault: tx.bulkResetToDefault,
+      snapshotChoices: tx.snapshotChoices,
+      restoreChoices: tx.restoreChoices,
       updateSettings,
       updateRules,
       refetch: tx.refetch,
     }),
     [
-      periodKey, accessToken, currency, structure, transactions, otherCurrency, bills, billsStart, coverage, statementDatesOf, exchangedOutBetween, settings, settingsLoaded, rules, rulesLoaded,
+      periodKey, accessToken, currency, structure, transactions, tx.knownRows, otherCurrency, bills, billsStart, coverage, statementDatesOf, exchangedOutBetween, settings, settingsLoaded, rules, rulesLoaded,
       drive.isLoading, tx.isLoading, tx.hasLoaded, tx.error, tx.addManualTransaction, tx.deleteManualTransaction,
-      tx.updateManualTransaction, tx.updateCategory, tx.bulkUpdateCategory, tx.bulkExclude, tx.bulkResetToDefault,
+      tx.updateManualTransaction, tx.updateCategory, tx.bulkUpdateCategory, tx.bulkExclude, tx.bulkResetToDefault, tx.snapshotChoices, tx.restoreChoices,
       tx.refetch, updateSettings, updateRules,
     ]
   );
@@ -206,6 +297,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
         error="load failed"
         errorTitle="Couldn't load your settings"
         errorMessage="We couldn't read your settings from Google Drive. This is usually temporary, so please try again."
+        folderHref={structure ? `https://drive.google.com/drive/folders/${structure.rootId}` : undefined}
         onRetry={() => {
           if (settingsFailed) refetchSettings();
           if (rulesFailed) refetchRules();

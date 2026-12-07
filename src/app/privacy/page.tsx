@@ -1,19 +1,42 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 
-export const metadata = {
+const DESCRIPTION =
+  "How Monera handles your data: no database, your statements and settings stay in your own Google Drive, and Monera can only see the files it creates.";
+
+// Its own description and share preview, not the home page's. openGraph and
+// twitter replace the root layout's whole object, so the shared fields repeat.
+export const metadata: Metadata = {
   title: "Privacy Policy",
+  description: DESCRIPTION,
+  alternates: { canonical: "/privacy" },
+  openGraph: {
+    type: "website",
+    siteName: "Monera",
+    locale: "en_US",
+    url: "/privacy",
+    title: "Privacy Policy · Monera",
+    description: DESCRIPTION,
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Privacy Policy · Monera",
+    description: DESCRIPTION,
+  },
 };
 
 export default function PrivacyPage() {
   return (
     <div className="min-h-screen bg-background px-6 py-16">
       <div className="max-w-2xl mx-auto">
-        <Link href="/login" className="tap-area text-xs text-muted-foreground hover:text-foreground mb-10 inline-block">
-          ← Back
+        {/* Reached from the home page and the sign-in screen: home suits both
+            ("/" sends a signed-in visitor on to the dashboard). */}
+        <Link href="/" className="tap-area text-xs text-muted-foreground hover:text-foreground mb-10 inline-block">
+          ← Monera home
         </Link>
 
         <h1 className="text-3xl font-serif text-foreground mb-2">Privacy Policy</h1>
-        <p className="text-sm text-muted-foreground mb-10">Last updated: October 2026</p>
+        <p className="text-sm text-muted-foreground mb-10">Last updated: December 2026</p>
 
         <div className="flex flex-col gap-8 text-sm text-foreground leading-relaxed max-w-md">
           <section>
@@ -128,9 +151,13 @@ export default function PrivacyPage() {
             </p>
             <p>
               To open faster on your next visit, Monera keeps the IDs of its own Google Drive
-              folders and files in your browser&apos;s localStorage. These are reference codes only
-              — no names, amounts, or other financial data — and they are never transmitted to
-              Monera servers. You can remove them by clearing this site&apos;s data in your browser.
+              folders and files in your browser&apos;s localStorage, labelled with your email address
+              so two accounts on one browser are kept apart. These are reference codes only — no
+              names, amounts, or other financial data — and they are removed when you sign out.
+              Monera also remembers a few on-screen choices on your device (such as whether moving
+              a transaction also makes a rule, and whether you&apos;ve seen the guide). None of this
+              is ever transmitted to Monera servers. You can remove it all by clearing this
+              site&apos;s data in your browser.
             </p>
           </section>
 
