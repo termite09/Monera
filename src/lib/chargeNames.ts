@@ -18,6 +18,19 @@ const nameWords = (s: string) =>
  * so callers always pair it with the same amount.
  */
 export function sameChargeName(a: string, b: string): boolean {
-  const words = nameWords(a);
-  return [...nameWords(b)].some((w) => words.has(w));
+  return chargeNameMatcher(b)(a);
+}
+
+/**
+ * sameChargeName with one side fixed: `name` is split into words once, so
+ * checking it against many names (a refund against its candidate purchases)
+ * doesn't redo that work each time.
+ */
+export function chargeNameMatcher(name: string): (other: string) => boolean {
+  const words = [...nameWords(name)];
+  if (words.length === 0) return () => false;
+  return (other) => {
+    const otherWords = nameWords(other);
+    return words.some((w) => otherWords.has(w));
+  };
 }
