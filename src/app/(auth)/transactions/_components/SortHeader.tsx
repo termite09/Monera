@@ -19,7 +19,7 @@ export function SortHeader({ field, sort, onSort, className }: {
         type="button"
         onClick={() => onSort(field)}
         aria-label={`Sort by ${SORT_LABELS[field].toLowerCase()}${active ? `, ${sort.dir === "asc" ? "ascending" : "descending"}` : ""}`}
-        className={cn("tap-area flex items-center gap-1 transition-colors", active ? "text-foreground" : "hover:text-foreground")}
+        className={cn("tap-area max-sm:after:inset-y-[-14px]! flex items-center gap-1 transition-colors", active ? "text-foreground" : "hover:text-foreground")}
       >
         {SORT_LABELS[field]}
         <Icon size={12} className={active ? undefined : "opacity-70"} aria-hidden />

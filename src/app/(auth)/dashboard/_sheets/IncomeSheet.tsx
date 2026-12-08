@@ -1,6 +1,6 @@
 import { Transaction } from "@/types";
 import { SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { SheetTotal } from "./SheetTotal";
+import { Approx, SheetTotal } from "./SheetTotal";
 import { formatCurrency, formatDate, cleanDescription } from "@/lib/format";
 
 interface Props {
@@ -14,9 +14,11 @@ interface Props {
   configuredIncome: number;
   periodIncomeTxs: Transaction[];
   onManage: () => void;
+  /** Opens the Settings tab where the expected pay was entered. */
+  onSettings: (tab: "basics" | "period") => void;
 }
 
-export function IncomeSheet({ total, salaryBasis, salaryFromStatement, salaryTxIds, configuredIncome, periodIncomeTxs, onManage }: Props) {
+export function IncomeSheet({ total, salaryBasis, salaryFromStatement, salaryTxIds, configuredIncome, periodIncomeTxs, onManage, onSettings }: Props) {
   // Refunds are income tagged to a spending category; they reduce that spending
   // rather than adding to income, so they're not listed here.
   const deposits = periodIncomeTxs.filter((t) => t.category === "Uncategorized");
@@ -28,7 +30,8 @@ export function IncomeSheet({ total, salaryBasis, salaryFromStatement, salaryTxI
       <SheetHeader className="shrink-0 mb-1">
         <SheetTitle>Income this period</SheetTitle>
       </SheetHeader>
-      <SheetTotal amount={total} />
+      {/* Until the pay shows in a statement, the total is mostly an estimate, as the card says. */}
+      <SheetTotal amount={total} estimated={salaryBasis > 0 && !salaryFromStatement} />
       <div className="flex-1 overflow-y-auto min-h-0">
         {/* A period that ended with no statement: there's no pay still to come. */}
         {total !== null && !salaryFromStatement && salaryBasis > 0 && (
@@ -36,11 +39,18 @@ export function IncomeSheet({ total, salaryBasis, salaryFromStatement, salaryTxI
             <div className="flex-1 min-w-0">
               <p className="text-sm font-medium text-foreground">Expected pay</p>
               <p className="text-xs text-muted-foreground">
-                Not in your statement yet · set in Settings → {configuredIncome > 0 ? "Period" : "Basics"}
+                Not in your statement yet · set in{" "}
+                <button
+                  type="button"
+                  onClick={() => onSettings(configuredIncome > 0 ? "period" : "basics")}
+                  className="tap-area underline underline-offset-2 hover:text-foreground rounded-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                >
+                  Settings → {configuredIncome > 0 ? "Period" : "Basics"}
+                </button>
               </p>
             </div>
             <span className="text-sm font-medium text-foreground tabular-nums font-mono shrink-0">
-              +{formatCurrency(salaryBasis)}
+              <Approx />{formatCurrency(salaryBasis)}
             </span>
           </div>
         )}

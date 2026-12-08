@@ -20,7 +20,11 @@ interface BudgetDonutProps {
   past?: boolean;
   /** Bills (or savings transfers) in this category still to come before payday. */
   due?: number;
+  /** When what's still due falls, e.g. "11 Dec" or "by 15 Dec", for the line under the ring. */
+  dueWhen?: string;
   onClick?: () => void;
+  /** The longest centre figure of the circles shown together, so all three use one size. */
+  sizeFor?: string;
 }
 
 function centerAmount(n: number): string {
@@ -28,7 +32,7 @@ function centerAmount(n: number): string {
   return formatCurrency(n);
 }
 
-function amountFontSize(s: string): string {
+export function amountFontSize(s: string): string {
   if (s.length <= 6) return "text-base sm:text-lg";
   if (s.length <= 8) return "text-sm sm:text-base";
   return "text-xs sm:text-sm";
@@ -60,18 +64,15 @@ function ticksDasharray(length: number, c: number): string {
 const VB = 116;
 const STROKE = 13;
 
-export function BudgetDonut({ category, spent, allocated, info, expected = false, upcoming = false, past = false, due = 0, onClick }: BudgetDonutProps) {
-  const router = useRouter();
+/**
+ * What a circle's centre says. "Left" means left after the bills already
+ * committed this period, as Safe to spend counts them: Needs left + Wants left
+ * is Safe to spend, and the Savings circle's "to save" is what Safe to spend
+ * keeps apart for savings. A savings transfer still due counts like a bill.
+ */
+export function donutCenter({ category, spent, allocated, expected = false, past = false, due = 0 }: Pick<BudgetDonutProps, "category" | "spent" | "allocated" | "expected" | "past" | "due">) {
   const isSavings = category === "Savings";
-  const color = getCategoryColor(category);
-  // "Left" means left after the bills already committed this period, as Safe to
-  // spend counts them, so the three circles add up to Safe to spend. A savings
-  // transfer still due counts the same way: "to target" is what's still to save
-  // beyond it.
   const committed = spent + due;
-  const ratio = allocated > 0 ? committed / allocated : 0;
-  const pct = Math.min(ratio, 1);
-
   // Spending budgets go red over the limit. Savings is a target, so going past
   // it is good news, never a warning.
   const status: "over" | "met" | null =
@@ -80,6 +81,31 @@ export function BudgetDonut({ category, spent, allocated, info, expected = false
     : isSavings ? (spent >= allocated ? "met" : null)
     : committed > allocated ? "over"
     : null;
+  const overOnlyFromBills = status === "over" && spent <= allocated;
+  const remaining = Math.max(0, allocated - committed);
+  // Savings not reached yet, but transfers still due before payday make up the rest.
+  const covered = isSavings && status === null && allocated > 0 && !expected && !past && due > 0 && remaining === 0;
+  const display = covered ? "Covered"
+    : allocated > 0
+    ? centerAmount(expected ? allocated : status === "over" ? committed - allocated : status === "met" ? spent : remaining)
+    : "—";
+  const caption = allocated <= 0 || covered ? null
+    : expected ? "budget"
+    : status === "over" ? (overOnlyFromBills ? "over after bills" : "over budget")
+    : isSavings ? (status === "met" ? "saved" : past ? "short" : "to save")
+    : "left";
+  return { committed, status, overOnlyFromBills, remaining, covered, display, caption };
+}
+
+export function BudgetDonut({ category, spent, allocated, info, expected = false, upcoming = false, past = false, due = 0, dueWhen, onClick, sizeFor }: BudgetDonutProps) {
+  const router = useRouter();
+  const isSavings = category === "Savings";
+  const { committed, status, remaining, covered, display, caption } = donutCenter({ category, spent, allocated, expected, past, due });
+  // The swatch always keeps the category's colour, so it matches the legend
+  // everywhere else; only the overflow arc and the centre figure turn red.
+  const color = getCategoryColor(category);
+  const ratio = allocated > 0 ? committed / allocated : 0;
+  const pct = Math.min(ratio, 1);
 
   const r = (VB - STROKE) / 2;
   const c = 2 * Math.PI * r;
@@ -88,27 +114,23 @@ export function BudgetDonut({ category, spent, allocated, info, expected = false
   // look like overspending.
   const dash = pct * c;
   const spentDash = Math.min(allocated > 0 ? spent / allocated : 0, 1) * c;
-  const arcColor = status === "over" ? "var(--destructive)" : color;
   // Bills (and savings transfers) show as ticks whenever some of the ring is
-  // theirs — over budget too, where they're what tipped it over, not money already gone.
-  const showsDue = due > 0 && !expected && dash - spentDash > 0.005 * c;
-  const dueTicks = ticksDasharray(dash - spentDash, c);
-  const overOnlyFromBills = status === "over" && spent <= allocated;
+  // theirs — over budget too, where they're what tipped it over, not money
+  // already gone. A small amount due still gets a few visible ticks.
+  const dueLength = due > 0 && !expected && spentDash < c
+    ? Math.min(Math.max(dash - spentDash, 0.04 * c), c - spentDash)
+    : 0;
+  const showsDue = dueLength > 0.005 * c;
+  const dueTicks = ticksDasharray(dueLength, c);
+  // Over budget, the full ring is the budget used up, and a red arc laps over it
+  // from the top for the amount over (up to one more lap), so 5% over and 50%
+  // over look different.
+  const overDash = status === "over" ? Math.min(ratio - 1, 1) * c : 0;
   const arcProps = {
     cx: VB / 2, cy: VB / 2, r, fill: "none", strokeWidth: STROKE, strokeLinecap: "round" as const,
     transform: `rotate(-90 ${VB / 2} ${VB / 2})`,
     className: "motion-safe:transition-[stroke-dasharray] motion-safe:duration-500 motion-safe:ease-out",
   };
-
-  const remaining = Math.max(0, allocated - committed);
-  const display = allocated > 0
-    ? centerAmount(expected ? allocated : status === "over" ? committed - allocated : status === "met" ? spent : remaining)
-    : "—";
-  const caption = allocated <= 0 ? null
-    : expected ? "budget"
-    : status === "over" ? (overOnlyFromBills ? "over after bills" : "over")
-    : isSavings ? (status === "met" ? "saved" : past ? "short" : "to target")
-    : "left";
 
   const spoken = (allocated <= 0
     ? `${category}: no budget set`
@@ -117,7 +139,7 @@ export function BudgetDonut({ category, spent, allocated, info, expected = false
     : status === "over"
       ? `${category}: ${formatCurrency(committed - allocated)} over a ${formatCurrency(allocated)} budget`
       : isSavings
-        ? `${category}: ${formatCurrency(spent)} saved of a ${formatCurrency(allocated)} target${past && remaining > 0 ? `, ${formatCurrency(remaining)} short` : ""}`
+        ? `${category}: ${formatCurrency(spent)} saved of a ${formatCurrency(allocated)} target${remaining > 0 ? `, ${formatCurrency(remaining)} ${past ? "short" : "still to save"}` : ""}`
         : `${category}: ${formatCurrency(remaining)} left of ${formatCurrency(allocated)}`
   ) + (expected || due <= 0 ? "" : isSavings ? `, ${formatCurrency(due)} more due` : `, after ${formatCurrency(due)} in bills due`);
 
@@ -147,27 +169,51 @@ export function BudgetDonut({ category, spent, allocated, info, expected = false
           {!expected && allocated > 0 && pct > 0.005 && (
             showsDue ? (
               <>
-                <circle {...arcProps} strokeLinecap="butt" stroke={arcColor} strokeOpacity={0.6} strokeDasharray={dueTicks} strokeDashoffset={-spentDash} />
-                {spentDash > 0.005 * c && <circle {...arcProps} stroke={arcColor} strokeDasharray={`${spentDash} ${c - spentDash}`} />}
+                <circle {...arcProps} strokeLinecap="butt" stroke={color} strokeOpacity={0.75} strokeDasharray={dueTicks} strokeDashoffset={-spentDash} />
+                {spentDash > 0.005 * c && <circle {...arcProps} stroke={color} strokeDasharray={`${spentDash} ${c - spentDash}`} />}
               </>
             ) : (
-              <circle {...arcProps} stroke={arcColor} strokeDasharray={`${dash} ${c - dash}`} />
+              <circle {...arcProps} stroke={color} strokeDasharray={`${dash} ${c - dash}`} />
             )
+          )}
+          {overDash > 0.005 * c && (
+            <>
+              {/* A thin card-coloured edge keeps the red lap apart from the ring under it. */}
+              <circle {...arcProps} stroke="var(--card)" strokeWidth={STROKE + 3} strokeDasharray={`${overDash} ${c - overDash}`} />
+              <circle {...arcProps} stroke="var(--destructive)" strokeDasharray={`${overDash} ${c - overDash}`} />
+            </>
           )}
         </svg>
 
         <span className="absolute inset-0 flex flex-col items-center justify-center gap-0.5 px-1" aria-hidden>
           <span className={cn(
-            "font-mono tabular-nums font-medium leading-none text-center",
-            amountFontSize(display),
+            "font-medium leading-none text-center",
+            covered ? "font-sans" : "font-mono tabular-nums",
+            amountFontSize(sizeFor ?? display),
             status === "over" ? "text-destructive" : allocated > 0 ? "text-foreground" : "text-muted-foreground"
           )}>
             {display}
           </span>
           {caption && <span className="text-xs text-muted-foreground leading-none mt-1">{caption}</span>}
+          {/* Over budget: what the budget was. A phone's ring is too small for a third
+              line, so there it sits under the ring instead. */}
+          {status === "over" && <span className="hidden sm:block text-xs text-muted-foreground leading-none"><span className="font-mono tabular-nums">{centerAmount(allocated)}</span> budget</span>}
         </span>
       </button>
-
+      {status === "over" && (
+        <p className="sm:hidden text-xs text-muted-foreground leading-none -mt-0.5" aria-hidden>
+          <span className="font-mono tabular-nums">{centerAmount(allocated)}</span> budget
+        </p>
+      )}
+      {/* What the ticks on this ring are: money still to go out before payday, and when. */}
+      {showsDue && (
+        <p className="flex items-center justify-center gap-1 text-xs text-muted-foreground leading-tight text-center" aria-hidden>
+          <svg width="14" height="8" viewBox="0 0 14 8" className="shrink-0" style={{ color }}>
+            <path d="M1.5 6.5 A 10 10 0 0 1 12.5 6.5" fill="none" stroke="currentColor" strokeWidth="3.5" strokeDasharray="1.5 1.5" strokeOpacity="0.75" />
+          </svg>
+          <span><span className="font-mono tabular-nums">{formatCurrency(due)}</span> due{dueWhen ? ` ${dueWhen}` : ""}</span>
+        </p>
+      )}
     </div>
   );
 }

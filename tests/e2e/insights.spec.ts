@@ -60,7 +60,8 @@ test.describe("insights", () => {
     await expect(places).toHaveText([/^Zara.*€100\.00/, /^Lidl.*€50\.00/, /^Wolt.*€25\.00/, /^Netflix.*€12\.99/]);
 
     await page.getByRole("button", { name: /^Zara/ }).click();
-    await expect(page.getByText("12 Jun 2026")).toBeVisible();
+    // This year's charges leave the year off.
+    await expect(page.getByText("12 Jun", { exact: true })).toBeVisible();
 
     // Hiding (from the opened place) says it doesn't change totals, keeps focus on the list, and can be undone at once.
     await page.getByRole("button", { name: /^Lidl/ }).click();
@@ -89,9 +90,9 @@ test.describe("insights", () => {
     const netflix = page.getByRole("button", { name: /^Netflix Last charged/ });
     await expect(netflix).toContainText("Last charged 5 Jun");
     await expect(netflix).toContainText("€12.99 a month");
-    await expect(netflix).toContainText("€51.96 paid since Mar");
+    await expect(netflix).toContainText("€51.96 paid since Mar 2026");
     await netflix.click();
-    await expect(page.getByText("5 Mar 2026")).toBeVisible();
+    await expect(page.getByText("5 Mar", { exact: true })).toBeVisible();
 
     await page.getByRole("button", { name: "Netflix isn't a subscription — hide it" }).click();
     await expect(page.getByText("No other subscriptions found.")).toBeVisible();
@@ -108,7 +109,7 @@ test.describe("insights", () => {
     await openTab(page, "Bills & subs");
     // Charged in the statement on the 5th of Mar, Apr, May and Jun: counted once in budgets, but all four were paid.
     const bill = page.locator("div.py-2\\.5").filter({ hasText: "Netflix plan" });
-    await expect(bill).toContainText("€51.96 paid since Mar");
+    await expect(bill).toContainText("€51.96 paid since Mar 2026");
     // The Netflix subscription is that bill, so it isn't listed, and isn't under "Hidden" either: the user never hid it.
     await expect(page.getByRole("button", { name: /^Netflix\b/ })).toBeHidden();
     await expect(page.getByRole("button", { name: /^Hidden \(/ })).toBeHidden();
@@ -118,10 +119,11 @@ test.describe("insights", () => {
     await openTab(page, "Year");
     // Netflix Mar–Jun, May and June shopping, and rent for Mar–May (June's isn't due yet).
     await expect(page.getByText("€2,686.96")).toBeVisible();
-    // The statements start in March, so the year total says so.
-    await expect(page.getByText("Spent this year").locator("..").getByText("since 5 Mar", { exact: true })).toBeVisible();
+    await expect(page.getByText("Spent this year").locator("..")).toContainText("€2,686.96");
+    // The statements start in March, so the year totals say so, once.
+    await expect(page.getByText("Counted from 5 Mar 2026, when your statements start.")).toBeVisible();
     // The chart says what it shows, and why June's bar is short.
-    await expect(page.getByText("Most spent: May 2026, €872.99. This pay period so far: €187.99, with €800.00 in regular bills still to come.")).toBeVisible();
+    await expect(page.getByText("Most spent: May 2026, €872.99. This period so far: €187.99, plus €800.00 still due.")).toBeVisible();
     await expect(page.getByRole("button", { name: /^Pay period June 2026: €187\.99 spent, €0\.00 saved so far/ })).toBeVisible();
     await page.getByRole("button", { name: /^Pay period May 2026: €872\.99 spent, €0\.00 saved\./ }).click();
     await expect(page).toHaveURL(/\/dashboard$/);

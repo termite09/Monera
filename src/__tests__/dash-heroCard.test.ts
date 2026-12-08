@@ -3,16 +3,26 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactElement, ReactNode } from "react";
 import { heroCard, heroNote } from "@/app/(auth)/dashboard/_components/heroCard";
 import type { SafeToSpend } from "@/lib/safeToSpend";
+import { spendable } from "@/app/(auth)/dashboard/figures";
 import type { PeriodSummary } from "@/types";
 
 const text = (n: ReactNode) => (n == null ? null : renderToStaticMarkup(n as ReactElement).replace(/<[^>]+>/g, "").replace(/&#x27;/g, "'"));
-const summary = (remaining: number): PeriodSummary => ({ income: 2100, totalExpenses: 0, needs: 0, wants: 0, savings: 0, remaining });
+const summary = (remaining: number, p: Partial<PeriodSummary> = {}): PeriodSummary => ({ income: 2100, totalExpenses: 0, needs: 0, wants: 0, savings: 0, remaining, ...p });
 const safeInfo = (p: Partial<SafeToSpend>): SafeToSpend => ({
   applicable: true, income: 2100, spentSoFar: 0, savedSoFar: 0, billsDue: 0, billItems: [], safe: 0, daysLeft: 9, ...p,
 });
 const noop = () => {};
-const hero = (s: Partial<SafeToSpend>, extra: { timing?: "current" | "past" | "future"; remaining?: number; toSave?: number } = {}) =>
-  heroCard({ safeInfo: safeInfo(s), summary: summary(extra.remaining ?? 0), timing: extra.timing ?? "current", paydayLabel: "Wednesday 24 June", note: null, toSave: extra.toSave, onSafe: noop, onLeft: noop });
+type Extra = { timing?: "current" | "past" | "future"; remaining?: number; toSave?: number; billsTotal?: number; summary?: Partial<PeriodSummary> };
+const hero = (s: Partial<SafeToSpend>, extra: Extra = {}) => {
+  const info = safeInfo(s);
+  const toSave = extra.toSave ?? 0;
+  // The page's own figures: the headline leaves what's still to save out.
+  const base = info.applicable ? info.safe : 2100 - (extra.billsTotal ?? 0);
+  return heroCard({
+    safeInfo: info, summary: summary(extra.remaining ?? 0, extra.summary), timing: extra.timing ?? "current", paydayLabel: "Wednesday 24 June", note: null,
+    spend: spendable(base, toSave), toSave, billsTotal: extra.billsTotal, onSafe: noop, onLeft: noop,
+  });
+};
 
 describe("heroCard sentence", () => {
   it("spreads Safe to spend over the days left", () => {
@@ -20,24 +30,30 @@ describe("heroCard sentence", () => {
     expect(h.amount).toBe(982.13);
     expect(text(h.sentence)).toBe("About €109.12 a day for the next 9 days, until payday on Wednesday 24 June.");
   });
-  it("leaves the savings goal out of the per-day figure, and says so", () => {
+  it("leaves what's still to save out of the headline, and per day is the headline divided by the days", () => {
     const h = hero({ safe: 982.13 }, { toSave: 270 });
-    expect(h.amount).toBe(982.13); // still matches the circles
-    expect(text(h.sentence)).toBe("About €79.12 a day for the next 9 days, until payday on Wednesday 24 June. That leaves €270.00 for savings.");
+    expect(h.amount).toBe(712.13);
+    expect(text(h.sentence)).toBe("About €79.12 a day for the next 9 days, until payday on Wednesday 24 June. €270.00 kept for savings.");
   });
-  it("says when all that's left is needed for the savings goal, with the real shortfall", () => {
-    expect(text(hero({ safe: 100 }, { toSave: 270 }).sentence)).toBe("Keep it for savings: you're still €270.00 short of your goal before payday on Wednesday 24 June.");
+  it("when everything left is for savings, shows €0 and the real shortfall", () => {
+    const h = hero({ safe: 100 }, { toSave: 270 });
+    expect(h.amount).toBe(0);
+    expect(h.negative).toBe(false);
+    expect(text(h.sentence)).toBe("Nothing to spend before payday on Wednesday 24 June: the €100.00 left is kept for savings, €170.00 short of your goal.");
+    expect(text(hero({ safe: 270 }, { toSave: 270 }).sentence)).toBe("Nothing to spend before payday on Wednesday 24 June: the €270.00 left is kept for savings.");
   });
-  it("on the last day says what can be spent today, apart from savings", () => {
-    expect(text(hero({ safe: 300, daysLeft: 1 }, { toSave: 270 }).sentence)).toBe("Payday is tomorrow, Wednesday 24 June: €30.00 to spend today, €270.00 for savings.");
-  });
-  it("on the last day says payday is tomorrow", () => {
+  it("on the last day says payday is tomorrow, and what's kept for savings", () => {
+    const h = hero({ safe: 300, daysLeft: 1 }, { toSave: 270 });
+    expect(h.amount).toBe(30);
+    expect(text(h.sentence)).toBe("Payday is tomorrow, Wednesday 24 June. €270.00 kept for savings.");
     expect(text(hero({ safe: 50, daysLeft: 1 }).sentence)).toBe("Payday is tomorrow, Wednesday 24 June.");
   });
   it("tells over-after-bills apart from overspending", () => {
     expect(text(hero({ safe: -100, billsDue: 800 }).sentence)).toBe("Bills still due take you €100.00 past your pay before payday on Wednesday 24 June.");
     expect(text(hero({ safe: -100, billsDue: 50 }).sentence)).toBe("You've spent €100.00 more than is safe before payday on Wednesday 24 June.");
-    expect(hero({ safe: -100 }).negative).toBe(true);
+    const over = hero({ safe: -100 }, { toSave: 270 });
+    expect(over.negative).toBe(true);
+    expect(over.amount).toBe(-100);
   });
   it("never says about €0.00 a day", () => {
     expect(text(hero({ safe: 0.05 }).sentence)).toBe("Nothing left to spend safely before payday on Wednesday 24 June.");
@@ -45,12 +61,13 @@ describe("heroCard sentence", () => {
   it("says nothing is left at exactly zero", () => {
     expect(text(hero({ safe: 0 }).sentence)).toBe("Nothing left to spend safely before payday on Wednesday 24 June.");
   });
-  it("shows what was left in a past period", () => {
+  it("shows what was left in a past period, counting savings in the deficit", () => {
     const left = hero({ applicable: false, reason: "not-current-period" }, { timing: "past", remaining: 300 });
     expect(left.label).toBe("Left this period");
     expect(left.amount).toBe(300);
     expect(text(left.sentence)).toBe("Left over from this pay period.");
-    expect(text(hero({ applicable: false, reason: "not-current-period" }, { timing: "past", remaining: -5 }).sentence)).toBe("You spent more than came in this pay period.");
+    expect(text(hero({ applicable: false, reason: "not-current-period" }, { timing: "past", remaining: -82.94, summary: { savings: 237.14 } }).sentence)).toBe("You spent and saved €82.94 more than came in.");
+    expect(text(hero({ applicable: false, reason: "not-current-period" }, { timing: "past", remaining: -5 }).sentence)).toBe("You spent €5.00 more than came in.");
   });
   it("asks for pay when there's none, with a dash instead of a red negative", () => {
     const h = hero({ applicable: false, reason: "no-income" }, { remaining: -838.87 });
@@ -59,14 +76,21 @@ describe("heroCard sentence", () => {
     expect(text(h.sentence)).toBe("Add your pay in Settings to see what's safe to spend before payday.");
     // The tile opens Settings.
     const onAddPay = () => {};
-    const linked = heroCard({ safeInfo: safeInfo({ applicable: false, reason: "no-income" }), summary: summary(0), timing: "current", paydayLabel: "x", note: null, onSafe: noop, onLeft: noop, onAddPay });
+    const linked = heroCard({ safeInfo: safeInfo({ applicable: false, reason: "no-income" }), summary: summary(0), timing: "current", paydayLabel: "x", note: null, spend: { amount: 0, forSavings: 0 }, onSafe: noop, onLeft: noop, onAddPay });
     expect(linked.onClick).toBe(onAddPay);
     expect(linked.action).toBe("Add your pay");
   });
-  it("shows a dash, not the whole pay, before a period starts", () => {
-    const h = hero({ applicable: false, reason: "not-current-period" }, { timing: "future", remaining: 2100 });
-    expect(h.amount).toBeNull();
+  it("before a period starts, shows the plan: expected pay minus bills and savings", () => {
+    const h = hero({ applicable: false, reason: "not-current-period" }, { timing: "future", billsTotal: 800, toSave: 420 });
+    expect(h.label).toBe("Planned to spend");
+    expect(h.amount).toBe(880);
     expect(h.onClick).toBeUndefined();
+    expect(text(h.sentence)).toBe("Your expected pay, minus €800.00 in bills and €420.00 kept for savings.");
+    expect(text(hero({ applicable: false, reason: "not-current-period" }, { timing: "future" }).sentence)).toBe("Your expected pay.");
+  });
+  it("shows a dash before a period starts when no pay is expected", () => {
+    const h = hero({ applicable: false, reason: "not-current-period" }, { timing: "future", summary: { income: 0 } });
+    expect(h.amount).toBeNull();
     expect(text(h.sentence)).toBe("This pay period hasn't started yet.");
   });
 });

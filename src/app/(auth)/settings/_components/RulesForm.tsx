@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Trash2, Plus, Search, Pencil } from "lucide-react";
+import { Trash2, Plus, Search, Pencil, Check } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -49,6 +49,16 @@ export function RulesForm({ rules, updateRules, onDirtyChange }: {
   const [editing, setEditing] = useState<{ id: number; original: string } | null>(null);
   // The same, read by handlers: Enter removes the field, and the blur that can follow must not save it twice.
   const editingRef = useRef(editing);
+  // The row that just saved a new category or word, for a short "Saved" on it:
+  // a row's dropdown saves straight away, unlike the drafts on Basics and Period.
+  const [justSaved, setJustSaved] = useState<number | null>(null);
+  const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flashSaved = (id: number) => {
+    if (savedTimer.current) clearTimeout(savedTimer.current);
+    setJustSaved(id);
+    savedTimer.current = setTimeout(() => setJustSaved(null), 2000);
+  };
+  useEffect(() => () => { if (savedTimer.current) clearTimeout(savedTimer.current); }, []);
   // A rename refused because another rule has that word.
   const [renameError, setRenameError] = useState<number | null>(null);
   // What gets focus once it appears: a row's word (by id), or the "Word in the name" field.
@@ -155,7 +165,9 @@ export function RulesForm({ rules, updateRules, onDirtyChange }: {
     if (rule.category === category) return;
     const before = rule.category;
     commit((prev) => prev.map((r) => (r.id === rule.id ? { ...r, category } : r))).then((saved) => {
-      if (saved) notifyUndo(`Moved “${rule.keyword}” to ${category}`, () => commit((prev) => prev.map((r) => (r.id === rule.id ? { ...r, category: before } : r))));
+      if (!saved) return;
+      flashSaved(rule.id);
+      notifyUndo(`Moved “${rule.keyword}” to ${category}`, () => commit((prev) => prev.map((r) => (r.id === rule.id ? { ...r, category: before } : r))));
     });
   };
   /**
@@ -174,7 +186,10 @@ export function RulesForm({ rules, updateRules, onDirtyChange }: {
     }
     setRenameError(null);
     commit((prev) => prev.map((r) => (r.id === rule.id ? { ...r, keyword } : r))).then((saved) => {
-      if (saved) return notifyUndo(`Renamed “${original}” to “${keyword}”`, () => commit((prev) => prev.map((r) => (r.id === rule.id ? { ...r, keyword: original } : r))));
+      if (saved) {
+        flashSaved(rule.id);
+        return notifyUndo(`Renamed “${original}” to “${keyword}”`, () => commit((prev) => prev.map((r) => (r.id === rule.id ? { ...r, keyword: original } : r))));
+      }
       // Not saved: open the word again with what was typed, ready to try again,
       // unless another word is being typed, the row has moved on, or focus has
       // gone somewhere outside the list (the reopened field takes focus).
@@ -249,7 +264,7 @@ export function RulesForm({ rules, updateRules, onDirtyChange }: {
       <div>
         <h2 className="text-xl font-semibold tracking-[-0.01em] text-foreground">Rules</h2>
         <p className="text-sm text-muted-foreground mt-0.5 max-w-[65ch]">
-          A transaction whose name contains the word goes into that category. You can also make one by moving a transaction to another category.
+          A transaction whose name contains the word goes into that category. You can also make one by moving a transaction to another category. Changes here save straight away.
         </p>
       </div>
 
@@ -270,7 +285,7 @@ export function RulesForm({ rules, updateRules, onDirtyChange }: {
               placeholder="e.g. netflix"
               aria-invalid={dupError}
               aria-describedby={dupError ? "rule-kw-err" : undefined}
-              className={cn("h-11", dupError && "border-destructive focus-visible:ring-destructive")}
+              className={cn("h-11 sm:h-10", dupError && "border-destructive focus-visible:ring-destructive")}
             />
             {dupError && (
               <p id="rule-kw-err" role="alert" className="text-xs text-destructive">There’s already a rule for this word.</p>
@@ -278,11 +293,11 @@ export function RulesForm({ rules, updateRules, onDirtyChange }: {
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="rule-cat">Category</Label>
-            <NativeSelect id="rule-cat" value={newCat} onChange={(e) => setNewCat(e.target.value as Category)} className="h-11 font-medium">
+            <NativeSelect id="rule-cat" value={newCat} onChange={(e) => setNewCat(e.target.value as Category)} className="h-11 sm:h-10 font-medium">
               {BUDGET_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
             </NativeSelect>
           </div>
-          <Button onClick={handleAddRule} variant="outline" className="w-full h-11 sm:w-auto sm:mt-[1.375rem]">
+          <Button onClick={handleAddRule} variant="outline" className="w-full h-11 sm:h-10 sm:w-auto sm:mt-[1.375rem]">
             <Plus size={16} className="mr-1.5" aria-hidden />
             Add rule
           </Button>
@@ -299,14 +314,14 @@ export function RulesForm({ rules, updateRules, onDirtyChange }: {
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search rules…"
               aria-label="Search rules"
-              className="h-11 pl-9"
+              className="h-11 sm:h-10 pl-9"
             />
           </div>
           <NativeSelect
             value={catFilter}
             onChange={(e) => setCatFilter(e.target.value as Category | "")}
             aria-label="Filter rules by category"
-            className="h-11 px-2 shrink-0"
+            className="h-11 sm:h-10 px-2 shrink-0"
           >
             <option value="">All</option>
             {BUDGET_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
@@ -330,18 +345,18 @@ export function RulesForm({ rules, updateRules, onDirtyChange }: {
             {selectMode ? (
               <div className="flex items-center gap-3">
                 {visible.length > 0 && (
-                  <button type="button" onClick={toggleSelectAll} className="tap-area text-xs text-primary hover:underline">
+                  <button type="button" onClick={toggleSelectAll} className="tap-area inline-flex items-center min-h-11 px-2 text-sm sm:min-h-0 sm:px-0 sm:text-xs text-primary hover:underline">
                     {allVisibleSelected ? "Deselect all" : "Select all"}
                   </button>
                 )}
-                <button type="button" onClick={exitSelectMode} className="tap-area text-xs text-muted-foreground hover:underline">
+                <button type="button" onClick={exitSelectMode} className="tap-area inline-flex items-center min-h-11 px-2 -mr-2 text-sm sm:min-h-0 sm:px-0 sm:mr-0 sm:text-xs text-muted-foreground hover:underline">
                   Cancel
                 </button>
               </div>
             ) : (
               // Picking several only helps with more than one.
               items.length > 1 && (
-                <button type="button" onClick={() => setSelectMode(true)} className="tap-area text-xs text-primary hover:underline">
+                <button type="button" onClick={() => setSelectMode(true)} className="tap-area inline-flex items-center min-h-11 px-2 -mr-2 text-sm sm:min-h-0 sm:px-0 sm:mr-0 sm:text-xs text-primary hover:underline">
                   Select
                 </button>
               )
@@ -349,7 +364,8 @@ export function RulesForm({ rules, updateRules, onDirtyChange }: {
           </div>
 
           <Card className="overflow-hidden">
-            <CardContent className="p-0 max-h-[60vh] overflow-y-auto">
+            {/* Part of the page, not a scroll box inside it. */}
+            <CardContent className="p-0">
               {visible.length === 0 ? (
                 <p className="text-sm text-muted-foreground text-center py-6">No rules match</p>
               ) : (
@@ -378,10 +394,10 @@ export function RulesForm({ rules, updateRules, onDirtyChange }: {
                               if (e.key === "Escape") { e.preventDefault(); focusNext.current = r.id; finishEditing(r, false); }
                             }}
                             aria-label={`Word for the “${editing.original}” rule`}
-                            className="flex-1 min-w-0 h-11 sm:h-8 px-2 rounded-md bg-background focus-visible:ring-1 focus-visible:ring-offset-0"
+                            className="flex-1 min-w-0 h-11 sm:h-10 px-2 rounded-md bg-background focus-visible:ring-1 focus-visible:ring-offset-0"
                           />
                         ) : (
-                          // Reads as a list, with a pencil to show the word can be changed.
+                          // Reads as a list, with a pencil (always shown) to say the word can be changed.
                           <button
                             type="button"
                             ref={focusRef(r.id)}
@@ -389,11 +405,17 @@ export function RulesForm({ rules, updateRules, onDirtyChange }: {
                             disabled={selectMode}
                             aria-label={`Edit rule ${r.keyword}`}
                             aria-describedby={renameError === r.id ? `rule-err-${r.id}` : undefined}
-                            className="group flex-1 min-w-0 min-h-11 sm:min-h-8 px-2 flex items-center gap-1.5 text-left text-sm text-foreground rounded-md hover:bg-secondary disabled:hover:bg-transparent disabled:cursor-default transition-colors"
+                            className="flex-1 min-w-0 min-h-11 sm:min-h-10 px-2 flex items-center gap-1.5 text-left text-sm text-foreground rounded-md hover:bg-secondary disabled:hover:bg-transparent disabled:cursor-default transition-colors"
                           >
-                            <span className="truncate">{r.keyword}</span>
-                            {!selectMode && (
-                              <Pencil size={12} aria-hidden className="shrink-0 text-muted-foreground sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-visible:opacity-100 transition-opacity" />
+                            {/* Phones wrap a long word rather than cut it short; wider screens have the room. */}
+                            <span className="min-w-0 break-words sm:truncate">{r.keyword}</span>
+                            {!selectMode && <Pencil size={12} aria-hidden className="shrink-0 text-muted-foreground" />}
+                            {/* The Undo message announces the change; this is the quiet, in-place sign. */}
+                            {justSaved === r.id && (
+                              <span aria-hidden className="ml-auto shrink-0 inline-flex items-center gap-1 text-xs font-medium text-status-ok">
+                                <Check size={12} aria-hidden />
+                                Saved
+                              </span>
                             )}
                           </button>
                         )}
@@ -402,7 +424,7 @@ export function RulesForm({ rules, updateRules, onDirtyChange }: {
                           onChange={(e) => changeCategory(r, e.target.value as Category)}
                           disabled={selectMode}
                           aria-label={`Category for ${r.keyword || "this rule"}`}
-                          className={cn("h-11 sm:h-8 px-2 rounded-md bg-background text-xs font-medium", getCategoryTextClass(r.category))}
+                          className={cn("h-11 sm:h-10 px-2 rounded-md bg-background text-sm font-medium", getCategoryTextClass(r.category))}
                         >
                           {BUDGET_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
                         </NativeSelect>
@@ -432,7 +454,7 @@ export function RulesForm({ rules, updateRules, onDirtyChange }: {
       )}
 
       {items.length > 1 && (
-        <p className="text-xs text-muted-foreground -mt-2">If two rules match, the higher one wins.</p>
+        <p className="text-xs text-muted-foreground -mt-2">When two rules match, the one higher in the list wins.</p>
       )}
 
       {/* Bulk remove bar: counts only the ticked rules on screen, which are the ones removed */}

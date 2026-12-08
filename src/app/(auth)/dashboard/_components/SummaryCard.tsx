@@ -24,6 +24,8 @@ interface SummaryCardProps {
   onClick?: () => void;
   /** What tapping does, for screen readers. */
   action?: string;
+  /** The figure is partly an estimate (pay expected, not yet in a statement): shown with "~", spoken "about". */
+  estimated?: boolean;
 }
 
 /**
@@ -32,7 +34,8 @@ interface SummaryCardProps {
  * Wider screens have room for the full size.
  */
 export function tileFontSize(shown: string): string {
-  if (shown.length <= 10) return "text-sm sm:text-lg";
+  // Bigger than the tile's label, so the figure reads first.
+  if (shown.length <= 10) return "text-base sm:text-lg";
   if (shown.length <= 12) return "text-xs sm:text-lg";
   return "text-[11px] wrap-anywhere sm:text-base md:text-lg";
 }
@@ -48,6 +51,7 @@ export function SummaryCard({
   className,
   onClick,
   action = "Show details",
+  estimated = false,
 }: SummaryCardProps) {
   const shouldReduceMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
   // A money figure shows its real value straight away; it never counts up from
@@ -77,8 +81,9 @@ export function SummaryCard({
   const hero = variant === "hero";
   // The full figure for screen readers — the visible one may be moving.
   const prefix = amount !== null && amount < 0 ? "−" : sign;
-  const shown = amount === null ? "—" : `${prefix}${formatCurrency(Math.abs(amount))}`;
-  const spoken = amount === null ? label : `${label}: ${shown}`;
+  const approx = estimated && amount !== null ? "~" : "";
+  const shown = amount === null ? "—" : `${approx}${prefix}${formatCurrency(Math.abs(amount))}`;
+  const spoken = amount === null ? label : `${label}: ${estimated ? "about " : ""}${prefix}${formatCurrency(Math.abs(amount))}`;
   // The hero's sentence and note are read after its name, not hidden by it.
   const describedId = useId();
   // Nothing to open (e.g. a period that hasn't started): a plain tile, not a dead button.
@@ -99,7 +104,8 @@ export function SummaryCard({
           hero ? "p-5 gap-1.5 md:px-6" : "p-3 gap-1.5 sm:p-4 md:flex-row md:items-center md:gap-3 md:px-5 md:py-3"
         )}
       >
-        <span className={cn("flex items-center font-semibold text-foreground text-sm", hero ? "w-full" : "w-full md:w-auto md:flex-1")}>
+        {/* In the phone row of three, the label steps back so the figure leads. */}
+        <span className={cn("flex items-center", hero ? "w-full font-semibold text-foreground text-sm" : "w-full text-xs font-medium text-muted-foreground md:w-auto md:flex-1 md:text-sm md:font-semibold md:text-foreground")}>
           {label}
           {onClick && <ChevronRight size={14} className={cn("ml-auto text-muted-foreground shrink-0", !hero && "md:hidden")} aria-hidden />}
         </span>
@@ -111,7 +117,7 @@ export function SummaryCard({
             negative ? "text-destructive" : "text-foreground"
           )}
         >
-          {amount === null ? "—" : <>{prefix}{formatCurrency(Math.abs(displayed))}</>}
+          {amount === null ? "—" : <>{approx}{prefix}{formatCurrency(Math.abs(displayed))}</>}
         </span>
         {hero && (sentence || note) && (
           <span id={describedId} className="flex flex-col gap-1.5">

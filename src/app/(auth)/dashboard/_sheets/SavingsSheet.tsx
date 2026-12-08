@@ -37,8 +37,8 @@ export function SavingsSheet({ total, noneLabel, periodSavingsTxs, onSettings }:
               <p className="text-xs text-muted-foreground">{formatDate(tx.date)}{tx.type === "income" && " · Taken out of savings"}</p>
             </div>
             <span className="text-sm font-medium text-foreground tabular-nums font-mono shrink-0">
-              {/* As in every panel: money out unsigned, money back in with "+"; the label says it left savings. */}
-              {tx.type === "income" && "+"}{formatCurrency(tx.amount)}
+              {/* Money taken back out lowers what was saved: "−", so the rows add up to the total. */}
+              {tx.type === "income" && "−"}{formatCurrency(tx.amount)}
             </span>
           </div>
         ))}

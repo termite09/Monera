@@ -10,6 +10,11 @@ interface CommonProps {
   isLoading?: boolean;
   /** When set, replaces the prev/next arrows with a plain label. */
   navLabel?: string;
+  /**
+   * False while the payday is still loading: the period label waits (a
+   * placeholder holds its place) instead of showing a calendar month first.
+   */
+  periodReady?: boolean;
   /** What shows instead of the switcher; null leaves the place empty (the bar itself stays). */
   offLabel?: string | null;
   /** Steps through years instead of pay periods, in the same place. */
@@ -26,7 +31,7 @@ type HeaderProps = CommonProps & (
   | { showPeriod: false; periodKey?: undefined; onPeriodChange?: undefined }
 );
 
-export function Header({ periodKey, onPeriodChange, paydayOfMonth = 1, isLoading = false, navLabel, showPeriod = true, offLabel = "All pay periods", yearNav }: HeaderProps) {
+export function Header({ periodKey, onPeriodChange, paydayOfMonth = 1, isLoading = false, navLabel, periodReady = true, showPeriod = true, offLabel = "All pay periods", yearNav }: HeaderProps) {
   return (
     <header
       className="sticky top-0 z-20 bg-background/80 backdrop-blur-sm border-b border-border"
@@ -59,16 +64,22 @@ export function Header({ periodKey, onPeriodChange, paydayOfMonth = 1, isLoading
           ) : !showPeriod ? (
             // Where the switcher would be: what's on screen isn't for one pay period,
             // and the bar stays put, so switching tabs never moves the page.
-            offLabel && <span className="text-sm text-muted-foreground min-w-35 text-center">{offLabel}</span>
+            // Padded to where the arrows would be, so the label sits exactly where the period or year does.
+            offLabel && <span className="px-12 sm:px-10"><span className="inline-block text-sm font-medium text-foreground min-w-35 text-center">{offLabel}</span></span>
           ) : navLabel ? (
-            <span className="text-sm font-medium text-foreground min-w-35 text-center">{navLabel}</span>
+            // Padded to where the arrows would be, so the label doesn't jump when they go.
+            <span className="px-12 sm:px-10"><span className="inline-block text-sm font-medium text-foreground min-w-35 text-center">{navLabel}</span></span>
           ) : (
             <>
               <Button variant="ghost" size="icon" onClick={() => periodKey && onPeriodChange?.(addMonths(periodKey, -1))} className="size-11 sm:size-9 text-muted-foreground" aria-label="Previous pay period">
                 <ChevronLeft size={16} aria-hidden />
               </Button>
               <span className="text-sm font-medium text-foreground min-w-35 text-center" aria-live="polite">
-                {periodKey && getPeriodLabel(periodKey, paydayOfMonth)}
+                {!periodReady ? (
+                  <span className="inline-block h-4 w-28 align-middle rounded bg-secondary motion-safe:animate-pulse" aria-hidden />
+                ) : (
+                  periodKey && getPeriodLabel(periodKey, paydayOfMonth)
+                )}
               </span>
               <Button variant="ghost" size="icon" onClick={() => periodKey && onPeriodChange?.(addMonths(periodKey, 1))} className="size-11 sm:size-9 text-muted-foreground" aria-label="Next pay period">
                 <ChevronRight size={16} aria-hidden />

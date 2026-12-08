@@ -53,6 +53,8 @@ export interface FileSpan {
   /** Its first and last transaction dates ("YYYY-MM-DD"), or null when it has none. */
   first: string | null;
   last: string | null;
+  /** Each of its rows, as much as it takes to count them and spot the same row in another file. */
+  rows?: { id: string; matchKey?: string; currency: string }[];
 }
 
 /**

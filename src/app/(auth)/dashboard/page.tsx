@@ -6,7 +6,8 @@ import { PageShell } from "@/components/layout/PageShell";
 import { ErrorState } from "@/components/layout/ErrorState";
 import { Header } from "@/components/layout/Header";
 import { SummaryCard } from "./_components/SummaryCard";
-import { BudgetDonut } from "./_components/BudgetDonut";
+import { BudgetDonut, donutCenter } from "./_components/BudgetDonut";
+import { dueDatesByCategory } from "./figures";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Onboarding } from "@/components/onboarding/Onboarding";
@@ -17,7 +18,7 @@ import { payKeywordFor } from "@/lib/earlyPay";
 import { useToday } from "@/hooks/useToday";
 import { parseDateStr, toDateStr } from "@/lib/periods";
 import { formatCurrency, formatLongDate, formatShortDate, plural } from "@/lib/format";
-import { addOnce } from "@/lib/utils";
+import { addOnce, cn, roundMoney } from "@/lib/utils";
 import { useDashboardData } from "./useDashboardData";
 import { DrillDown, type SheetKind } from "./_sheets/DrillDown";
 import { heroCard, heroNote } from "./_components/heroCard";
@@ -48,11 +49,14 @@ const DONUTS = [
 
 export default function DashboardPage() {
   const router = useRouter();
-  const { periodKey, setPeriodKey, transactions, bills, coverage, otherCurrency, exchangedOutBetween, settings, currency, isLoading, ready, txError, refetch, updateSettings } = useAppData();
+  const { periodKey, setPeriodKey, transactions, bills, coverage, otherCurrency, exchangedOutBetween, settings, settingsLoaded, currency, isLoading: dataLoading, ready, txError, refetch, updateSettings } = useAppData();
+  // Until settings arrive, the defaults (payday, period) would flash wrong
+  // figures and dates: show the loading state instead.
+  const isLoading = dataLoading || !settingsLoaded;
   const { paydayOfMonth } = settings;
   const today = useToday();
   const dash = useDashboardData({ transactions, bills, coverage, settings, periodKey, today });
-  const { range, budget, safeInfo, latestImported, periodGaps, timing, noStatement, partial, upcoming, dueBy, toSave, figures, payday } = dash;
+  const { range, budget, safeInfo, latestImported, periodGaps, timing, noStatement, partial, upcoming, dueBy, toSave, spend, figures, payday } = dash;
   const { summary, budgetAllocations, uncategorizedExpense, unconfirmedSalaryTx } = budget;
 
   const [sheet, setSheet] = useState<SheetKind | null>(null);
@@ -98,7 +102,7 @@ export default function DashboardPage() {
   if (ready && !isLoading && !txError && transactions.length === 0 && settings.recurringPayments.length === 0) {
     return (
       <PageShell>
-        <Header periodKey={periodKey} onPeriodChange={setPeriodKey} paydayOfMonth={paydayOfMonth} isLoading={isLoading} />
+        <Header periodKey={periodKey} onPeriodChange={setPeriodKey} paydayOfMonth={paydayOfMonth} isLoading={isLoading} periodReady={settingsLoaded} />
         <div className="p-4 max-w-2xl mx-auto flex flex-col gap-4 pt-5 md:max-w-[1040px] md:mx-0 md:px-6 min-[100rem]:mx-auto">
           <NoTransactionsYet />
         </div>
@@ -119,16 +123,17 @@ export default function DashboardPage() {
   const payUnknown = safeInfo.reason === "no-income";
 
   const hero = heroCard({
-    safeInfo, summary, timing, paydayLabel, note, toSave,
+    safeInfo, summary, timing, paydayLabel, note, spend, toSave,
+    billsTotal: roundMoney(upcoming.reduce((s, b) => s + b.amount, 0)),
     onSafe: () => setSheet("safe"),
     onLeft: () => setSheet("remaining"),
     onAddPay: () => router.push("/settings?tab=basics"),
   });
 
   const summaryCards = [
-    // Until the pay shows up in a statement, the figure is only what the user
-    // told us to expect — so no "+", which would read as money received.
-    { label: "Income", amount: figures.income, sign: budget.salaryBasis > 0 && !budget.salaryFromStatement ? "" : "+", onClick: () => setSheet("income") },
+    // Until the pay shows up in a statement, the figure is mostly what the user
+    // told us to expect: marked "~", with no "+" that would read as money received.
+    { label: "Income", amount: figures.income, ...(budget.salaryBasis > 0 && !budget.salaryFromStatement ? { sign: "", estimated: true } : { sign: "+" }), onClick: () => setSheet("income") },
     // No statement for this period, or it hasn't started: nothing spent or saved is known.
     { label: "Spent", amount: figures.spent, onClick: () => setSheet("expenses") },
     { label: "Saved", amount: figures.saved, onClick: () => setSheet("savings") },
@@ -140,14 +145,38 @@ export default function DashboardPage() {
     Wants: summary.wants + uncategorizedExpense,
     Savings: summary.savings,
   };
+  const expectedBudget = noStatement || timing === "future";
+  const dueDates = dueDatesByCategory(upcoming);
+  const donuts = DONUTS.map(({ category, allocation, info }) => {
+    const when = dueDates[category];
+    const figures = {
+      spent: donutSpent[category],
+      due: dueBy[category],
+      allocated: payUnknown ? 0 : budgetAllocations[allocation],
+      expected: expectedBudget,
+      past: timing === "past",
+    };
+    const dueWhen = when ? `${when.oneDay ? "" : "by "}${formatShortDate(when.last)}` : undefined;
+    return { category, info, figures, dueWhen, display: donutCenter({ category, ...figures }).display };
+  });
+  // One size for all three centre figures, set by the longest.
+  const donutSize = donuts.map((d) => d.display).reduce((a, b) => (b.length > a.length ? b : a), "");
 
   return (
     <PageShell>
-      <Header periodKey={periodKey} onPeriodChange={setPeriodKey} paydayOfMonth={paydayOfMonth} isLoading={isLoading} />
+      {settingsLoaded ? (
+        <Header periodKey={periodKey} onPeriodChange={setPeriodKey} paydayOfMonth={paydayOfMonth} isLoading={isLoading} periodReady={settingsLoaded} />
+      ) : (
+        <div className="sticky top-0 z-20 bg-background/80 border-b border-border" role="status" aria-label="Loading">
+          <div className="max-w-2xl mx-auto px-4 h-14 flex items-center justify-end lg:max-w-none lg:px-6"><Skeleton className="h-5 w-40" /></div>
+        </div>
+      )}
 
-      <div className="p-4 max-w-2xl mx-auto flex flex-col gap-3 pt-4 md:max-w-[1040px] md:mx-0 md:px-6 md:pt-3 md:pb-0 min-[100rem]:max-w-[1440px] min-[100rem]:mx-auto">
+      {/* Left-aligned like every page; on wide laptops the dashboard widens to use the
+          room beside the menu instead of leaving a blank strip. */}
+      <div className="p-4 max-w-2xl mx-auto flex flex-col gap-3 pt-4 md:max-w-[1040px] md:mx-0 md:px-6 md:pt-3 md:pb-0 xl:max-w-[1240px] min-[100rem]:max-w-[1440px] min-[100rem]:mx-auto">
         <h1 className="sr-only">Dashboard</h1>
-        <p className="text-base text-muted-foreground">
+        {isLoading ? <Skeleton className="h-6 w-64" /> : <p className="text-base text-muted-foreground">
           {timing === "current" ? (
             <><span className="font-semibold text-foreground">Today</span> · {formatLongDate(parseDateStr(today))}</>
           ) : timing === "past" ? (
@@ -155,7 +184,7 @@ export default function DashboardPage() {
           ) : (
             <><span className="font-semibold text-foreground">Upcoming pay period</span> · starts {formatLongDate(parseDateStr(range.from))}</>
           )}
-        </p>
+        </p>}
 
         {txError && <ErrorState message={txError} onRetry={refetch} />}
         {otherCurrency && (
@@ -236,17 +265,21 @@ export default function DashboardPage() {
             </CardTitle>
           </CardHeader>
           <CardContent className="px-4 pb-5 md:px-6">
+            {isLoading ? (
+              <div className="grid grid-cols-3 gap-3 mt-2 md:max-w-2xl md:mx-auto">
+                {DONUTS.map(({ category }) => <Skeleton key={category} className="w-full max-w-45 aspect-square rounded-full mx-auto" />)}
+              </div>
+            ) : (
+            <>
             <div className="grid grid-cols-3 gap-3 mt-2 md:max-w-2xl md:mx-auto">
-              {DONUTS.map(({ category, allocation, info }) => (
+              {donuts.map(({ category, info, figures, dueWhen }) => (
                 <BudgetDonut
                   key={category}
                   category={category}
-                  spent={donutSpent[category]}
-                  due={dueBy[category]}
-                  allocated={payUnknown ? 0 : budgetAllocations[allocation]}
-                  expected={noStatement || timing === "future"}
+                  {...figures}
+                  dueWhen={dueWhen}
                   upcoming={timing === "future"}
-                  past={timing === "past"}
+                  sizeFor={donutSize}
                   info={info}
                   onClick={() => {
                     if (category !== "Savings") setExpandedCat(category);
@@ -255,13 +288,27 @@ export default function DashboardPage() {
                 />
               ))}
             </div>
+            </>
+            )}
           </CardContent>
         </Card>
 
         </div>
 
         {/* Support row: Upcoming + Weekday side-by-side on desktop, stacked beside the figures on very wide screens */}
-        <div className="flex flex-col gap-3 md:grid md:grid-cols-2 md:items-stretch min-[100rem]:flex min-[100rem]:flex-col min-[100rem]:items-stretch min-[100rem]:min-w-0">
+        {/* The two cards match heights only when both have something to show; a
+            short "has ended" card stays short instead of stretching into empty space. */}
+        <div className={cn(
+          "flex flex-col gap-3 md:grid md:grid-cols-2 min-[100rem]:flex min-[100rem]:flex-col min-[100rem]:items-stretch min-[100rem]:min-w-0",
+          upcoming.length > 0 ? "md:items-stretch" : "md:items-start"
+        )}>
+          {isLoading ? (
+            <>
+              <Skeleton className="h-48 w-full rounded-xl" />
+              <Skeleton className="h-48 w-full rounded-xl" />
+            </>
+          ) : (
+          <>
           <UpcomingChargesCard
             charges={upcoming}
             periodTiming={timing}
@@ -271,13 +318,18 @@ export default function DashboardPage() {
 
           <SpendingByDayCard
             transactions={dash.chartTxs}
+            leaveOut={dash.chartLeaveOut}
             periodKey={periodKey}
             paydayOfMonth={paydayOfMonth}
             today={today}
+            firstImported={dash.firstImported}
             latestImported={latestImported}
             noStatement={noStatement}
+            statementNoted={note !== null}
             onDayClick={handleDayClick}
           />
+          </>
+          )}
         </div>
         </div>
       </div>

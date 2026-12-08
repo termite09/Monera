@@ -17,10 +17,12 @@ const LIST_TYPES: { value: ListType; label: string }[] = [
   { value: "all", label: "All" },
 ];
 
-const RANGE_MODES: { value: RangeMode; label: string }[] = [
+const RANGE_MODES: { value: RangeMode | "all"; label: string }[] = [
   { value: "period", label: "This period" },
   { value: "custom", label: "Custom" },
 ];
+/** Shown only while "Search all dates" is on, so the toggle says what the list shows. */
+const ALL_DATES = { value: "all", label: "All dates" } as const;
 
 interface Props {
   search: string;
@@ -31,6 +33,8 @@ interface Props {
   onCategoryChange: (v: CategoryFilter) => void;
   rangeMode: RangeMode;
   onRangeModeChange: (v: RangeMode) => void;
+  /** A search of every date is on ("Search all dates"): the toggle shows "All dates". */
+  wide?: boolean;
   customFrom: string;
   onCustomFromChange: (v: string) => void;
   customTo: string;
@@ -42,7 +46,7 @@ export function TransactionFilters({
   search, onSearchChange,
   listType, onListTypeChange,
   category, onCategoryChange,
-  rangeMode, onRangeModeChange,
+  rangeMode, onRangeModeChange, wide = false,
   customFrom, onCustomFromChange,
   customTo, onCustomToChange,
   onAdd,
@@ -60,7 +64,7 @@ export function TransactionFilters({
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder="Search transactions…"
             aria-label="Search transactions"
-            className="w-full h-11 pl-9 pr-11 rounded-lg border border-input bg-background text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring [&::-webkit-search-cancel-button]:appearance-none"
+            className="w-full h-11 pl-9 pr-11 rounded-lg border border-input bg-background text-base sm:text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring [&::-webkit-search-cancel-button]:appearance-none"
           />
           {search && (
             <button type="button"
@@ -78,26 +82,26 @@ export function TransactionFilters({
         </Button>
       </div>
 
-      {/* Row 2: what to list, then which of it. One row from tablet up; every control
-          the same height (44px on phones, 36px on desktop) so they read as one set. */}
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-      <Segmented
-        items={LIST_TYPES}
-        value={listType}
-        onChange={onListTypeChange}
-        label="Show"
-        kind="radio"
-        className="grid grid-cols-4 gap-0.5 p-0.5 rounded-lg bg-secondary sm:w-88 sm:shrink-0"
-        itemClassName="min-h-10 sm:min-h-8 rounded-md text-xs"
-      />
-
-      <div className="flex items-center gap-2 sm:justify-end sm:flex-1 sm:min-w-0">
+      {/* Row 2: what to list and which of it (the category narrows the list, so it sits
+          beside it), then the dates on their own at the right, where "All dates" can
+          appear without moving anything. One row from tablet up; every control the same
+          height (44px on phones, 36px on desktop) so they read as one set. */}
+      <div className="flex flex-wrap items-center gap-2">
+        <Segmented
+          items={LIST_TYPES}
+          value={listType}
+          onChange={onListTypeChange}
+          label="Show"
+          kind="radio"
+          className="basis-full grid grid-cols-4 gap-0.5 p-0.5 rounded-lg bg-secondary sm:basis-auto sm:w-88 sm:shrink-0"
+          itemClassName="min-h-11 sm:min-h-8 rounded-md text-xs"
+        />
         <div className={cn("flex-1 min-w-0 sm:max-w-48", (listType === "income" || listType === "savings") && "invisible pointer-events-none")}>
           <NativeSelect
             value={category}
             onChange={(e) => onCategoryChange(e.target.value as CategoryFilter)}
             aria-label="Filter by category"
-            className="h-11 sm:h-9 text-xs w-full"
+            className="h-11 sm:h-9 text-base sm:text-xs w-full"
           >
             <option value="All">All categories</option>
             <option value="Needs">Needs</option>
@@ -105,31 +109,29 @@ export function TransactionFilters({
             <option value="Uncategorized">Uncategorized</option>
           </NativeSelect>
         </div>
-        {/* A search looks across the whole range already chosen, so the range stays put while searching. */}
-        {!search.trim() && (
-          <Segmented
-            items={RANGE_MODES}
-            value={rangeMode}
-            onChange={onRangeModeChange}
-            label="Date range"
-            kind="radio"
-            className="flex gap-0.5 p-0.5 rounded-lg bg-secondary shrink-0"
-            itemClassName="px-3 min-h-10 sm:min-h-8 rounded-md text-xs whitespace-nowrap"
-          />
-        )}
-      </div>
+        {/* Always shown, so typing a search never moves the toolbar. A search looks
+            across the range chosen here (or every date, after "Search all dates"). */}
+        <Segmented
+          items={wide ? [...RANGE_MODES, ALL_DATES] : RANGE_MODES}
+          value={wide ? "all" : rangeMode}
+          onChange={(v) => { if (v !== "all") onRangeModeChange(v); }}
+          label="Date range"
+          kind="radio"
+          className="flex gap-0.5 p-0.5 rounded-lg bg-secondary shrink-0 sm:ml-auto"
+          itemClassName="px-3 min-h-11 sm:min-h-8 rounded-md text-xs whitespace-nowrap"
+        />
       </div>
 
-      {/* Custom date range inputs */}
-      {rangeMode === "custom" && (
-        <div className="flex items-center gap-2">
+      {/* Custom date range inputs: sized to a date, under the date toggle */}
+      {rangeMode === "custom" && !wide && (
+        <div className="flex items-center gap-2 sm:justify-end">
           <input
             type="date"
             value={customFrom}
             max={customTo || undefined}
             onChange={(e) => onCustomFromChange(e.target.value)}
             aria-label="From date"
-            className="flex-1 h-10 px-3 rounded-lg border border-input bg-background text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+            className="flex-1 min-w-0 sm:flex-none sm:w-40 h-11 sm:h-10 px-3 rounded-lg border border-input bg-background text-base sm:text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
           />
           <span className="text-xs text-muted-foreground shrink-0">to</span>
           <input
@@ -138,7 +140,7 @@ export function TransactionFilters({
             min={customFrom || undefined}
             onChange={(e) => onCustomToChange(e.target.value)}
             aria-label="To date"
-            className="flex-1 h-10 px-3 rounded-lg border border-input bg-background text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+            className="flex-1 min-w-0 sm:flex-none sm:w-40 h-11 sm:h-10 px-3 rounded-lg border border-input bg-background text-base sm:text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
           />
         </div>
       )}

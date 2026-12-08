@@ -1,5 +1,5 @@
 import { Transaction, Category } from "@/types";
-import { addMonths, clampDayToMonth, getPeriodBounds, getPeriodKey, getPeriodRange, inRange, parseDateStr, toDateStr, MS_PER_DAY } from "@/lib/periods";
+import { addMonths, clampDayToMonth, getPeriodBounds, getPeriodKey, getPeriodRange, inRange, parseDateStr, toDateStr, toMonthKey, MS_PER_DAY } from "@/lib/periods";
 import { cleanDescription } from "@/lib/format";
 import { roundMoney } from "@/lib/utils";
 import { getPeriodSpend, netExpenseByCategory } from "@/lib/finance";
@@ -398,12 +398,57 @@ export function periodComparison(args: {
 }
 
 /**
- * The year the running pay period is keyed in. With payday 31 the period that
- * runs 31 Dec – 30 Jan belongs to December's year, so most of January opens
- * on the old year, where the spending is.
+ * How many months on from its start a pay period counts in: the month most of
+ * its days fall in. With payday on the 16th or later that's the next month
+ * (24 Dec – 23 Jan is January's), otherwise the month it starts in.
+ */
+export function periodMonthShift(paydayOfMonth: number): 0 | 1 {
+  return paydayOfMonth >= 16 ? 1 : 0;
+}
+
+/** The month ("YYYY-MM") a pay period counts in (see periodMonthShift). */
+export function periodCountsIn(periodKey: string, paydayOfMonth: number): string {
+  return addMonths(periodKey, periodMonthShift(paydayOfMonth));
+}
+
+/** The 12 pay periods that count in `year`, January's first: each the one mostly in that month. */
+export function yearPeriodKeys(year: number, paydayOfMonth: number): string[] {
+  const shift = periodMonthShift(paydayOfMonth);
+  return Array.from({ length: 12 }, (_, i) => addMonths(toMonthKey(year, i), -shift));
+}
+
+/** The days `year`'s pay periods cover, first to last. */
+export function yearRange(year: number, paydayOfMonth: number): { from: string; to: string } {
+  const keys = yearPeriodKeys(year, paydayOfMonth);
+  return { from: getPeriodRange(keys[0], paydayOfMonth).from, to: getPeriodRange(keys[11], paydayOfMonth).to };
+}
+
+/**
+ * Net spending by category for each pay period counting in `year` (see
+ * yearPeriodKeys), January's first. Not-yet-sorted spending counts as Wants.
+ */
+export function yearTotals(transactions: Transaction[], year: number, paydayOfMonth = 1): CategoryTotals[] {
+  const keys = yearPeriodKeys(year, paydayOfMonth);
+  const range = yearRange(year, paydayOfMonth);
+  const buckets: Transaction[][] = keys.map(() => []);
+  for (const tx of transactions) {
+    if (!inRange(tx.date, range)) continue;
+    const i = keys.indexOf(getPeriodKey(tx.date, paydayOfMonth));
+    if (i >= 0) buckets[i].push(tx);
+  }
+  return buckets.map((txs) => {
+    const b = netExpenseByCategory(txs);
+    return { needs: b.Needs, wants: roundMoney(b.Wants + b.Uncategorized), savings: b.Savings };
+  });
+}
+
+/**
+ * The year a day's pay period counts in (see periodMonthShift): with payday
+ * 24, 1–23 January belong to the period 24 Dec – 23 Jan, which is January's,
+ * so the new year.
  */
 export function yearOfPayPeriod(today: string, paydayOfMonth: number): number {
-  return Number(getPeriodKey(today, paydayOfMonth).slice(0, 4));
+  return Number(periodCountsIn(getPeriodKey(today, paydayOfMonth), paydayOfMonth).slice(0, 4));
 }
 
 /**
@@ -413,7 +458,6 @@ export function yearOfPayPeriod(today: string, paydayOfMonth: number): number {
  */
 export function yearDataStart(firstDay: string | null, year: number, paydayOfMonth: number): string | null {
   if (!firstDay) return null;
-  const from = getPeriodRange(`${year}-01`, paydayOfMonth).from;
-  const to = getPeriodRange(`${year}-12`, paydayOfMonth).to;
+  const { from, to } = yearRange(year, paydayOfMonth);
   return firstDay > from && firstDay <= to ? firstDay : null;
 }

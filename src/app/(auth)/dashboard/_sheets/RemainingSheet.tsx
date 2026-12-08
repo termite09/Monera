@@ -41,7 +41,8 @@ export function RemainingSheet({ summary, salaryUsed, salaryFromStatement, addit
         </div>
         <div className="flex items-start gap-3">
           <p className="text-xs text-muted-foreground flex-1">
-            {summary.remaining >= 0 ? "Money in, minus everything that went out this period." : "More went out than came in this period."}
+            {summary.remaining >= 0 ? "Money in, minus everything that went out this period."
+              : `You spent${summary.savings > 0 ? " and saved" : ""} ${formatCurrency(-summary.remaining)} more than came in.`}
           </p>
           <button type="button" onClick={onReview} className="tap-area text-xs text-primary hover:underline shrink-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring rounded">
             Review →

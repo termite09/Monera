@@ -1,5 +1,5 @@
 import { Transaction, PeriodSummary, TransactionSource, Category } from "@/types";
-import { getPeriodBounds, toDateStr, daysToPayday, getPeriodRange, inRange, type DateRange } from "@/lib/periods";
+import { getPeriodBounds, toDateStr, daysToPayday, getPeriodRange, inRange, parseDateStr, type DateRange } from "@/lib/periods";
 import { roundMoney } from "@/lib/utils";
 import { netExpenseByCategory, netExpenseTotal } from "@/lib/finance";
 import { merchantKey, nextChargeDate, sameChargeName, type Subscription } from "@/lib/insights";
@@ -29,16 +29,25 @@ export interface ExpectedCharge {
 /** Short label for what kind of upcoming charge this is. */
 export function billKind(bill: UpcomingBill): string {
   if (bill.estimated) return "Expected";
-  if (bill.category === "Savings") return "Savings transfer";
-  if (bill.source === "manual") return "Added by you";
-  return "Regular bill";
+  const kind = bill.source === "manual" ? "Added by you" : "Regular bill";
+  // A bill sorted as Savings (a pension, an insurance policy, a transfer): say so plainly.
+  return bill.category === "Savings" ? `${kind} · Savings` : kind;
 }
 
-/** Detected subscriptions whose next charge falls after today and on or before `until` (YYYY-MM-DD). */
+/**
+ * Every charge of the detected subscriptions after `today` and on or before
+ * `until` (YYYY-MM-DD), each inferred from the last real one.
+ */
 export function expectedSubscriptionCharges(subscriptions: Subscription[], today: Date, until: string): ExpectedCharge[] {
-  return subscriptions
-    .map((s) => ({ name: s.name, amount: s.amount, date: nextChargeDate(s, today), lastChargeDate: s.lastDate, ...(s.category && { category: s.category }) }))
-    .filter((c) => c.date <= until);
+  const out: ExpectedCharge[] = [];
+  for (const s of subscriptions) {
+    let from = today;
+    for (let date = nextChargeDate(s, from); date <= until; date = nextChargeDate(s, from)) {
+      out.push({ name: s.name, amount: s.amount, date, lastChargeDate: s.lastDate, ...(s.category && { category: s.category }) });
+      from = parseDateStr(date);
+    }
+  }
+  return out;
 }
 
 export interface SafeToSpend {
@@ -128,6 +137,22 @@ export function upcomingBills(transactions: Transaction[], range: DateRange, now
     })),
   ].sort((a, b) => a.date.localeCompare(b.date));
   return { billsDue, billItems };
+}
+
+/**
+ * THE definition of "bills still to come" in a pay period, for every screen:
+ * its dated bills after today, plus the detected subscriptions expected in it
+ * (unless a bill already stands for one). For a period that hasn't started,
+ * that's all of its bills and expected charges; for one that's over, nothing.
+ * `subscriptions` should already leave out hidden and stopped ones.
+ */
+export function billsStillToCome(transactions: Transaction[], subscriptions: Subscription[], range: DateRange, today: string): Pick<SafeToSpend, "billsDue" | "billItems"> {
+  if (today >= range.to) return { billsDue: 0, billItems: [] };
+  // Before the period starts, count from the day before it.
+  const start = parseDateStr(range.from);
+  const dayBefore = toDateStr(new Date(start.getFullYear(), start.getMonth(), start.getDate() - 1));
+  const after = today > dayBefore ? today : dayBefore;
+  return upcomingBills(transactions, range, after, expectedSubscriptionCharges(subscriptions, parseDateStr(after), range.to));
 }
 
 /**

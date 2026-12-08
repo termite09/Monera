@@ -14,10 +14,11 @@ import { RecognisingPay } from "./RecognisingPay";
 import { ChevronDown } from "lucide-react";
 import { SaveButton } from "./SaveButton";
 import { sayNotSaved } from "./saveFailed";
+import { MONEY_ERROR, moneyText, parseMoney } from "./money";
 import { BudgetSplitFields, fromSplitDraft, splitTotal, toSplitDraft } from "./BudgetSplitFields";
 
 const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((v, i) => v === b[i]);
-const incomeText = (n: number | undefined) => (n ? String(n) : "");
+const incomeText = moneyText;
 const sameSplit = (a: ReturnType<typeof toSplitDraft>, b: ReturnType<typeof toSplitDraft>) =>
   a.needs === b.needs && a.wants === b.wants && a.savings === b.savings;
 /** A keyword typed but not added yet, ready to join its list. */
@@ -63,9 +64,10 @@ export function DefaultsForm({ settings, updateSettings, onDirtyChange }: {
   const paydayValid = /^\d+$/.test(payday.trim()) && paydayValue >= 1 && paydayValue <= 31;
   const paydayNum = paydayValid ? paydayValue : Math.min(31, Math.max(1, paydayValue || 1));
   const total = splitTotal(split);
+  const incomeValid = !Number.isNaN(parseMoney(defaultIncome));
   const payKnown =
     withPending(salary, drafts.salary).length > 0 ||
-    (parseFloat(defaultIncome) || 0) > 0 ||
+    (parseMoney(defaultIncome) || 0) > 0 ||
     Object.values(settings.monthlyBudgets ?? {}).some((b) => (b.income ?? 0) > 0);
   // Money from friends needs pay to be recognisable, or pay would be taken for a friend's share.
   const friendsBlocked = repayments && !payKnown;
@@ -94,10 +96,16 @@ export function DefaultsForm({ settings, updateSettings, onDirtyChange }: {
     setSavingsVault(live.savingsVault);
     setRepayments(live.repayments);
   }
-  const canSave = dirty && total === 100 && paydayValid && !friendsBlocked;
+  const canSave = dirty && total === 100 && paydayValid && incomeValid && !friendsBlocked;
 
-  const describe = (words: string[], label: string) =>
-    words.length === 0 ? null : `${label}: ${words.length <= 2 ? words.join(", ") : `${words.length} words`}`;
+  // The words themselves, quoted so they read as words, so the fold says what's
+  // recognised: "Savings: “eur savings”, “vault” and 1 more".
+  const describe = (words: string[], label: string) => {
+    if (words.length === 0) return null;
+    const shown = words.slice(0, 2).map((w) => `“${w}”`);
+    const rest = words.length - shown.length;
+    return `${label}: ${rest > 0 ? `${shown.join(", ")} and ${rest} more` : shown.join(" and ")}`;
+  };
   const readingSummary =
     [
       describe(salary, "Pay"),
@@ -123,7 +131,7 @@ export function DefaultsForm({ settings, updateSettings, onDirtyChange }: {
       updateSettings((s) => (saved = {
         ...s,
         ...(changed.payday && { paydayOfMonth: paydayNum }),
-        ...(changed.income && { defaultIncome: Math.max(0, parseFloat(defaultIncome) || 0) }),
+        ...(changed.income && { defaultIncome: Math.max(0, parseMoney(defaultIncome) || 0) }),
         ...(changed.split && { defaultBudgetRule: fromSplitDraft(split) }),
         salaryKeywords: applyListChange(s.salaryKeywords, base.salary, lists.salary),
         selfTransferKeywords: applyListChange(s.selfTransferKeywords, base.selfTransfer, lists.selfTransfer),
@@ -156,7 +164,8 @@ export function DefaultsForm({ settings, updateSettings, onDirtyChange }: {
   }, [dirty, onDirtyChange]);
 
   return (
-    <div className="flex flex-col gap-4">
+    // Fields scroll clear of the sticky Save bar (and the phone menu) when focused.
+    <div className="flex flex-col gap-4 [&_input]:scroll-mb-40">
       <div>
         <h2 className="text-xl font-semibold tracking-[-0.01em] text-foreground">Basics</h2>
         <p className="text-sm text-muted-foreground mt-0.5 max-w-[65ch]">Used for every pay period, unless you change one under Period.</p>
@@ -171,7 +180,7 @@ export function DefaultsForm({ settings, updateSettings, onDirtyChange }: {
               id="payday" type="number" inputMode="numeric" min={1} max={31} value={payday}
               onChange={(e) => setPayday(e.target.value)} placeholder="e.g. 24"
               aria-invalid={!paydayValid} aria-describedby="payday-hint"
-              className="h-11 max-w-48"
+              className="h-11 sm:h-10 max-w-48"
             />
             <p id="payday-hint" className={paydayValid ? "text-xs text-muted-foreground" : "text-xs text-destructive"}>
               {paydayValid
@@ -183,12 +192,14 @@ export function DefaultsForm({ settings, updateSettings, onDirtyChange }: {
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="default-income">Pay per period ({getDisplayCurrency().trim()})</Label>
             <Input
-              id="default-income" type="number" min={0} inputMode="decimal" value={defaultIncome}
-              onChange={(e) => setDefaultIncome(e.target.value)} placeholder="e.g. 2000"
-              aria-describedby="income-hint"
-              className="h-11 max-w-48 font-mono tabular-nums"
+              id="default-income" type="text" inputMode="decimal" autoComplete="off" value={defaultIncome}
+              onChange={(e) => setDefaultIncome(e.target.value)} placeholder="e.g. 2000.00"
+              aria-invalid={!incomeValid} aria-describedby="income-hint"
+              className="h-11 sm:h-10 max-w-48 font-mono tabular-nums"
             />
-            <p id="income-hint" className="text-xs text-muted-foreground">Used until your statement shows your pay.</p>
+            <p id="income-hint" className={incomeValid ? "text-xs text-muted-foreground" : "text-xs text-destructive"}>
+              {incomeValid ? "Used until your statement shows your pay." : MONEY_ERROR}
+            </p>
           </div>
           <Separator />
           <BudgetSplitFields idPrefix="basics" value={split} onChange={setSplit} showHints />
@@ -196,15 +207,16 @@ export function DefaultsForm({ settings, updateSettings, onDirtyChange }: {
       </Card>
 
       {/* Most people never need these, so they're folded away, with what's set shown on the fold. */}
-      <details className="group">
-        <summary className="flex items-center justify-between gap-3 cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden rounded-xl border border-border bg-card px-4 py-3 hover:bg-secondary/50 transition-colors">
+      {/* One bordered box, open or closed: what's inside reads as part of it. */}
+      <details className="group rounded-xl border border-border bg-card">
+        <summary className="flex items-center justify-between gap-3 cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden rounded-xl group-open:rounded-b-none px-4 py-3 hover:bg-secondary/50 transition-colors">
           <span className="min-w-0">
             <span className="block text-base font-semibold text-foreground">How Monera reads your statement</span>
-            <span className="block text-xs text-muted-foreground mt-0.5 truncate">{readingSummary}</span>
+            <span className="block text-sm text-muted-foreground mt-0.5 truncate">{readingSummary}</span>
           </span>
           <ChevronDown size={18} className="shrink-0 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden />
         </summary>
-        <div className="mt-4">
+        <div className="border-t border-border">
           <RecognisingPay
             salary={salary} setSalary={setSalary}
             selfTransfer={selfTransfer} setSelfTransfer={setSelfTransfer}

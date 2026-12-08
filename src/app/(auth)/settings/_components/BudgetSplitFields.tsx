@@ -24,19 +24,32 @@ export const fromSplitDraft = (d: SplitDraft) => ({
   savings: share(d.savings),
 });
 
+/** Every field empty: the split isn't set here, so the fallback (Basics') applies. */
+export const splitEmpty = (d: SplitDraft) => !d.needs.trim() && !d.wants.trim() && !d.savings.trim();
+
+/** The split in effect: a field left empty takes the fallback's value. */
+export const withFallback = (d: SplitDraft, fallback?: SplitDraft): SplitDraft =>
+  fallback ? { needs: d.needs.trim() || fallback.needs, wants: d.wants.trim() || fallback.wants, savings: d.savings.trim() || fallback.savings } : d;
+
 export const splitTotal = (d: SplitDraft) => {
   const s = fromSplitDraft(d);
   return s.needs + s.wants + s.savings;
 };
 
-/** The three percentage fields and their running total. */
-export function BudgetSplitFields({ idPrefix, value, onChange, showHints = false }: {
+/**
+ * The three percentage fields and their running total. With a `fallback`
+ * (Period, with Basics' split), each field says Basics' value in a line under
+ * it, and an empty field counts as that value. The field itself stays truly
+ * empty, so a grey number never looks like one that was typed.
+ */
+export function BudgetSplitFields({ idPrefix, value, onChange, showHints = false, fallback }: {
   idPrefix: string;
   value: SplitDraft;
   onChange: (next: SplitDraft) => void;
   showHints?: boolean;
+  fallback?: SplitDraft;
 }) {
-  const total = splitTotal(value);
+  const total = splitTotal(withFallback(value, fallback));
   return (
     <>
       {/* Side by side: three short numbers read as one split, and the form stays short on a phone. */}
@@ -51,10 +64,15 @@ export function BudgetSplitFields({ idPrefix, value, onChange, showHints = false
               min={0}
               value={value[key]}
               onChange={(e) => onChange({ ...value, [key]: e.target.value })}
-              placeholder={placeholder}
-              aria-describedby={showHints ? `${idPrefix}-split-hints` : undefined}
-              className="h-11"
+              placeholder={fallback ? undefined : placeholder}
+              aria-describedby={fallback ? `${idPrefix}-${key}-basics` : showHints ? `${idPrefix}-split-hints` : undefined}
+              className="h-11 sm:h-10"
             />
+            {fallback && (
+              <p id={`${idPrefix}-${key}-basics`} className="text-xs text-muted-foreground">
+                Basics: <span className="font-mono tabular-nums">{fallback[key]}%</span>
+              </p>
+            )}
           </div>
         ))}
       </div>

@@ -22,12 +22,19 @@ function rememberRuleChoice(on: boolean) {
  * and future. The choice sits above the categories, because tapping a category
  * acts at once. When no rule can be made, a muted line says why.
  */
-export function CategorySheet({ open, title, current, ruleKeywords = [], ruleUnavailable, ruleReach = 0, onPick, onClose }: {
+export function CategorySheet({ open, title, current, ruleKeywords = [], ruleNames, several = false, ruleUnavailable, ruleReach = 0, onPick, onClose }: {
   open: boolean;
   title: string;
   current?: Category;
   /** The rules the row(s) would make, one per name; empty for none (a bill, a name too short, too many names). */
   ruleKeywords?: string[];
+  /** The same names as the rows write them (case kept), for showing; defaults to the keywords. */
+  ruleNames?: string[];
+  /**
+   * Several ticked rows: the rule choice starts unticked every time, as it can
+   * re-file many other rows at once. One row starts as the user last chose.
+   */
+  several?: boolean;
   /** Why no rule is offered, shown in place of the choice; absent to say nothing. */
   ruleUnavailable?: string;
   /** How many other transactions the rule(s) would also decide. */
@@ -35,7 +42,16 @@ export function CategorySheet({ open, title, current, ruleKeywords = [], ruleUna
   onPick: (category: Category, alsoRule: boolean) => void;
   onClose: () => void;
 }) {
-  const [alsoRule, setAlsoRule] = useState(lastRuleChoice);
+  const startValue = () => (several ? false : lastRuleChoice());
+  const [alsoRule, setAlsoRule] = useState(startValue);
+  // Each opening starts from the default again (the panel stays mounted between openings).
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setAlsoRule(startValue());
+  }
+  const shown = ruleNames && ruleNames.length === ruleKeywords.length ? ruleNames : ruleKeywords;
+  const ruleOn = ruleKeywords.length > 0 && alsoRule;
   return (
     <Panel open={open} onClose={onClose} title={title}>
       {ruleKeywords.length > 0 && (
@@ -43,14 +59,14 @@ export function CategorySheet({ open, title, current, ruleKeywords = [], ruleUna
           <input
             type="checkbox"
             checked={alsoRule}
-            onChange={(e) => { setAlsoRule(e.target.checked); rememberRuleChoice(e.target.checked); }}
+            onChange={(e) => { setAlsoRule(e.target.checked); if (!several) rememberRuleChoice(e.target.checked); }}
             className="size-4 mt-0.5 shrink-0 cursor-pointer accent-primary"
           />
           <span className="text-sm text-foreground">
             Do the same for every{" "}
-            {ruleKeywords.map((k, i) => (
+            {shown.map((k, i) => (
               <span key={k}>
-                {i > 0 && (i === ruleKeywords.length - 1 ? " and " : ", ")}
+                {i > 0 && (i === shown.length - 1 ? " and " : ", ")}
                 <span className="font-medium">“{k}”</span>
               </span>
             ))}
@@ -70,11 +86,12 @@ export function CategorySheet({ open, title, current, ruleKeywords = [], ruleUna
             key={cat}
             type="button"
             aria-current={current === cat ? "true" : undefined}
-            onClick={() => onPick(cat, ruleKeywords.length > 0 && alsoRule)}
+            onClick={() => onPick(cat, ruleOn)}
             className="flex items-center gap-3 px-3 py-3 rounded-lg hover:bg-secondary transition-colors text-left"
           >
             <span className={cn("size-2.5 rounded-sm shrink-0", getCategorySwatchClass(cat))} aria-hidden />
             <span className="text-sm font-medium flex-1">{cat}</span>
+            {/* How many others a rule also moves is said once, in the choice above. */}
             {current === cat && <span className="text-xs text-muted-foreground">Current</span>}
           </button>
         ))}

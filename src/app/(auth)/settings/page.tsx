@@ -18,6 +18,7 @@ import { LeaveGuard, allowLeaving, leavePage } from "./_components/LeaveGuard";
 import { sayNotSaved } from "./_components/saveFailed";
 import { RulesForm } from "./_components/RulesForm";
 import { AppTour } from "@/components/onboarding/AppTour";
+import { SettingsSkeleton } from "./_components/SettingsSkeleton";
 
 const SETTINGS_SLIDES = [
   {
@@ -112,25 +113,25 @@ export default function SettingsPage() {
     leavePage(router, "/dashboard");
   }, [updateSettings, router]);
 
-  // Forms copy settings into local state when they mount; remounting them once
-  // the real settings arrive from Drive replaces the defaults they started with.
-  const loadedKey = settingsLoaded ? "loaded" : "loading";
-
   return (
     <PageShell>
-      {/* The period picker only matters on the Period tab; elsewhere the place stays empty. */}
+      {/* The period picker only matters on the Period tab; the other tabs say they
+          apply to every pay period. Until the payday is known, the bar stays empty
+          rather than showing a period worked out from the default payday. */}
       <Header
         periodKey={periodKey}
         // Only Period's edits belong to one pay period; the other tabs keep theirs.
         onPeriodChange={(key) => askFirst(() => switchPeriod(key), periodDirty)}
         paydayOfMonth={paydayOfMonth}
-        isLoading={isLoading}
-        showPeriod={tab === "period"}
-        offLabel={null}
+        isLoading={isLoading || !settingsLoaded}
+        showPeriod={tab === "period" && settingsLoaded}
+        offLabel={settingsLoaded ? "All pay periods" : null}
       />
 
       <div className="p-4 max-w-2xl mx-auto flex flex-col gap-6 pt-5 md:max-w-[680px] md:mx-0 md:px-6 min-[100rem]:mx-auto">
-        {/* Account row — mobile only, always at the top */}
+        <h1 className="text-2xl font-semibold tracking-[-0.01em] text-foreground">Settings</h1>
+
+        {/* Account row: phone only (the sidebar has it on desktop), under the page title so the page's name comes first. */}
         <div className="lg:hidden flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             {session?.user?.image ? (
@@ -162,8 +163,6 @@ export default function SettingsPage() {
           </button>
         </div>
 
-        <h1 className="text-2xl font-semibold tracking-[-0.01em] text-foreground">Settings</h1>
-
         {txError && <ErrorState message={txError} onRetry={refetch} />}
 
         <Segmented
@@ -173,28 +172,39 @@ export default function SettingsPage() {
           label="Settings sections"
           idPrefix="settings"
           className="grid grid-cols-4 gap-1 p-1 rounded-lg bg-secondary"
-          itemClassName="h-10 rounded-md text-sm"
+          itemClassName="h-11 sm:h-10 rounded-md text-sm"
         />
 
-        {/* Every form stays mounted, so unsaved edits survive switching tabs. */}
+        {/* Every form stays mounted, so unsaved edits survive switching tabs. Each
+            one only appears once its saved values have arrived from Drive: until
+            then a skeleton holds its place, so no default shows as if it were
+            real and nothing typed early is replaced when the data lands. */}
         <TabPanel idPrefix="settings" value={tab}>
           <div hidden={tab !== "basics"}>
-            <DefaultsForm key={loadedKey} settings={settings} updateSettings={updateSettings} onDirtyChange={setBasicsDirty} />
+            {settingsLoaded
+              ? <DefaultsForm settings={settings} updateSettings={updateSettings} onDirtyChange={setBasicsDirty} />
+              : <SettingsSkeleton title="Basics" variant="basics" />}
           </div>
 
           <div hidden={tab !== "period"}>
             {periodNote && (
               <p role="status" className="text-sm text-muted-foreground mb-4">The pay period changed, so the unsaved changes for the last one were cleared.</p>
             )}
-            <PeriodForm key={`${periodKey}-${loadedKey}`} periodKey={periodKey} settings={settings} updateSettings={updateSettings} onDirtyChange={onPeriodDirty} />
+            {settingsLoaded
+              ? <PeriodForm key={periodKey} periodKey={periodKey} settings={settings} updateSettings={updateSettings} onDirtyChange={onPeriodDirty} />
+              : <SettingsSkeleton variant="period" />}
           </div>
 
           <div hidden={tab !== "bills"}>
-            <RecurringForm key={loadedKey} settings={settings} updateSettings={updateSettings} onDirtyChange={setBillsDirty} />
+            {settingsLoaded
+              ? <RecurringForm settings={settings} updateSettings={updateSettings} onDirtyChange={setBillsDirty} />
+              : <SettingsSkeleton title="Bills" variant="list" />}
           </div>
 
           <div hidden={tab !== "rules"}>
-            <RulesForm key={rulesLoaded ? "loaded" : "loading"} rules={rules} updateRules={updateRules} onDirtyChange={setRulesDirty} />
+            {rulesLoaded
+              ? <RulesForm rules={rules} updateRules={updateRules} onDirtyChange={setRulesDirty} />
+              : <SettingsSkeleton title="Rules" variant="list" />}
           </div>
         </TabPanel>
 
@@ -240,13 +250,18 @@ export default function SettingsPage() {
           </a>
         </section>
 
-        {/* Replay guide */}
-        <div className="pt-4 border-t border-border">
-          <button onClick={() => askFirst(replayGuide)} type="button" className="tap-area text-sm text-primary hover:underline">
+        {/* Replay guide: the same heading, line and link as the two above. */}
+        <section aria-labelledby="app-guide" className="pt-4 border-t border-border">
+          <h2 id="app-guide" className="text-sm font-semibold text-foreground">App guide</h2>
+          <p className="text-sm text-muted-foreground mt-1 max-w-[60ch]">Shows the short tour again, starting on the dashboard.</p>
+          <button
+            onClick={() => askFirst(replayGuide)}
+            type="button"
+            className="tap-area inline-flex items-center gap-1.5 mt-2 text-sm text-primary underline underline-offset-2"
+          >
             Replay app guide
           </button>
-          <p className="text-xs text-muted-foreground mt-0.5">Restarts the tour on the dashboard.</p>
-        </div>
+        </section>
           </>
         )}
       </div>

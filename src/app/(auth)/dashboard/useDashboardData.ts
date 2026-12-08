@@ -2,11 +2,13 @@ import { useMemo } from "react";
 import type { Transaction, Settings, PeriodTiming } from "@/types";
 import { useBudget } from "@/hooks/useBudget";
 import { latestStatementDay, type CoverageSummary } from "@/lib/coverage";
-import { computeSafeToSpend, expectedSubscriptionCharges, nextPayday } from "@/lib/safeToSpend";
+import { billsStillToCome, computeSafeToSpend, expectedSubscriptionCharges, nextPayday } from "@/lib/safeToSpend";
 import { detectSubscriptions, isStopped, withoutHidden } from "@/lib/insights";
 import { getPeriodKey, getPeriodRange, inRange, parseDateStr, toDateStr } from "@/lib/periods";
 import { periodDate } from "@/lib/earlyPay";
-import { billsByCategory, cardFigures, firstStatementDay, hasNoStatement, partialCoverage, periodBills, stillToSave } from "./figures";
+import { roundMoney } from "@/lib/utils";
+import { regularCharges } from "@/lib/weekday";
+import { billsByCategory, cardFigures, firstStatementDay, hasNoStatement, partialCoverage, spendable, stillToSave } from "./figures";
 
 /** Everything the dashboard shows for one pay period, derived from the app's data. */
 export function useDashboardData({ transactions, bills, coverage, settings, periodKey, today }: {
@@ -48,12 +50,20 @@ export function useDashboardData({ transactions, bills, coverage, settings, peri
   const latestImported = useMemo(() => latestStatementDay(transactions, coverage), [transactions, coverage]);
   // Detected subscriptions expected before payday. Safe to spend holds them back,
   // and the "Upcoming bills" card lists exactly what Safe to spend holds back.
+  // Stopped subscriptions aren't expected again, so nothing is held back for them.
+  const subscriptions = useMemo(
+    () => withoutHidden(detectSubscriptions(transactions), settings.excludedSubscriptions ?? []).filter((s) => !isStopped(s, latestImported)),
+    [transactions, settings.excludedSubscriptions, latestImported]
+  );
+  // Spending by day leaves out charges that land on a fixed date (bills paid from
+  // the account, subscriptions, stopped ones too): their weekday isn't a habit.
+  const chartLeaveOut = useMemo(
+    () => regularCharges(transactions, settings.recurringPayments, withoutHidden(detectSubscriptions(transactions), settings.excludedSubscriptions ?? [])),
+    [transactions, settings.recurringPayments, settings.excludedSubscriptions]
+  );
   const safeInfo = useMemo(() => {
     // One clock for the whole dashboard: the day from useToday.
     const now = parseDateStr(today);
-    // Stopped subscriptions aren't expected again, so nothing is held back for them.
-    const subscriptions = withoutHidden(detectSubscriptions(transactions), settings.excludedSubscriptions ?? [])
-      .filter((s) => !isStopped(s, latestImported));
     return computeSafeToSpend({
       transactions: allTxs,
       periodKey,
@@ -63,7 +73,7 @@ export function useDashboardData({ transactions, bills, coverage, settings, peri
       payKnown: budget.payKnown,
       expectedCharges: expectedSubscriptionCharges(subscriptions, now, range.to),
     });
-  }, [transactions, allTxs, settings.excludedSubscriptions, latestImported, periodKey, paydayOfMonth, budget, today, range.to]);
+  }, [subscriptions, allTxs, periodKey, paydayOfMonth, budget, today, range.to]);
 
   // The period's transactions for the drill-down sheets, newest first.
   const { expenses, income, savings } = useMemo(() => {
@@ -96,10 +106,11 @@ export function useDashboardData({ transactions, bills, coverage, settings, peri
   const partial = noStatement ? null : partialCoverage(range, firstImported, latestImported);
 
   // The bills the "Upcoming bills" card lists: what Safe to spend holds back in the
-  // running period, and the known bills of one that hasn't started.
+  // running period, and all the bills and expected charges of one that hasn't
+  // started. Both come from the one definition, billsStillToCome.
   const upcoming = useMemo(
-    () => (timing === "future" ? periodBills(allTxs, range) : safeInfo.billItems),
-    [timing, allTxs, range, safeInfo.billItems]
+    () => (timing === "future" ? billsStillToCome(allTxs, subscriptions, range, today).billItems : safeInfo.billItems),
+    [timing, allTxs, subscriptions, range, today, safeInfo.billItems]
   );
   // Bills still to come, by category — the circles count them as committed.
   const dueBy = billsByCategory(upcoming);
@@ -109,6 +120,7 @@ export function useDashboardData({ transactions, bills, coverage, settings, peri
     range,
     currentTxs,
     chartTxs,
+    chartLeaveOut,
     budget,
     safeInfo,
     periodExpenseTxs: expenses,
@@ -123,6 +135,8 @@ export function useDashboardData({ transactions, bills, coverage, settings, peri
     upcoming,
     dueBy,
     toSave,
+    /** The headline: what can be spent, with what's still to save left out. */
+    spend: spendable(safeInfo.applicable ? safeInfo.safe : roundMoney(budget.summary.income - dueBy.Needs - dueBy.Wants - dueBy.Savings), toSave),
     figures: cardFigures({ timing, noStatement, summary: budget.summary }),
     payday: nextPayday(periodKey, paydayOfMonth),
   };

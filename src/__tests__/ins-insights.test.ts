@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   detectSubscriptions, firstStatementDay, isStopped, subscriptionCharges, groupByMerchant, hiddenSubscriptionNames, isRefund, periodComparison,
-  periodTotalsForYear, withoutBills, withoutHidden, yearDataStart, yearOfPayPeriod,
+  periodCountsIn, withoutBills, withoutHidden, yearDataStart, yearOfPayPeriod, yearPeriodKeys, yearRange, yearTotals,
 } from "@/lib/insights";
 import { computeSafeToSpend, expectedSubscriptionCharges } from "@/lib/safeToSpend";
 import { Transaction } from "@/types";
@@ -48,29 +48,44 @@ describe("hidden subscriptions", () => {
   });
 });
 
-describe("year of the running pay period", () => {
-  it("payday 31: January is still December's period, so the old year", () => {
-    expect(yearOfPayPeriod("2027-01-15", 31)).toBe(2026);
-    expect(yearOfPayPeriod("2027-01-31", 31)).toBe(2027);
+describe("which year a pay period counts in: the one most of its days fall in", () => {
+  it("payday 31: 31 Dec – 30 Jan is January's, so the new year", () => {
+    expect(yearOfPayPeriod("2027-01-15", 31)).toBe(2027);
+    expect(yearOfPayPeriod("2026-12-30", 31)).toBe(2026);
+    expect(yearOfPayPeriod("2026-12-31", 31)).toBe(2027);
   });
 
-  it("payday 24: 1–23 January belong to last year", () => {
-    expect(yearOfPayPeriod("2027-01-23", 24)).toBe(2026);
-    expect(yearOfPayPeriod("2027-01-24", 24)).toBe(2027);
+  it("payday 24: 24 Dec – 23 Jan is January's", () => {
+    expect(periodCountsIn("2025-12", 24)).toBe("2026-01");
+    expect(yearOfPayPeriod("2026-01-10", 24)).toBe(2026);
+    expect(yearOfPayPeriod("2025-12-24", 24)).toBe(2026);
+    expect(yearOfPayPeriod("2025-12-23", 24)).toBe(2025);
   });
 
-  it("payday 1: the calendar year", () => {
+  it("payday 15 or earlier: the month it starts in", () => {
+    expect(periodCountsIn("2026-12", 15)).toBe("2026-12");
+    expect(yearOfPayPeriod("2027-01-10", 15)).toBe(2026);
     expect(yearOfPayPeriod("2027-01-01", 1)).toBe(2027);
   });
 
-  it("payday 31: January's spending sits in December's bar of the old year", () => {
-    const totals = periodTotalsForYear([tx({ amount: 40, type: "expense", date: "2027-01-15" })], 2026, 31);
-    expect(totals[11].wants).toBe(40);
+  it("a year's 12 periods, January's first", () => {
+    expect(yearPeriodKeys(2026, 24)[0]).toBe("2025-12");
+    expect(yearPeriodKeys(2026, 24)[11]).toBe("2026-11");
+    expect(yearPeriodKeys(2026, 1)[0]).toBe("2026-01");
+    expect(yearRange(2026, 24)).toEqual({ from: "2025-12-24", to: "2026-12-23" });
   });
 
-  it("payday 28: a period starting 28 Feb runs into March", () => {
-    const totals = periodTotalsForYear([tx({ amount: 25, type: "expense", date: "2026-03-10" })], 2026, 28);
-    expect(totals[1].wants).toBe(25);
+  it("payday 24: 1–23 January's spending counts in the new year's January bar", () => {
+    const txs = [tx({ amount: 40, type: "expense", date: "2026-01-15" }), tx({ amount: 9, type: "expense", date: "2025-12-23" })];
+    const totals = yearTotals(txs, 2026, 24);
+    expect(totals[0].wants).toBe(40);
+    expect(totals.reduce((s, t) => s + t.wants, 0)).toBe(40);
+    expect(yearTotals(txs, 2025, 24)[11].wants).toBe(9);
+  });
+
+  it("payday 28: a period starting 28 Feb (mostly March) is March's bar", () => {
+    const totals = yearTotals([tx({ amount: 25, type: "expense", date: "2026-03-10" })], 2026, 28);
+    expect(totals[2].wants).toBe(25);
   });
 });
 
@@ -86,9 +101,9 @@ describe("where the year's data starts", () => {
     expect(yearDataStart(null, 2026, 1)).toBeNull();
   });
 
-  it("follows the pay periods: payday 24 starts the year on 24 Jan", () => {
-    expect(yearDataStart("2026-02-01", 2026, 24)).toBe("2026-02-01");
-    expect(yearDataStart("2026-01-20", 2026, 24)).toBeNull();
+  it("follows the pay periods: payday 24 starts 2026 on 24 Dec 2025", () => {
+    expect(yearDataStart("2025-12-31", 2026, 24)).toBe("2025-12-31");
+    expect(yearDataStart("2025-12-20", 2026, 24)).toBeNull();
   });
 
   it("first statement day is the earliest statement row or covered day; bills don't count", () => {

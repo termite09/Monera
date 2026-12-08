@@ -11,11 +11,12 @@ import { getCurrentPeriodKey } from "@/lib/periods";
 import { formatCurrency, ordinal, getDisplayCurrency } from "@/lib/format";
 import { generateId } from "@/lib/utils";
 import { BUDGET_CATEGORIES, MONTH_NAMES } from "@/config/constants";
-import { billPeriodLabel } from "@/lib/recurring";
+import { billPeriodLabel, billStatus } from "@/lib/recurring";
 import { notifyUndo } from "@/lib/notify";
 import { Category, RecurringPayment, Settings } from "@/types";
 import type { SettingsChange } from "@/hooks/useSettings";
 import { sayNotSaved } from "./saveFailed";
+import { parseMoney } from "./money";
 
 const PAGE_SIZE = 10;
 /** A fresh id for a bill being added (only ever called when Add is pressed). */
@@ -29,14 +30,14 @@ function MonthYearPicker({ value, onChange, label, id }: { value: string; onChan
 
   const labelId = useId();
   return (
-    <div className="flex flex-col gap-1" role="group" aria-labelledby={labelId}>
-      <Label id={labelId} htmlFor={id} className="text-xs">{label}</Label>
+    <div className="flex flex-col gap-1.5" role="group" aria-labelledby={labelId}>
+      <Label id={labelId} htmlFor={id}>{label}</Label>
       <div className="grid grid-cols-2 gap-1.5">
-        <NativeSelect id={id} aria-label="Month" value={month} onChange={(e) => set(year || String(now.getFullYear()), e.target.value)} className="h-11 sm:h-9 px-2">
+        <NativeSelect id={id} aria-label="Month" value={month} onChange={(e) => set(year || String(now.getFullYear()), e.target.value)} className="h-11 sm:h-10 px-2">
           <option value="">Month</option>
           {MONTH_NAMES.map((n, i) => <option key={n} value={String(i + 1).padStart(2, "0")}>{n}</option>)}
         </NativeSelect>
-        <NativeSelect aria-label="Year" value={year} onChange={(e) => set(e.target.value, month || String(now.getMonth() + 1).padStart(2, "0"))} className="h-11 sm:h-9 px-2">
+        <NativeSelect aria-label="Year" value={year} onChange={(e) => set(e.target.value, month || String(now.getMonth() + 1).padStart(2, "0"))} className="h-11 sm:h-10 px-2">
           <option value="">Year</option>
           {years.map((yr) => <option key={yr} value={String(yr)}>{yr}</option>)}
         </NativeSelect>
@@ -50,7 +51,7 @@ type BillField = "name" | "amount" | "day" | "dates";
 function billProblems(b: Pick<RecurringPayment, "name" | "amount" | "dayOfMonth" | "startMonth" | "endMonth">): Partial<Record<BillField, string>> {
   const problems: Partial<Record<BillField, string>> = {};
   if (b.name.trim() === "") problems.name = "Enter a name.";
-  if (!(b.amount > 0)) problems.amount = "Enter an amount above 0.";
+  if (!(b.amount > 0)) problems.amount = "Enter an amount above 0, like 45 or 45.50.";
   if (!(b.dayOfMonth >= 1 && b.dayOfMonth <= 31)) problems.day = "Enter a day from 1 to 31.";
   if (b.startMonth && b.endMonth && b.startMonth > b.endMonth) problems.dates = "“Until” must be the same month as “From”, or later.";
   return problems;
@@ -90,7 +91,7 @@ export function RecurringForm({ settings, updateSettings, onDirtyChange }: {
   };
   const startEdit = (item: RecurringPayment) => {
     setEditDraft({ ...item });
-    setEditText({ amount: String(item.amount), day: String(item.dayOfMonth) });
+    setEditText({ amount: item.amount.toFixed(2), day: String(item.dayOfMonth) });
     setEditTried(false);
     setClosedNote(null);
     focusNext.current = `name-${item.id}`;
@@ -99,7 +100,7 @@ export function RecurringForm({ settings, updateSettings, onDirtyChange }: {
     setEditDraft(null);
     focusNext.current = `edit-${id}`;
   };
-  const editedBill = editDraft && { ...editDraft, amount: parseFloat(editText.amount) || 0, dayOfMonth: parseInt(editText.day, 10) || 0 };
+  const editedBill = editDraft && { ...editDraft, amount: parseMoney(editText.amount) || 0, dayOfMonth: parseInt(editText.day, 10) || 0 };
   const editProblems = editTried && editedBill ? billProblems(editedBill) : {};
 
   // Add-form state
@@ -124,7 +125,7 @@ export function RecurringForm({ settings, updateSettings, onDirtyChange }: {
     setClosedNote(`${editDraft.name || "That bill"} was removed, so its edit was closed.`);
   }
 
-  const addProblems = addTried ? billProblems({ name, amount: parseFloat(amount) || 0, dayOfMonth: parseInt(day, 10) || 0, startMonth, endMonth }) : {};
+  const addProblems = addTried ? billProblems({ name, amount: parseMoney(amount) || 0, dayOfMonth: parseInt(day, 10) || 0, startMonth, endMonth }) : {};
   // Each change is applied to the latest bills, so quick changes in a row never undo each other.
   // Resolves with whether it saved; on failure the bills on screen have already gone back.
   const save = (change: (bills: RecurringPayment[]) => RecurringPayment[]): Promise<boolean> =>
@@ -143,6 +144,8 @@ export function RecurringForm({ settings, updateSettings, onDirtyChange }: {
     (document.getElementById("r-add") ?? document.getElementById("r-name"))?.focus();
   }, [closedNote]);
 
+  // What the bills running in today's pay period set aside: the point of this tab, in one figure.
+  const setAside = items.filter((i) => billStatus(i, currentPeriod) === "active").reduce((sum, i) => sum + i.amount, 0);
   const filtered = items.filter((i) => !search || i.name.toLowerCase().includes(search.toLowerCase()));
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
@@ -152,7 +155,7 @@ export function RecurringForm({ settings, updateSettings, onDirtyChange }: {
     const next: RecurringPayment = {
       id: newBillId(name),
       name: name.trim(),
-      amount: parseFloat(amount) || 0,
+      amount: parseMoney(amount) || 0,
       dayOfMonth: parseInt(day, 10) || 0,
       category,
       ...(startMonth ? { startMonth } : {}),
@@ -233,7 +236,7 @@ export function RecurringForm({ settings, updateSettings, onDirtyChange }: {
     <div className="flex flex-col gap-4">
       <div>
         <h2 className="text-xl font-semibold tracking-[-0.01em] text-foreground">Bills</h2>
-        <p className="text-sm text-muted-foreground mt-0.5 max-w-[65ch]">Bills you pay from another account, like rent, insurance or the gym. Monera adds them to every pay period, so Safe to spend sets that money aside.</p>
+        <p className="text-sm text-muted-foreground mt-0.5 max-w-[65ch]">Bills you pay from another account, like rent, insurance or the gym. Monera adds them to every pay period, so Safe to spend sets that money aside. Changes here save straight away.</p>
       </div>
 
       {/* Search — only worth it with a longer list */}
@@ -264,26 +267,28 @@ export function RecurringForm({ settings, updateSettings, onDirtyChange }: {
               {pageItems.map((item) => {
                 if (editDraft?.id === item.id) {
                   return (
-                    <div key={item.id} className="py-3 px-1 flex flex-col gap-3">
-                      <div className="grid grid-cols-2 gap-2">
-                        <div className="col-span-2 flex flex-col gap-1">
-                          <Label htmlFor={`bill-name-${item.id}`} className="text-xs">Name</Label>
-                          <Input id={`bill-name-${item.id}`} ref={focusRef(`name-${item.id}`)} value={editDraft.name} onChange={(e) => editField({ name: e.target.value })} aria-invalid={!!editProblems.name} aria-describedby={`bill-name-err-${item.id}`} className="h-11 sm:h-9" />
+                    <div key={item.id} className="py-3 flex flex-col gap-3">
+                      <div className="grid grid-cols-2 gap-3">
+                        <div className="col-span-2 flex flex-col gap-1.5">
+                          <Label htmlFor={`bill-name-${item.id}`}>Name</Label>
+                          <Input id={`bill-name-${item.id}`} ref={focusRef(`name-${item.id}`)} value={editDraft.name} onChange={(e) => editField({ name: e.target.value })} aria-invalid={!!editProblems.name} aria-describedby={`bill-name-err-${item.id}`} className="h-11 sm:h-10" />
                           <FieldError id={`bill-name-err-${item.id}`} message={editProblems.name} />
                         </div>
-                        <div className="flex flex-col gap-1">
-                          <Label htmlFor={`bill-amount-${item.id}`} className="text-xs">Amount ({getDisplayCurrency().trim()})</Label>
-                          <Input id={`bill-amount-${item.id}`} type="number" inputMode="decimal" min={0} value={editText.amount} onChange={(e) => setEditText((t) => ({ ...t, amount: e.target.value }))} aria-invalid={!!editProblems.amount} aria-describedby={`bill-amount-err-${item.id}`} className="h-11 sm:h-9" />
-                          <FieldError id={`bill-amount-err-${item.id}`} message={editProblems.amount} />
+                        <div className="col-span-2 grid grid-cols-[minmax(0,12rem)_7.5rem] gap-3">
+                          <div className="flex flex-col gap-1.5">
+                            <Label htmlFor={`bill-amount-${item.id}`}>Amount ({getDisplayCurrency().trim()})</Label>
+                            <Input id={`bill-amount-${item.id}`} type="text" inputMode="decimal" autoComplete="off" value={editText.amount} onChange={(e) => setEditText((t) => ({ ...t, amount: e.target.value }))} aria-invalid={!!editProblems.amount} aria-describedby={`bill-amount-err-${item.id}`} className="h-11 sm:h-10 font-mono tabular-nums" />
+                            <FieldError id={`bill-amount-err-${item.id}`} message={editProblems.amount} />
+                          </div>
+                          <div className="flex flex-col gap-1.5">
+                            <Label htmlFor={`bill-day-${item.id}`}>Day of month</Label>
+                            <Input id={`bill-day-${item.id}`} type="number" inputMode="numeric" min={1} max={31} value={editText.day} onChange={(e) => setEditText((t) => ({ ...t, day: e.target.value }))} aria-invalid={!!editProblems.day} aria-describedby={`bill-day-err-${item.id}`} className="h-11 sm:h-10" />
+                            <FieldError id={`bill-day-err-${item.id}`} message={editProblems.day} />
+                          </div>
                         </div>
-                        <div className="flex flex-col gap-1">
-                          <Label htmlFor={`bill-day-${item.id}`} className="text-xs">Day of month</Label>
-                          <Input id={`bill-day-${item.id}`} type="number" inputMode="numeric" min={1} max={31} value={editText.day} onChange={(e) => setEditText((t) => ({ ...t, day: e.target.value }))} aria-invalid={!!editProblems.day} aria-describedby={`bill-day-err-${item.id}`} className="h-11 sm:h-9" />
-                          <FieldError id={`bill-day-err-${item.id}`} message={editProblems.day} />
-                        </div>
-                        <div className="col-span-2 flex flex-col gap-1">
-                          <Label htmlFor={`bill-cat-${item.id}`} className="text-xs">Category</Label>
-                          <NativeSelect id={`bill-cat-${item.id}`} value={editDraft.category} onChange={(e) => editField({ category: e.target.value as Category })} className="h-11 sm:h-9">
+                        <div className="col-span-2 flex flex-col gap-1.5">
+                          <Label htmlFor={`bill-cat-${item.id}`}>Category</Label>
+                          <NativeSelect id={`bill-cat-${item.id}`} value={editDraft.category} onChange={(e) => editField({ category: e.target.value as Category })} className="h-11 sm:h-10">
                             {BUDGET_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
                           </NativeSelect>
                         </div>
@@ -292,9 +297,9 @@ export function RecurringForm({ settings, updateSettings, onDirtyChange }: {
                         <div className="col-span-2"><FieldError id={`bill-dates-err-${item.id}`} message={editProblems.dates} /></div>
                       </div>
                       <div className="flex gap-2 items-center">
-                        <Button size="sm" onClick={saveEdit} className="flex-1 h-11 sm:h-8">Save</Button>
-                        <Button size="sm" variant="outline" onClick={() => closeEdit(item.id)} className="flex-1 h-11 sm:h-8">Cancel</Button>
-                        <button type="button" onClick={() => removeItem(item.id)} className="text-muted-foreground hover:text-destructive transition-colors size-11 sm:size-8 flex items-center justify-center rounded-md" aria-label={`Remove ${item.name}`}>
+                        <Button size="sm" onClick={saveEdit} className="flex-1 h-11 sm:h-10">Save</Button>
+                        <Button size="sm" variant="outline" onClick={() => closeEdit(item.id)} className="flex-1 h-11 sm:h-10">Cancel</Button>
+                        <button type="button" onClick={() => removeItem(item.id)} className="text-muted-foreground hover:text-destructive transition-colors size-11 sm:size-10 flex items-center justify-center rounded-md" aria-label={`Remove ${item.name}`}>
                           <Trash2 size={15} aria-hidden />
                         </button>
                       </div>
@@ -302,13 +307,14 @@ export function RecurringForm({ settings, updateSettings, onDirtyChange }: {
                   );
                 }
 
-                const rangeLabel = billPeriodLabel(item);
+                // "from May 2026", "until Mar 2027": part of the sentence, so lower case.
+                const rangeLabel = billPeriodLabel(item)?.replace(/^(From|Until) /, (w) => w.toLowerCase());
                 return (
-                  <div key={item.id} className="flex items-center gap-3 py-2.5 px-1">
+                  <div key={item.id} className="flex items-center gap-3 py-2.5">
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-medium text-foreground wrap-break-word">{item.name}</p>
                       <p className="text-xs text-muted-foreground max-w-[65ch]">
-                        {ordinal(item.dayOfMonth)} · {item.category}
+                        On the {ordinal(item.dayOfMonth)} · {item.category}
                         {rangeLabel && ` · ${rangeLabel}`}
                       </p>
                     </div>
@@ -323,6 +329,16 @@ export function RecurringForm({ settings, updateSettings, onDirtyChange }: {
                 );
               })}
             </div>
+          )}
+          {/* The whole list's figure, so it's left out while a search shows only part of it. */}
+          {items.length > 0 && !search && (
+            <p className="mt-1 pt-3 pb-1 border-t border-border text-sm text-muted-foreground">
+              {setAside > 0 ? (
+                <><span className="font-mono tabular-nums font-medium text-foreground">{formatCurrency(setAside)}</span> set aside this pay period</>
+              ) : (
+                "Nothing set aside this pay period"
+              )}
+            </p>
           )}
         </CardContent>
       </Card>
@@ -364,24 +380,25 @@ export function RecurringForm({ settings, updateSettings, onDirtyChange }: {
           <CardContent className="px-4 pb-4 flex flex-col gap-3">
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="r-name">Name</Label>
-              <Input id="r-name" ref={focusRef("add-name")} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Rent" aria-invalid={!!addProblems.name} aria-describedby="r-name-err" className="h-11" />
+              <Input id="r-name" ref={focusRef("add-name")} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Rent" aria-invalid={!!addProblems.name} aria-describedby="r-name-err" className="h-11 sm:h-10 sm:max-w-sm" />
               <FieldError id="r-name-err" message={addProblems.name} />
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            {/* The day is two digits, so its field is narrow; the amount gets the room. */}
+            <div className="grid grid-cols-[minmax(0,12rem)_7.5rem] gap-3">
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="r-amount">Amount ({getDisplayCurrency().trim()})</Label>
-                <Input id="r-amount" type="number" inputMode="decimal" min={0} value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="45" aria-invalid={!!addProblems.amount} aria-describedby="r-amount-err" className="h-11 font-mono tabular-nums" />
+                <Input id="r-amount" type="text" inputMode="decimal" autoComplete="off" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="e.g. 45.00" aria-invalid={!!addProblems.amount} aria-describedby="r-amount-err" className="h-11 sm:h-10 font-mono tabular-nums" />
                 <FieldError id="r-amount-err" message={addProblems.amount} />
               </div>
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="r-day">Day of month</Label>
-                <Input id="r-day" type="number" inputMode="numeric" min={1} max={31} value={day} onChange={(e) => setDay(e.target.value)} placeholder="11" aria-invalid={!!addProblems.day} aria-describedby="r-day-err" className="h-11" />
+                <Input id="r-day" type="number" inputMode="numeric" min={1} max={31} value={day} onChange={(e) => setDay(e.target.value)} placeholder="e.g. 11" aria-invalid={!!addProblems.day} aria-describedby="r-day-err" className="h-11 sm:h-10" />
                 <FieldError id="r-day-err" message={addProblems.day} />
               </div>
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="r-cat">Category</Label>
-              <NativeSelect id="r-cat" value={category} onChange={(e) => setCategory(e.target.value as Category)} className="h-11">
+              <NativeSelect id="r-cat" value={category} onChange={(e) => setCategory(e.target.value as Category)} className="h-11 sm:h-10 sm:max-w-sm">
                 {BUDGET_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
               </NativeSelect>
             </div>
@@ -402,12 +419,12 @@ export function RecurringForm({ settings, updateSettings, onDirtyChange }: {
               </div>
             </details>
             <div className="flex gap-2">
-              <Button onClick={handleAddItem} className="flex-1 h-11">
+              <Button onClick={handleAddItem} className="flex-1 h-11 sm:h-10">
                 <Plus size={16} className="mr-1.5" aria-hidden />
                 Add bill
               </Button>
               {items.length > 0 && (
-                <Button onClick={() => { clearAdd(); focusNext.current = "add"; }} variant="outline" className="h-11">
+                <Button onClick={() => { clearAdd(); focusNext.current = "add"; }} variant="outline" className="h-11 sm:h-10">
                   Cancel
                 </Button>
               )}

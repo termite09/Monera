@@ -42,7 +42,7 @@ test.describe("settings", () => {
     await expect(page.getByRole("button", { name: "Saved" })).toBeVisible();
     await page.getByRole("complementary").getByRole("link", { name: "Dashboard" }).click();
     await expect(page.getByText("Today · Monday 15 June")).toBeVisible();
-    await expect(page.getByText("25 May – 24 Jun")).toBeVisible();
+    await expect(page.getByText("25 May – 24 Jun", { exact: true })).toBeVisible();
   });
 
   test("leaving with unsaved changes asks first", async ({ page, drive }) => {
@@ -111,10 +111,39 @@ test.describe("settings", () => {
     await expect(page.getByRole("button", { name: "Save" })).toHaveCount(0);
   });
 
+  test("basics: pay shows two decimals, and an amount that isn't one says so", async ({ page }) => {
+    await open(page);
+    const pay = field(page, /^Pay per period/);
+    await expect(pay).toHaveValue("2000.00");
+    await expect(pay).toHaveAttribute("type", "text");
+    await pay.fill("20o0");
+    await expect(page.getByText("Enter an amount, like 2100 or 2100.50.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Save" })).toBeDisabled();
+    await pay.fill("2100,50");
+    await expect(page.getByRole("button", { name: "Save" })).toBeEnabled();
+  });
+
+  test("basics: each reading box says one thing, with more behind its info button", async ({ page }) => {
+    await open(page);
+    await page.getByText("How Monera reads your statement").click();
+    const more = page.getByText("Matching payments count as your pay, replacing the expected amount from Basics.");
+    await expect(more).toBeHidden();
+    await page.getByRole("button", { name: "More about Pay keywords" }).click();
+    await expect(more).toBeVisible();
+  });
+
+  test("period: the split shows Basics' values as hints until changed", async ({ page }) => {
+    await open(page, "?tab=period");
+    await expect(field(page, /^Needs %/)).toHaveValue("");
+    await expect(field(page, /^Needs %/)).toHaveAccessibleDescription("Basics: 50%");
+    await expect(page.getByText("Adds up to 100%").filter({ visible: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
+  });
+
   test("basics: keywords for your own transfers", async ({ page, drive }) => {
     await open(page);
     // Folded away, with what's set summed up on the fold.
-    await expect(page.getByText("Pay: acme · Savings: eur savings")).toBeVisible();
+    await expect(page.getByText("Pay: “acme” · Savings: “eur savings”")).toBeVisible();
     await page.getByText("How Monera reads your statement").click();
     const input = page.getByRole("textbox", { name: "Add to Your own transfers" });
     await input.fill("Alex Tester");
@@ -137,10 +166,11 @@ test.describe("settings", () => {
   test("period: one pay period can have its own pay", async ({ page, drive }) => {
     await open(page);
     await page.getByRole("tab", { name: "Period" }).click();
-    await expect(page.getByText("Same as Basics. Change anything here to set it for June 2026 only.")).toBeVisible();
-    await field(page, /^Amount/).fill("2500");
+    await expect(page.getByText("Same as Basics. Change anything here for this period only.")).toBeVisible();
+    await expect(page.getByRole("heading", { name: /June 2026/ })).toBeVisible();
+    await field(page, /^Pay this period/).fill("2500");
     await page.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(page.getByText("Changed for June 2026 only.")).toBeVisible();
+    await expect(page.getByText("Set for this period only.")).toBeVisible();
     await expect.poll(() => drive.appFile<StoredSettings>("settings").monthlyBudgets["2026-06"]?.income).toBe(2500);
     // Only the pay was changed, so the split isn't copied in: it keeps following Basics.
     expect(drive.appFile<StoredSettings>("settings").monthlyBudgets["2026-06"]).toEqual({ month: "2026-06", income: 2500 });
@@ -148,7 +178,7 @@ test.describe("settings", () => {
     // And back to Basics, with Undo.
     await page.getByRole("button", { name: "Use Basics again" }).click();
     await expect.poll(() => drive.appFile<StoredSettings>("settings").monthlyBudgets["2026-06"]).toBeUndefined();
-    await expect(page.getByText("Same as Basics. Change anything here to set it for June 2026 only.")).toBeVisible();
+    await expect(page.getByText("Same as Basics. Change anything here for this period only.")).toBeVisible();
   });
 
   test("period: old links to the monthly tab still work", async ({ page }) => {
@@ -163,7 +193,9 @@ test.describe("settings", () => {
     await page.getByRole("button", { name: "Edit Rent" }).click();
     await field(page, /^Amount/).first().fill("850");
     await page.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(page.getByText("€850.00")).toBeVisible();
+    // The row and the pay period's total both show the new amount.
+    await expect(page.getByText("€850.00", { exact: true }).first()).toBeVisible();
+    await expect(page.getByText("€850.00 set aside this pay period")).toBeVisible();
     await expect(page.getByText("Saved Rent")).toBeVisible();
     await expect.poll(() => drive.appFile<StoredSettings>("settings").recurringPayments[0].amount).toBe(850);
 
@@ -376,7 +408,9 @@ test.describe("settings", () => {
     await expect(page.getByRole("button", { name: "Saved" })).toBeVisible();
     await page.getByRole("tab", { name: "Period" }).click();
     await expect(page.getByText("Unsaved changes")).toBeHidden();
-    await expect(field(page, /^Savings %/).last()).toHaveValue("30");
+    // Period has no split of its own, so it shows Basics' as hints.
+    await expect(field(page, /^Savings %/).last()).toHaveValue("");
+    await expect(field(page, /^Savings %/).last()).toHaveAccessibleDescription("Basics: 30%");
     // Nothing unsaved, so leaving doesn't ask.
     await page.getByRole("complementary").getByRole("link", { name: "Dashboard" }).click();
     await expect(page).toHaveURL(/\/dashboard$/);
@@ -430,7 +464,7 @@ test.describe("settings", () => {
 
   test("period: unsaved edits cleared because the period moved say so", async ({ page }) => {
     await open(page, "?tab=period");
-    await field(page, /^Amount/).fill("2500");
+    await field(page, /^Pay this period/).fill("2500");
     await page.getByRole("tab", { name: "Basics" }).click();
     // A payday on the 20th makes 20 May – 19 Jun the running period.
     await field(page, "Payday (day of the month)").fill("20");
@@ -438,9 +472,9 @@ test.describe("settings", () => {
     await expect(page.getByRole("button", { name: "Saved" })).toBeVisible();
     await page.getByRole("tab", { name: "Period" }).click();
     await expect(page.getByText("The pay period changed, so the unsaved changes for the last one were cleared.")).toBeVisible();
-    await expect(field(page, /^Amount/)).toHaveValue("");
+    await expect(field(page, /^Pay this period/)).toHaveValue("");
     // New edits replace the note: it was about the old ones.
-    await field(page, /^Amount/).fill("2400");
+    await field(page, /^Pay this period/).fill("2400");
     await expect(page.getByText("The pay period changed, so the unsaved changes for the last one were cleared.")).toBeHidden();
   });
 
@@ -486,7 +520,7 @@ test.describe("settings", () => {
     await page.getByRole("tab", { name: "Period" }).click();
     await page.getByRole("button", { name: "Previous pay period" }).click();
     await expect(page.getByRole("dialog", { name: "Leave without saving?" })).toBeHidden();
-    await expect(page.getByText(/May 2026 only/)).toBeVisible();
+    await expect(page.getByRole("heading", { name: /May 2026/ })).toBeVisible();
     await page.getByRole("tab", { name: "Basics" }).click();
     await expect(field(page, "Payday (day of the month)")).toHaveValue("25");
   });
@@ -494,7 +528,7 @@ test.describe("settings", () => {
   test("period: switching period with unsaved Period edits asks first", async ({ page }) => {
     await open(page);
     await page.getByRole("tab", { name: "Period" }).click();
-    await field(page, /^Amount/).fill("2500");
+    await field(page, /^Pay this period/).fill("2500");
     await page.getByRole("button", { name: "Previous pay period" }).click();
     await expect(page.getByRole("dialog", { name: "Leave without saving?" })).toBeVisible();
   });
@@ -503,7 +537,7 @@ test.describe("settings", () => {
     drive.clear(); // replaces the account set up before each test
     drive.seed(account({ settings: { monthlyBudgets: { "2026-06": { month: "2026-06", income: 2500 } as never } } }));
     await open(page, "?tab=period");
-    await expect(field(page, /^Amount/)).toHaveValue("2500");
+    await expect(field(page, /^Pay this period/)).toHaveValue("2500.00");
     await field(page, /^Needs %/).last().fill("60");
     await field(page, /^Wants %/).last().fill("20");
     await page.getByRole("button", { name: "Save", exact: true }).click();
@@ -511,10 +545,10 @@ test.describe("settings", () => {
       expect.objectContaining({ income: 2500, budgetRule: expect.objectContaining({ needs: 60, wants: 20 }) })
     );
 
-    await field(page, /^Amount/).fill("");
+    await field(page, /^Pay this period/).fill("");
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect.poll(() => drive.appFile<{ monthlyBudgets: Record<string, { income: number }> }>("settings").monthlyBudgets["2026-06"].income).toBe(0);
-    await expect(field(page, /^Amount/)).toHaveValue("");
+    await expect(field(page, /^Pay this period/)).toHaveValue("");
   });
 
   test("leaving through a link after choosing Leave needs one Back to return", async ({ page }) => {
@@ -535,7 +569,7 @@ test.describe("settings", () => {
     await page.getByRole("button", { name: "Add a bill" }).click();
     await page.getByRole("button", { name: "Add bill" }).click();
     await expect(page.getByText("Enter a name.")).toBeVisible();
-    await expect(page.getByText("Enter an amount above 0.")).toBeVisible();
+    await expect(page.getByText("Enter an amount above 0, like 45 or 45.50.")).toBeVisible();
     await expect(page.getByText("Enter a day from 1 to 31.")).toBeVisible();
   });
 
@@ -577,6 +611,23 @@ test.describe("settings", () => {
     await ask.getByRole("button", { name: "Stay" }).click();
     await expect(page).toHaveURL(/\/settings/);
     await expect(field(page, "Payday (day of the month)")).toHaveValue("25");
+  });
+
+  test("the sidebar's Sign out asks first too, and Leave signs out", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await open(page);
+    await field(page, "Payday (day of the month)").fill("25");
+    const sidebarSignOut = page.getByRole("complementary").getByRole("button", { name: "Sign out" });
+    await sidebarSignOut.click();
+    const ask = page.getByRole("dialog", { name: "Leave without saving?" });
+    await expect(ask).toBeVisible();
+    await ask.getByRole("button", { name: "Stay" }).click();
+    await expect(page).toHaveURL(/\/settings/);
+    await expect(field(page, "Payday (day of the month)")).toHaveValue("25");
+
+    await sidebarSignOut.click();
+    await ask.getByRole("button", { name: "Leave" }).click();
+    await expect(page).not.toHaveURL(/\/settings/);
   });
 
   test("rules: a rename that fails to save comes back to try again", async ({ page, drive }) => {
@@ -628,7 +679,7 @@ test("bills: a new bill starts in the pay period running today", async ({ page, 
   await field(page, /^Amount/).fill("30");
   await field(page, "Day of month").fill("3");
   await page.getByRole("button", { name: "Add bill" }).click();
-  await expect(page.getByText("3rd · Needs · From May 2026")).toBeVisible();
+  await expect(page.getByText("On the 3rd · Needs · from May 2026")).toBeVisible();
   await expect.poll(() => drive.appFile<StoredSettings>("settings").recurringPayments.find((b) => b.name === "Gym")).toEqual(
     expect.objectContaining({ amount: 30, dayOfMonth: 3, startMonth: "2026-05" })
   );

@@ -11,7 +11,7 @@ import { useSettings, type SettingsChange } from "@/hooks/useSettings";
 import { useRules } from "@/hooks/useRules";
 import { useToday } from "@/hooks/useToday";
 import { billsBetween, billsStartDate } from "@/lib/recurring";
-import { newestStatementRow, statementCoverage, statementDates, type CoverageSummary } from "@/lib/coverage";
+import { newestStatementRow, statementCoverage, statementDates, type CoverageSummary, type FileSpan } from "@/lib/coverage";
 import { SetupScreen } from "@/components/layout/SetupScreen";
 import { signOutAndClear } from "@/lib/session";
 import { toast } from "sonner";
@@ -49,6 +49,8 @@ interface AppDataContextValue {
   coverage: CoverageSummary | null;
   /** The days one statement file covers (by Drive file id), or null when unknown. */
   statementDatesOf: (fileId: string) => DateRange | null;
+  /** What Monera read from each statement file (dates, rows), by Drive file id. */
+  statementFiles: Record<string, FileSpan>;
   /** Money exchanged out of the main currency between two dates: not counted anywhere, so worth a note. */
   exchangedOutBetween: (from: string, to: string) => number;
   settings: Settings;
@@ -252,6 +254,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       billsStart,
       coverage,
       statementDatesOf,
+      statementFiles: fileSpans,
       exchangedOutBetween,
       settings,
       settingsLoaded,
@@ -274,7 +277,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       refetch: tx.refetch,
     }),
     [
-      periodKey, accessToken, currency, structure, transactions, tx.knownRows, otherCurrency, bills, billsStart, coverage, statementDatesOf, exchangedOutBetween, settings, settingsLoaded, rules, rulesLoaded,
+      periodKey, accessToken, currency, structure, transactions, tx.knownRows, otherCurrency, bills, billsStart, coverage, statementDatesOf, fileSpans, exchangedOutBetween, settings, settingsLoaded, rules, rulesLoaded,
       drive.isLoading, tx.isLoading, tx.hasLoaded, tx.error, tx.addManualTransaction, tx.deleteManualTransaction,
       tx.updateManualTransaction, tx.updateCategory, tx.bulkUpdateCategory, tx.bulkExclude, tx.bulkResetToDefault, tx.snapshotChoices, tx.restoreChoices,
       tx.refetch, updateSettings, updateRules,

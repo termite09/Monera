@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { computeSafeToSpend, dailyAllowance, upcomingBills } from "@/lib/safeToSpend";
+import { billsStillToCome, computeSafeToSpend, dailyAllowance, expectedSubscriptionCharges, upcomingBills } from "@/lib/safeToSpend";
 import type { PeriodSummary, Transaction } from "@/types";
 
 let seq = 0;
@@ -63,5 +63,31 @@ describe("dailyAllowance", () => {
     expect(dailyAllowance(0.05, 9)).toBeNull();
     expect(dailyAllowance(0.09, 9)).toBe(0.01);
     expect(dailyAllowance(982.13, 9)).toBe(109.12);
+  });
+});
+
+describe("billsStillToCome: one definition for every screen", () => {
+  const sub = (name: string, amount: number, lastDate: string) => ({ key: name.toLowerCase(), name, amount, total: amount, months: 3, firstDate: "2026-01-01", lastDate, everyMonths: 1 as const });
+  const JULY = { from: "2026-07-01", to: "2026-07-31" };
+  it("for a period that hasn't started, lists all its bills and expected subscription charges", () => {
+    const r = billsStillToCome([tx({ amount: 800, date: "2026-07-20", description: "Rent" })], [sub("Gym", 69, "2026-06-03"), sub("Netflix", 15.99, "2026-06-11")], JULY, "2026-06-15");
+    expect(r.billItems.map((b) => `${b.name} ${b.date}${b.estimated ? " ~" : ""}`)).toEqual(["Gym 2026-07-03 ~", "Netflix 2026-07-11 ~", "Rent 2026-07-20"]);
+    expect(r.billsDue).toBe(884.99);
+  });
+  it("in the running period, counts only what comes after today", () => {
+    const r = billsStillToCome([tx({ amount: 800, date: "2026-06-20" }), tx({ amount: 50, date: "2026-06-10" })], [sub("Gym", 69, "2026-05-03")], JUNE, "2026-06-15");
+    expect(r.billsDue).toBe(800);
+  });
+  it("matches what Safe to spend holds back", () => {
+    const txs = [tx({ amount: 800, date: "2026-06-20", description: "Rent" })];
+    const subs = [sub("Netflix", 15.99, "2026-05-22")];
+    const safe = computeSafeToSpend({
+      transactions: txs, periodKey: "2026-06", paydayOfMonth: 1, summary: summary(2000), now: NOW,
+      expectedCharges: expectedSubscriptionCharges(subs, NOW, JUNE.to),
+    });
+    expect(billsStillToCome(txs, subs, JUNE, "2026-06-15")).toEqual({ billsDue: safe.billsDue, billItems: safe.billItems });
+  });
+  it("is empty once the period is over", () => {
+    expect(billsStillToCome([tx({ amount: 800, date: "2026-05-20" })], [], { from: "2026-05-01", to: "2026-05-31" }, "2026-06-15").billItems).toEqual([]);
   });
 });

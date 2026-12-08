@@ -45,12 +45,20 @@ export function TransactionList({
   onLoadMore: () => void;
 }) {
   return (
-    <Card className="overflow-hidden">
+    // Clipped, not hidden: overflow-hidden would stop the column header sticking.
+    <Card className="overflow-clip">
       <CardContent className="p-0">
         {isLoading ? (
-          <div className="flex flex-col gap-2 p-3">
+          // Shaped like the rows: tick, date, name, category, amount.
+          <div className="divide-y divide-border">
             {Array.from({ length: 8 }).map((_, i) => (
-              <Skeleton key={i} className="h-8 w-full" />
+              <div key={i} className="flex items-center gap-1.5 sm:gap-3 py-3 px-1.5 sm:px-2" aria-hidden>
+                <div className="w-8 sm:w-7 shrink-0"><Skeleton className="size-4" /></div>
+                <div className="w-12 sm:w-14 shrink-0"><Skeleton className="h-3.5 w-10" /></div>
+                <div className="flex-1 min-w-0 md:max-w-md lg:max-w-lg"><Skeleton className={cn("h-3.5", ["w-1/2", "w-1/3", "w-2/3", "w-2/5"][i % 4])} /></div>
+                <div className="hidden sm:block w-28 shrink-0"><Skeleton className="h-3.5 w-16" /></div>
+                <div className="ml-auto w-20 sm:w-24 shrink-0 flex justify-end"><Skeleton className="h-3.5 w-16" /></div>
+              </div>
             ))}
           </div>
         ) : total === 0 ? (
@@ -90,20 +98,21 @@ export function TransactionList({
         ) : (
           <>
             <div role="table" aria-label="Transactions" aria-rowcount={total + 1}>
-            <div role="row" aria-rowindex={1} className="flex items-center gap-1.5 sm:gap-3 px-1.5 sm:px-2 py-2 border-b border-border bg-secondary/40 text-xs font-semibold uppercase sm:tracking-wider text-muted-foreground">
-              <SortHeader field="date" sort={sort} onSort={onSort} className="w-12 sm:w-14 shrink-0" />
-              <SortHeader field="description" sort={sort} onSort={onSort} className="flex-1 min-w-0 text-left" />
-              <SortHeader field="category" sort={sort} onSort={onSort} className={cn("hidden sm:flex w-24 shrink-0", !showCategory && "invisible pointer-events-none")} />
-              <SortHeader field="amount" sort={sort} onSort={onSort} className="w-18 sm:w-24 shrink-0 justify-end" />
-              <label role="columnheader" className="w-11 sm:w-12 min-h-11 -my-3 shrink-0 flex items-center justify-center cursor-pointer">
+            {/* Stays in view under the top bar while the list scrolls: the labels, the sort and "select all". */}
+            <div role="row" aria-rowindex={1} className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-10 flex items-center gap-1.5 sm:gap-3 px-1.5 sm:px-2 py-2 border-b border-border bg-card text-xs font-semibold uppercase sm:tracking-wider text-muted-foreground">
+              <label role="columnheader" className="tap-area max-sm:after:inset-x-[-6px]! max-sm:after:inset-y-[-14px]! w-8 sm:w-7 shrink-0 flex items-center cursor-pointer">
                 <input
                   type="checkbox"
                   checked={allSelected}
                   onChange={onToggleAll}
                   aria-label={`Select all ${total} transactions`}
-                  className="size-4 cursor-pointer accent-primary"
+                  className="relative z-[1] size-4 cursor-pointer accent-primary"
                 />
               </label>
+              <SortHeader field="date" sort={sort} onSort={onSort} className="w-12 sm:w-14 shrink-0" />
+              <SortHeader field="description" sort={sort} onSort={onSort} className="flex-1 min-w-0 md:max-w-md lg:max-w-lg text-left" />
+              <SortHeader field="category" sort={sort} onSort={onSort} className={cn("hidden sm:flex w-28 shrink-0", !showCategory && "invisible pointer-events-none")} />
+              <SortHeader field="amount" sort={sort} onSort={onSort} className="ml-auto w-20 sm:w-24 shrink-0 justify-end" />
             </div>
             <div className="divide-y divide-border">
               {rows.map((tx, i) => {
@@ -122,6 +131,9 @@ export function TransactionList({
                     onCheck={onCheck}
                     onCategory={onCategory}
                     showCategory={showCategory}
+                    // Sorted by date, each day's date shows once, on its first row.
+                    showDate={sort.field !== "date" || i === 0 || rows[i - 1].date !== tx.date}
+                    endsDay={sort.field === "date" && i < rows.length - 1 && rows[i + 1].date !== tx.date}
                   />
                 );
               })}

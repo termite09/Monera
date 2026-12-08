@@ -1,5 +1,7 @@
-import { Transaction } from "@/types";
+import { Transaction, RecurringPayment } from "@/types";
 import { WEEKDAY_LABELS } from "@/config/constants";
+import { sameChargeName } from "@/lib/chargeNames";
+import { subscriptionCharges, type Subscription } from "@/lib/insights";
 import { getPeriodRange, inRange, parseDateStr, toDateStr, type DateRange } from "@/lib/periods";
 import { formatShortDate } from "@/lib/format";
 import { roundMoney } from "@/lib/utils";
@@ -15,6 +17,10 @@ export interface WeekdayPoint {
   /** A day later this week — drawn empty and not clickable. */
   future: boolean;
   isMax: boolean;
+  /** The biggest single charge in this bar, to tell a habit from one large payment. */
+  largest: number;
+  /** The day of that charge ("YYYY-MM-DD"), or null when the bar has none. */
+  largestDate: string | null;
   /** The exact date, in week mode only. */
   dateStr: string | null;
 }
@@ -28,6 +34,23 @@ const isRefund = (t: Transaction) => t.type === "income" && t.category !== "Unca
 // picks, which says nothing about the user's spending habits.
 const isSpendingRow = (t: Transaction) =>
   t.source !== "recurring" && t.category !== "Savings" && (t.type === "expense" || isRefund(t));
+
+/** Any more rows to leave out of the chart, such as regular charges (see regularCharges). */
+export type WeekdayLeaveOut = (t: Transaction) => boolean;
+
+/**
+ * Charges that land on a fixed date, not on a day the user chose: a bill from
+ * Settings paid from the imported account (same amount, a word of its name)
+ * and the charges of detected subscriptions. Their weekday is chance, so the
+ * chart leaves them out, as it does bills.
+ */
+export function regularCharges(transactions: Transaction[], bills: Pick<RecurringPayment, "name" | "amount">[], subscriptions: Pick<Subscription, "key">[]): WeekdayLeaveOut {
+  const subIds = new Set(subscriptions.flatMap((s) => subscriptionCharges(s, transactions).map((t) => t.id)));
+  const billCents = bills.filter((b) => b.amount > 0).map((b) => ({ name: b.name, cents: Math.round(b.amount * 100) }));
+  return (t) =>
+    t.type === "expense" &&
+    (subIds.has(t.id) || billCents.some((b) => b.cents === Math.round(t.amount * 100) && sameChargeName(t.description, b.name)));
+}
 
 /** Monday = 0 … Sunday = 6. */
 const weekdayIndex = (dateStr: string) => (parseDateStr(dateStr).getDay() + 6) % 7;
@@ -59,16 +82,24 @@ export function buildWeekdayData(
   mode: WeekdayChartMode,
   key: string,
   paydayOfMonth: number,
-  today: Date
+  today: Date,
+  leaveOut?: WeekdayLeaveOut
 ): WeekdayPoint[] {
   const range = chartRange(mode, key, paydayOfMonth, today);
   const spent = [0, 0, 0, 0, 0, 0, 0];
   const refunded = [0, 0, 0, 0, 0, 0, 0];
+  const largest = [0, 0, 0, 0, 0, 0, 0];
+  const largestDate: (string | null)[] = [null, null, null, null, null, null, null];
   for (const t of transactions) {
-    if (t.excluded || !isSpendingRow(t) || !inRange(t.date, range)) continue;
+    if (t.excluded || !isSpendingRow(t) || leaveOut?.(t) || !inRange(t.date, range)) continue;
     const i = weekdayIndex(t.date);
-    if (t.type === "expense") spent[i] += t.amount;
-    else if (isRefund(t)) refunded[i] += t.amount;
+    if (t.type === "expense") {
+      spent[i] += t.amount;
+      if (t.amount > largest[i]) {
+        largest[i] = t.amount;
+        largestDate[i] = t.date;
+      }
+    } else if (isRefund(t)) refunded[i] += t.amount;
   }
 
   const todayStr = toDateStr(today);
@@ -83,11 +114,58 @@ export function buildWeekdayData(
       refunded: future ? 0 : roundMoney(refunded[i]),
       future,
       isMax: false,
+      largest: future ? 0 : roundMoney(largest[i]),
+      largestDate: future ? null : largestDate[i],
       dateStr,
     };
   });
   const max = Math.max(...points.map((p) => p.amount));
   return points.map((p) => ({ ...p, isMax: p.amount > 0 && p.amount === max }));
+}
+
+/** How many of each weekday (Monday first) fall between two dates, inclusive. */
+function weekdayCounts(from: string, to: string): number[] {
+  const counts = [0, 0, 0, 0, 0, 0, 0];
+  const end = parseDateStr(to);
+  for (let d = parseDateStr(from); d <= end; d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)) {
+    counts[(d.getDay() + 6) % 7] += 1;
+  }
+  return counts;
+}
+
+/** Each weekday must have been seen this many times before one is called a habit. */
+export const HABIT_MIN_WEEKS = 4;
+
+/**
+ * What the chart can honestly say about its top bar:
+ * - "habit": the days the statements cover hold at least four of every weekday,
+ *   and the top day stays on top without its single biggest charge, so "Fridays
+ *   cost you the most" is a fair claim;
+ * - "one-payment": the top day is only on top because of one large payment
+ *   (without it, another day would cost as much), so that payment is what the
+ *   chart shows;
+ * - "too-few": not enough weeks yet to call any day a habit;
+ * - null: nothing spent.
+ */
+export type WeekdayVerdict =
+  | { kind: "habit"; point: WeekdayPoint }
+  | { kind: "one-payment"; point: WeekdayPoint }
+  | { kind: "too-few" }
+  | null;
+
+export function weekdayVerdict(points: WeekdayPoint[], covered: DateRange | null): WeekdayVerdict {
+  const peak = points.find((p) => p.isMax);
+  if (!peak) return null;
+  const withoutBiggest = peak.amount - peak.largest;
+  if (peak.largestDate && points.some((p) => p !== peak && p.amount > withoutBiggest)) return { kind: "one-payment", point: peak };
+  if (!covered || covered.from > covered.to || weekdayCounts(covered.from, covered.to).some((n) => n < HABIT_MIN_WEEKS)) return { kind: "too-few" };
+  return { kind: "habit", point: peak };
+}
+
+/** The bar the chart can call a habit ("Fridays cost you the most"), or null (see weekdayVerdict). */
+export function weekdayHabit(points: WeekdayPoint[], covered: DateRange | null): WeekdayPoint | null {
+  const v = weekdayVerdict(points, covered);
+  return v?.kind === "habit" ? v.point : null;
 }
 
 const FULL_DAY: Record<string, string> = {
@@ -106,11 +184,12 @@ export function weekdayTransactions(
   key: string,
   paydayOfMonth: number,
   today: Date,
-  point: Pick<WeekdayPoint, "day" | "dateStr">
+  point: Pick<WeekdayPoint, "day" | "dateStr">,
+  leaveOut?: WeekdayLeaveOut
 ): Transaction[] {
   const dayIdx = WEEKDAY_LABELS.indexOf(point.day);
   const range = point.dateStr ? { from: point.dateStr, to: point.dateStr } : chartRange(mode, key, paydayOfMonth, today);
   return transactions
-    .filter((t) => !t.excluded && isSpendingRow(t) && inRange(t.date, range) && (point.dateStr !== null || weekdayIndex(t.date) === dayIdx))
+    .filter((t) => !t.excluded && isSpendingRow(t) && !leaveOut?.(t) && inRange(t.date, range) && (point.dateStr !== null || weekdayIndex(t.date) === dayIdx))
     .sort((a, b) => b.date.localeCompare(a.date));
 }

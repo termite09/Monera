@@ -1,4 +1,4 @@
-import type { PeriodSummary, PeriodTiming, Transaction } from "@/types";
+import type { PeriodSummary, PeriodTiming } from "@/types";
 import type { DateRange } from "@/lib/periods";
 import type { UpcomingBill } from "@/lib/safeToSpend";
 
@@ -42,12 +42,32 @@ export function billsByCategory(items: UpcomingBill[]): { Needs: number; Wants: 
   return due;
 }
 
-/** The known bills of a period that hasn't started: its dated, generated or typed-in charges. */
-export function periodBills(transactions: Transaction[], range: DateRange): UpcomingBill[] {
-  return transactions
-    .filter((tx) => !tx.excluded && tx.type === "expense" && tx.date >= range.from && tx.date <= range.to)
-    .map((tx) => ({ name: tx.description, amount: tx.amount, date: tx.date, source: tx.source, category: tx.category }))
-    .sort((a, b) => a.date.localeCompare(b.date));
+/**
+ * When each category's bills still due fall: the last date, and whether they all
+ * fall on that one day (so a ring can say "due 11 Dec" or "due by 15 Dec").
+ */
+export function dueDatesByCategory(items: UpcomingBill[]): Partial<Record<"Needs" | "Wants" | "Savings", { last: string; oneDay: boolean }>> {
+  const out: Partial<Record<"Needs" | "Wants" | "Savings", { last: string; oneDay: boolean }>> = {};
+  for (const b of items) {
+    const cat = b.category === "Needs" || b.category === "Savings" ? b.category : "Wants";
+    const seen = out[cat];
+    if (!seen) out[cat] = { last: b.date, oneDay: true };
+    else out[cat] = { last: b.date > seen.last ? b.date : seen.last, oneDay: seen.oneDay && b.date === seen.last };
+  }
+  return out;
+}
+
+/**
+ * The headline figure: what can be spent before payday. What's still to save is
+ * kept apart, so spending the headline still saves what was planned, and the
+ * per-day figure is simply the headline divided by the days left. Never below
+ * zero because of savings; below zero only when spending or bills already went
+ * past the pay.
+ */
+export function spendable(safe: number, toSave: number): { amount: number; forSavings: number } {
+  if (safe <= 0) return { amount: safe, forSavings: 0 };
+  const forSavings = Math.min(toSave, safe);
+  return { amount: Math.round((safe - forSavings) * 100) / 100, forSavings };
 }
 
 /**

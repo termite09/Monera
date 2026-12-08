@@ -75,6 +75,9 @@
 
 
 html {
+  /* Room for the scrollbar is always kept, so pages don't jump sideways when
+     one is short enough to lose it (or a dialog locks scrolling). */
+  scrollbar-gutter: stable;
   scroll-behavior: smooth;
   -webkit-text-size-adjust: 100%;
 }

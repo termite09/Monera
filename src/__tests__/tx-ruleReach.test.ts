@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { ruleReach, withRuleFor } from "@/lib/ruleChanges";
+import { ruleKeywordFor, ruleNameFor, ruleReach, withRuleFor } from "@/lib/ruleChanges";
 import { applyCategorizationRules } from "@/lib/categorizer";
 import type { Category, CategoryRule, Transaction } from "@/types";
 
@@ -38,5 +38,19 @@ describe("how many other transactions a rule would decide", () => {
   it("counts several names at once, and none without a keyword", () => {
     expect(ruleReach(shown, rules, ["carrefour", "lidl"], ["a"])).toBe(3);
     expect(ruleReach(shown, rules, [], [])).toBe(0);
+  });
+});
+
+describe("a rule's name as shown", () => {
+  it("keeps the case the transaction writes it in", () => {
+    const description = "Φούρνοι Ζορπάς 1234 Λευκωσία";
+    const keyword = ruleKeywordFor(description)!;
+    expect(keyword).toBe("φούρνοι ζορπάς");
+    expect(ruleNameFor(description, keyword)).toBe("Φούρνοι Ζορπάς");
+    expect(ruleNameFor("LIDL • 42", "lidl")).toBe("LIDL");
+  });
+
+  it("falls back to the keyword when they don't line up", () => {
+    expect(ruleNameFor("Something else", "lidl")).toBe("lidl");
   });
 });

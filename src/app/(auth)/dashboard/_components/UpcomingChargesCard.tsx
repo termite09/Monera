@@ -79,7 +79,7 @@ export function UpcomingChargesCard({ charges, periodTiming, today, paydayLabel 
               ~ = estimated.{" "}
               <button
                 type="button"
-                className="underline underline-offset-2 hover:text-foreground transition-colors rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="tap-area underline underline-offset-2 hover:text-foreground transition-colors rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 onClick={() => router.push("/settings?tab=bills")}
               >
                 Add it as a bill

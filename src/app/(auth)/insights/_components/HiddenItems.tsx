@@ -8,10 +8,12 @@ import { cn } from "@/lib/utils";
  * "Hidden (2)": opens the list of what's been hidden, each with its own Show,
  * so bringing one back doesn't bring back everything.
  */
-export function HiddenItems({ names, note, onShow, onShowAll, onAfterShow, className }: {
+export function HiddenItems({ names, note, hint, onShow, onShowAll, onAfterShow, className }: {
   names: string[];
   /** What hiding does and doesn't change, for this list. */
   note: string;
+  /** The key fact in a few words, shown beside the button while it's closed. */
+  hint?: string;
   onShow: (name: string) => void;
   onShowAll: () => void;
   /** Showing removes the focused button (or this whole list), so focus moves here. */
@@ -32,6 +34,7 @@ export function HiddenItems({ names, note, onShow, onShowAll, onAfterShow, class
         Hidden ({names.length})
         <ChevronDown size={12} aria-hidden className={cn("transition-transform duration-200", open && "rotate-180")} />
       </button>
+      {hint && !open && <span className="text-xs text-muted-foreground"> · {hint}</span>}
       {open && (
         <div className="mt-2 rounded-lg bg-secondary/50 px-3 py-2">
           <p className="text-xs text-muted-foreground">{note}</p>

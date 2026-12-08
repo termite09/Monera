@@ -1,15 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { billsByCategory, cardFigures, firstStatementDay, hasNoStatement, partialCoverage, periodBills, stillToSave } from "@/app/(auth)/dashboard/figures";
-import type { PeriodSummary, Transaction } from "@/types";
+import { billsByCategory, cardFigures, dueDatesByCategory, firstStatementDay, hasNoStatement, partialCoverage, spendable, stillToSave } from "@/app/(auth)/dashboard/figures";
+import type { PeriodSummary } from "@/types";
 import type { UpcomingBill } from "@/lib/safeToSpend";
 
 const MAY = { from: "2026-05-01", to: "2026-05-31" };
 const summary: PeriodSummary = { income: 2100, totalExpenses: 900, needs: 500, wants: 300, savings: 100, remaining: 1200 };
-
-let seq = 0;
-function tx(p: Partial<Transaction> & { amount: number; date: string }): Transaction {
-  return { id: `t${seq++}`, description: "x", currency: "EUR", category: "Needs", source: "recurring", categorySource: "auto", excluded: false, type: "expense", ...p };
-}
 
 describe("firstStatementDay", () => {
   it("takes the oldest statement row or coverage start, ignoring bills", () => {
@@ -54,16 +49,16 @@ describe("billsByCategory", () => {
   });
 });
 
-describe("periodBills", () => {
-  it("lists an upcoming period's bills in date order, leaving out excluded ones and income", () => {
-    const list = periodBills([
-      tx({ amount: 50, date: "2026-05-25", description: "Phone" }),
-      tx({ amount: 800, date: "2026-05-20", description: "Rent" }),
-      tx({ amount: 9, date: "2026-05-21", excluded: true }),
-      tx({ amount: 2000, date: "2026-05-01", type: "income" }),
-      tx({ amount: 30, date: "2026-06-01" }),
-    ], MAY);
-    expect(list.map((b) => b.name)).toEqual(["Rent", "Phone"]);
+describe("spendable", () => {
+  it("keeps what's still to save apart from the headline", () => {
+    expect(spendable(982.13, 270)).toEqual({ amount: 712.13, forSavings: 270 });
+    expect(spendable(982.13, 0)).toEqual({ amount: 982.13, forSavings: 0 });
+  });
+  it("never goes below zero because of savings", () => {
+    expect(spendable(100, 270)).toEqual({ amount: 0, forSavings: 100 });
+  });
+  it("stays negative when spending or bills already went past the pay", () => {
+    expect(spendable(-50, 270)).toEqual({ amount: -50, forSavings: 0 });
   });
 });
 
@@ -88,5 +83,13 @@ describe("cardFigures", () => {
   });
   it("dashes spending and saving in a period that hasn't started", () => {
     expect(cardFigures({ timing: "future", noStatement: false, summary })).toEqual({ income: 2100, spent: null, saved: null });
+  });
+});
+
+describe("dueDatesByCategory", () => {
+  const bill = (category: UpcomingBill["category"], date: string): UpcomingBill => ({ name: "b", amount: 10, date, source: "recurring", category });
+  it("gives each category its last due date, and whether they all fall that day", () => {
+    const due = dueDatesByCategory([bill("Savings", "2026-05-11"), bill("Fun" as UpcomingBill["category"], "2026-05-15"), bill("Wants", "2026-05-11"), bill("Savings", "2026-05-11")]);
+    expect(due).toEqual({ Savings: { last: "2026-05-11", oneDay: true }, Wants: { last: "2026-05-15", oneDay: false } });
   });
 });

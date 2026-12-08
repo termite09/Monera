@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { compareBy, csvText, inList, listTotals, matchesSearch, searchElsewhere } from "@/app/(auth)/transactions/listState";
+import { compareBy, csvText, firstSortDir, initialFilters, inList, listTotals, matchesSearch, searchElsewhere } from "@/app/(auth)/transactions/listState";
 import type { Transaction } from "@/types";
 
 const tx = (over: Partial<Transaction>): Transaction => ({
@@ -108,5 +108,27 @@ describe("sorting by name", () => {
   it("goes by the name as shown, not the raw text", () => {
     const rows = [tx({ description: "Wolt" }), tx({ description: "•  Apple" }), tx({ description: "Lidl" })];
     expect([...rows].sort(compareBy.description).map((t) => t.description)).toEqual(["•  Apple", "Lidl", "Wolt"]);
+  });
+});
+
+describe("the first click on a column", () => {
+  it("puts the newest dates and the largest amounts first, names A to Z", () => {
+    expect(firstSortDir("date")).toBe("desc");
+    expect(firstSortDir("amount")).toBe("desc");
+    expect(firstSortDir("description")).toBe("asc");
+    expect(firstSortDir("category")).toBe("asc");
+  });
+});
+
+describe("opening the list at a statement's dates", () => {
+  it("shows everything in those dates: every list, every category, no search", () => {
+    const f = initialFilters(null, { from: "2026-11-01", to: "2026-12-06" });
+    expect(f).toMatchObject({ rangeMode: "custom", customFrom: "2026-11-01", customTo: "2026-12-06", listType: "all", category: "All", search: "" });
+  });
+
+  it("ignores dates that aren't a real range", () => {
+    expect(initialFilters(null, { from: "2026-12-06", to: "2026-11-01" }).rangeMode).toBe("period");
+    expect(initialFilters(null, { from: "yesterday", to: "2026-11-01" }).rangeMode).toBe("period");
+    expect(initialFilters(null, { from: null, to: null }).rangeMode).toBe("period");
   });
 });

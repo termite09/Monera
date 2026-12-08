@@ -2,11 +2,14 @@
 
 import { useRef, useState } from "react";
 import { ArrowDown, ArrowUp, ChevronDown } from "lucide-react";
-import { formatCurrency, formatDate, cleanDescription } from "@/lib/format";
+import { formatCurrency } from "@/lib/format";
 import { cn, roundMoney } from "@/lib/utils";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { MerchantGroup } from "@/lib/insights";
+import { getCategorySwatchClass } from "@/lib/categories";
+import type { Category } from "@/types";
 import { HiddenItems } from "../_components/HiddenItems";
+import { ChargeList } from "../_components/ChargeList";
 
 interface Props {
   /** Any spending at all this period (before hiding merchants). */
@@ -35,6 +38,15 @@ interface Props {
 
 /** Hiding a place only tidies this list. */
 const HIDDEN_NOTE = "Hidden from this list only. They still count in your spending totals.";
+
+/** Where most of a place's money went (Needs or Wants), so its bar wears that colour. */
+function mainCategory(m: MerchantGroup): Category {
+  const by = new Map<Category, number>();
+  for (const t of m.transactions) if (t.type === "expense") by.set(t.category, (by.get(t.category) ?? 0) + t.amount);
+  let best: Category = "Uncategorized";
+  for (const [cat, sum] of by) if (sum > (by.get(best) ?? 0)) best = cat;
+  return best;
+}
 
 const TOP_N = 5;
 const TXS_SHOWN = 20;
@@ -66,12 +78,21 @@ export function MerchantsTab({ hasSpending, periodSpending, rowsTotal, otherRefu
   // Each bar is the place's share of the period's spending, so the top five
   // don't all look full when they cost about the same.
   const barBase = Math.max(rowsTotal, ...merchants.map((m) => m.total), 0.01);
+  // A key for the bar colours: only the categories the bars use.
+  const KEY: { cat: Category; label: string }[] = [
+    { cat: "Needs", label: "Needs" },
+    { cat: "Wants", label: "Wants" },
+    { cat: "Savings", label: "Savings" },
+    { cat: "Uncategorized", label: "Not sorted" },
+  ];
+  const usedCats = new Set(merchants.map(mainCategory));
+  const barKey = KEY.filter((k) => usedCats.has(k.cat));
   const visible = showAllMerchants ? merchants : merchants.slice(0, TOP_N);
   const diff = roundMoney(periodSpending - prevSpending);
   const lastPeriod = comparedToSamePoint ? "this time last period" : "last period";
 
   return (
-    <Card>
+    <Card className="max-w-3xl">
       <CardHeader className="pb-2 pt-4 px-4">
         <CardTitle className="text-lg font-semibold text-foreground">
           <h2 ref={headingRef} tabIndex={-1} className="focus-visible:outline-none">Where your money went</h2>
@@ -103,18 +124,20 @@ export function MerchantsTab({ hasSpending, periodSpending, rowsTotal, otherRefu
             </>
           )}
         </p>
-        <HiddenItems
-          names={hiddenNames}
-          note={HIDDEN_NOTE}
-          onShow={onShow}
-          onShowAll={onShowAll}
-          onAfterShow={() => headingRef.current?.focus()}
-          className="mt-1"
-        />
+        {barKey.length > 0 && (
+          <p className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1.5">
+            {barKey.map((k) => (
+              <span key={k.cat} className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <span className={cn("inline-block size-2.5 rounded-sm", k.cat === "Uncategorized" ? "bg-chart-bar" : getCategorySwatchClass(k.cat))} aria-hidden /> {k.label}
+              </span>
+            ))}
+          </p>
+        )}
       </CardHeader>
+      {/* Capped, so on a wide screen each name stays near its amount. */}
       <CardContent className="px-0 pb-2">
         {merchants.length === 0 ? (
-          <p className="text-sm text-muted-foreground px-4 py-2">Every place is hidden. Use Hidden above to bring them back.</p>
+          <p className="text-sm text-muted-foreground px-4 py-2">Every merchant is hidden. Use Hidden below to bring them back.</p>
         ) : (
           <ul>
             {visible.map((m) => {
@@ -150,49 +173,40 @@ export function MerchantsTab({ hasSpending, periodSpending, rowsTotal, otherRefu
                       </span>
                       <span className="block h-1.5 rounded-full bg-secondary overflow-hidden" aria-hidden>
                         <span
-                          className="block h-full rounded-full motion-safe:transition-[width] motion-safe:duration-500 bg-chart-bar"
+                          className={cn("block h-full rounded-full motion-safe:transition-[width] motion-safe:duration-500", mainCategory(m) === "Uncategorized" ? "bg-chart-bar" : getCategorySwatchClass(mainCategory(m)))}
                           style={{ width: `${Math.min(100, (m.total / barBase) * 100)}%` }}
                         />
                       </span>
                     </button>
                   {isOpen && (
-                    <div className="mx-4 mb-3 rounded-lg bg-secondary/50">
-                      <ul className="divide-y divide-border">
-                        {shown.map((tx) => (
-                          <li key={tx.id} className="flex items-center gap-2 px-3 py-2.5">
-                            <div className="flex-1 min-w-0">
-                              <p className="text-xs text-muted-foreground">{formatDate(tx.date)}</p>
-                              <p className="text-sm text-foreground wrap-break-word">{cleanDescription(tx.description)}</p>
-                            </div>
-                            {/* Money back is shown as +, so the rows add up to the place's figure. */}
-                            <span className="text-sm tabular-nums font-mono text-foreground shrink-0 w-20 text-right">
-                              {tx.type === "income" ? "+" : ""}{formatCurrency(tx.amount)}
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-                      {shown.length < m.transactions.length && (
-                        <button
-                          type="button"
-                          onClick={() => setShowAllFor((prev) => new Set([...prev, m.key]))}
-                          className="w-full py-2.5 text-xs text-primary font-medium text-center border-t border-border hover:bg-secondary transition-colors rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        >
-                          Show all {m.transactions.length} transactions
-                        </button>
-                      )}
-                      {/* Hiding lives with the place it hides, not on every row. */}
-                      <div className="flex items-center justify-between gap-3 px-3 py-1 border-t border-border">
-                        <span className="text-xs text-muted-foreground">Still counts in your totals</span>
-                        <button
-                          type="button"
-                          onClick={() => hide(m.name)}
-                          className="tap-area shrink-0 py-2 text-xs font-medium text-foreground underline underline-offset-2 hover:text-primary transition-colors"
-                          aria-label={`Hide from this list: ${m.name}. It still counts in your spending totals.`}
-                        >
-                          Hide from this list
-                        </button>
-                      </div>
-                    </div>
+                    <ChargeList
+                      charges={shown}
+                      footer={
+                        <>
+                          {shown.length < m.transactions.length && (
+                            <button
+                              type="button"
+                              onClick={() => setShowAllFor((prev) => new Set([...prev, m.key]))}
+                              className="w-full py-2.5 text-xs text-primary font-medium text-center border-t border-border hover:bg-secondary transition-colors rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            >
+                              Show all {m.transactions.length} transactions
+                            </button>
+                          )}
+                          {/* Hiding lives with the place it hides, not on every row. */}
+                          <div className="flex items-center justify-between gap-3 px-3 py-1 border-t border-border">
+                            <span className="text-xs text-muted-foreground">Still counts in your totals</span>
+                            <button
+                              type="button"
+                              onClick={() => hide(m.name)}
+                              className="tap-area shrink-0 py-2 text-xs font-medium text-foreground underline underline-offset-2 hover:text-primary transition-colors"
+                              aria-label={`Hide from this list: ${m.name}. It still counts in your spending totals.`}
+                            >
+                              Hide from this list
+                            </button>
+                          </div>
+                        </>
+                      }
+                    />
                   )}
                 </li>
               );
@@ -205,9 +219,19 @@ export function MerchantsTab({ hasSpending, periodSpending, rowsTotal, otherRefu
             onClick={() => setShowAllMerchants((v) => !v)}
             className="w-full py-3 text-sm text-primary font-medium hover:bg-secondary/50 transition-colors rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            {showAllMerchants ? `Show top ${TOP_N} only` : `Show all ${merchants.length} places`}
+            {showAllMerchants ? `Show top ${TOP_N} only` : `Show all ${merchants.length} merchants`}
           </button>
         )}
+        {/* Below the list, so opening it never pushes the places off screen. */}
+        <HiddenItems
+          names={hiddenNames}
+          note={HIDDEN_NOTE}
+          onShow={onShow}
+          onShowAll={onShowAll}
+          onAfterShow={() => headingRef.current?.focus()}
+          hint="still in your totals"
+          className="px-4 pt-1 pb-2"
+        />
       </CardContent>
     </Card>
   );

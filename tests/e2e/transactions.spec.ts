@@ -2,7 +2,8 @@ import { readFile } from "node:fs/promises";
 import { test, expect, type Page } from "./support/fixtures";
 import { account, manualTransaction, revolutCsv, STATEMENT_CSV } from "./support/data";
 
-const summary = (page: Page) => page.getByText(/\d+ transactions? · /);
+// The list's figure line: "Spent €187.99 · 4 transactions · …".
+const summary = (page: Page) => page.locator("p").filter({ hasText: /^(Spent|Received|Saved|In minus out) \S+( after \S+ in refunds)? · \d+ transactions?/ });
 
 async function open(page: Page) {
   await page.goto("/transactions");
@@ -18,7 +19,7 @@ test.describe("transactions list", () => {
 
   test("shows this pay period's spending, with bills still to come marked", async ({ page }) => {
     // Rent (20 Jun) is listed but not counted until it happens.
-    await expect(summary(page)).toHaveText("4 transactions · 1 upcoming · Spent €187.99");
+    await expect(summary(page)).toHaveText("Spent €187.99 · 4 transactions · 1 upcoming, not counted yet");
     for (const name of ["Zara", "Wolt", "Netflix", "Lidl", "Rent"]) {
       await expect(page.getByText(name, { exact: true })).toBeVisible();
     }
@@ -32,34 +33,38 @@ test.describe("transactions list", () => {
     await page.getByRole("region", { name: "Selected transactions" }).getByRole("button", { name: "Leave out" }).click();
     await expect.poll(() => drive.appFile<string[]>("excludedTransactions").filter((id) => !id.startsWith("all:")).length).toBe(1);
     await page.goto("/dashboard");
-    // €1,012.01 + the €800 rent no longer due.
-    await expect(page.getByRole("button", { name: "Safe to spend: €1,812.01. Show details" })).toBeVisible();
+    // €612.01 + the €800 rent no longer due.
+    await expect(page.getByRole("button", { name: "Safe to spend: €1,412.01. Show details" })).toBeVisible();
   });
 
   test("searches descriptions, with / as a shortcut", async ({ page }) => {
     await page.locator("body").press("/");
     await expect(page.getByRole("searchbox", { name: "Search transactions" })).toBeFocused();
     await page.keyboard.type("wolt");
-    await expect(summary(page)).toHaveText("1 transaction · Spent €25.00");
+    await expect(summary(page)).toHaveText("Spent €25.00 · 1 transaction");
     await page.getByRole("button", { name: "Clear search" }).click();
-    await expect(summary(page)).toHaveText("4 transactions · 1 upcoming · Spent €187.99");
+    await expect(summary(page)).toHaveText("Spent €187.99 · 4 transactions · 1 upcoming, not counted yet");
   });
 
   test("switches between expenses, income and everything", async ({ page }) => {
     await page.getByRole("radio", { name: "Income" }).click();
-    await expect(summary(page)).toHaveText("1 transaction · Received €2,000.00");
+    await expect(summary(page)).toHaveText("Received €2,000.00 · 1 transaction");
     await expect(page.getByText("Salary ACME Ltd")).toBeVisible();
 
     await page.getByRole("radio", { name: "All" }).click();
-    await expect(summary(page)).toHaveText("5 transactions · 1 upcoming · Net €1,812.01");
+    await expect(summary(page)).toHaveText("In minus out €1,812.01 · 5 transactions · 1 upcoming, not counted yet");
+    // Pay says what it is in the category column.
+    await expect(page.getByRole("row").filter({ hasText: "Salary ACME Ltd" })).toContainText("Income");
 
     await page.getByRole("radio", { name: "Savings" }).click();
-    await expect(summary(page)).toHaveText("0 transactions · Saved €0.00");
+    // Nothing to sum: no "0 transactions · Saved €0.00", just the empty list.
+    await expect(summary(page)).toHaveCount(0);
+    await expect(page.getByText("No transactions found")).toBeVisible();
   });
 
   test("filters by category", async ({ page }) => {
     await page.getByRole("combobox", { name: "Filter by category" }).selectOption("Needs");
-    await expect(summary(page)).toHaveText("1 transaction · 1 upcoming · Spent €50.00");
+    await expect(summary(page)).toHaveText("Spent €50.00 · 1 transaction · 1 upcoming, not counted yet");
     await expect(page.getByText("Lidl", { exact: true })).toBeVisible();
     await expect(page.getByText("Zara", { exact: true })).toHaveCount(0);
   });
@@ -71,23 +76,24 @@ test.describe("transactions list", () => {
     await page.getByRole("textbox", { name: "From date" }).fill("2026-05-01");
     await expect(page.getByText("1 May – 30 Jun")).toBeVisible();
     // May adds Lidl 40, Netflix 12.99, Wolt 20 and May's rent 800.
-    await expect(summary(page)).toHaveText("8 transactions · 1 upcoming · Spent €1,060.98");
+    await expect(summary(page)).toHaveText("Spent €1,060.98 · 8 transactions · 1 upcoming, not counted yet");
   });
 
   test("sorts by amount both ways", async ({ page }) => {
     // Read from the amounts column: bill rows (Rent) have no tick box.
     const firstAmount = () => page.getByText(/^[−+]€[\d,.]+$/).first();
     await page.getByRole("button", { name: /^Sort by amount/ }).click();
-    await expect(firstAmount()).toHaveText("−€12.99");
-    await page.getByRole("button", { name: /^Sort by amount/ }).click();
+    // Largest first on the first click: that's what people sort by amount for.
     await expect(firstAmount()).toHaveText("−€800.00");
+    await page.getByRole("button", { name: /^Sort by amount/ }).click();
+    await expect(firstAmount()).toHaveText("−€12.99");
   });
 
   test("moves one transaction to another category, with undo", async ({ page, drive }) => {
     await page.getByRole("button", { name: "Category of Wolt: Wants. Change" }).click();
     const dialog = page.getByRole("dialog", { name: "Move Wolt to…" });
     // Just this one: no rule.
-    await dialog.getByRole("checkbox", { name: /Do the same for every “wolt”/ }).uncheck();
+    await dialog.getByRole("checkbox", { name: /Do the same for every “Wolt”/ }).uncheck();
     await dialog.getByRole("button", { name: /^Needs/ }).click();
     await expect(page.getByRole("button", { name: "Category of Wolt: Needs. Change" })).toBeVisible();
     await expect(page.getByText("Moved Wolt to Needs")).toBeVisible();
@@ -124,11 +130,11 @@ test.describe("transactions list", () => {
   test("leaving a transaction out removes it from the total, and undo counts it again", async ({ page, drive }) => {
     await page.getByRole("checkbox", { name: "Select Zara, −€100.00" }).click();
     await page.getByRole("region", { name: "Selected transactions" }).getByRole("button", { name: "Leave out" }).click();
-    await expect(summary(page)).toHaveText("4 transactions · 1 upcoming · Spent €87.99");
+    await expect(summary(page)).toHaveText("Spent €87.99 · 4 transactions · 1 upcoming, not counted yet");
     await expect.poll(() => drive.appFile<string[]>("excludedTransactions").filter((id) => !id.startsWith("all:")).length).toBe(1);
 
     await page.getByRole("button", { name: "Undo" }).click();
-    await expect(summary(page)).toHaveText("4 transactions · 1 upcoming · Spent €187.99");
+    await expect(summary(page)).toHaveText("Spent €187.99 · 4 transactions · 1 upcoming, not counted yet");
     await expect.poll(() => drive.appFile<string[]>("excludedTransactions").filter((id) => !id.startsWith("all:")).length).toBe(0);
   });
 
@@ -156,7 +162,7 @@ test.describe("transactions list", () => {
     await expect(dialog).toBeHidden();
 
     await expect(page.getByText("Coffee", { exact: true })).toBeVisible();
-    await expect(summary(page)).toHaveText("5 transactions · 1 upcoming · Spent €191.49");
+    await expect(summary(page)).toHaveText("Spent €191.49 · 5 transactions · 1 upcoming, not counted yet");
     await expect.poll(() => drive.appFile<{ description: string }[]>("manualTransactions")).toEqual([
       expect.objectContaining({ description: "Coffee", amount: 3.5, date: "2026-06-15", currency: "EUR", category: "Wants" }),
     ]);
@@ -189,9 +195,9 @@ test.describe("transactions list", () => {
   test("moving one transaction can make a rule, so every one with that name follows", async ({ page, drive }) => {
     await page.getByRole("button", { name: "Category of Wolt: Wants. Change" }).first().click();
     const dialog = page.getByRole("dialog", { name: "Move Wolt to…" });
-    await expect(dialog.getByRole("checkbox", { name: /Do the same for every “wolt”/ })).toBeChecked();
+    await expect(dialog.getByRole("checkbox", { name: /Do the same for every “Wolt”/ })).toBeChecked();
     await dialog.getByRole("button", { name: /^Needs/ }).click();
-    await expect(page.getByText("Moved Wolt to Needs, and every “wolt” (past and future)")).toBeVisible();
+    await expect(page.getByText("Moved Wolt to Needs, and every “Wolt” (past and future)")).toBeVisible();
     // Every Wolt follows, not just the one tapped.
     await expect(page.getByRole("button", { name: "Category of Wolt: Wants. Change" })).toHaveCount(0);
     await expect.poll(() => drive.appFile<{ rules: { keyword: string; category: string }[] }>("categoryRules").rules[0]).toEqual({ keyword: "wolt", category: "Needs", spendingOnly: true });
@@ -224,7 +230,12 @@ test.describe("transactions list", () => {
     await page.getByRole("checkbox", { name: /^Select Wolt/ }).first().click();
     await page.getByRole("region", { name: "Selected transactions" }).getByRole("button", { name: /Move to/ }).click();
     const dialog = page.getByRole("dialog", { name: "Move 2 to…" });
-    await expect(dialog.getByRole("checkbox", { name: /Do the same for every “zara” and “wolt”/ })).toBeChecked();
+    // Several rows: the rule starts unticked, as it can re-file many others.
+    const rule = dialog.getByRole("checkbox", { name: /Do the same for every “Zara” and “Wolt”/ });
+    await expect(rule).not.toBeChecked();
+    // The rule says how many others it would also move (May's Wolt).
+    await expect(dialog.getByText("Also applies to 1 other transaction, and future ones.", { exact: false })).toBeVisible();
+    await rule.check();
     await dialog.getByRole("button", { name: /^Needs/ }).click();
     await expect.poll(() => drive.appFile<{ rules: { keyword: string }[] }>("categoryRules").rules.map((r) => r.keyword).sort()).toEqual(["lidl", "wolt", "zara"]);
     await expect.poll(() => drive.appFile<Record<string, string>>("categoryOverrides")).toEqual({});
@@ -249,12 +260,12 @@ test.describe("transactions list", () => {
     await page.getByRole("checkbox", { name: "Select Wolt, −€25.00" }).click();
     await bar.getByRole("button", { name: "Leave out" }).click();
     await expect.poll(leftOut).toBe(2);
-    await expect(summary(page)).toHaveText("4 transactions · 1 upcoming · Spent €62.99");
+    await expect(summary(page)).toHaveText("Spent €62.99 · 4 transactions · 1 upcoming, not counted yet");
 
     await page.locator("[data-sonner-toast]").filter({ hasText: "Left out 2 transactions" }).getByRole("button", { name: "Undo" }).click();
     // Wolt counts again; Zara stays left out, as it was before.
     await expect.poll(leftOut).toBe(1);
-    await expect(summary(page)).toHaveText("4 transactions · 1 upcoming · Spent €87.99");
+    await expect(summary(page)).toHaveText("Spent €87.99 · 4 transactions · 1 upcoming, not counted yet");
   });
 
   test("undoing Count again on a mixed selection leaves out only what was left out", async ({ page, drive }) => {
@@ -271,7 +282,7 @@ test.describe("transactions list", () => {
 
     await page.locator("[data-sonner-toast]").filter({ hasText: "Counted 2 transactions again" }).getByRole("button", { name: "Undo" }).click();
     await expect.poll(leftOut).toBe(1);
-    await expect(summary(page)).toHaveText("4 transactions · 1 upcoming · Spent €87.99");
+    await expect(summary(page)).toHaveText("Spent €87.99 · 4 transactions · 1 upcoming, not counted yet");
   });
 
   test("a rule's reach counts the other transactions it would decide", async ({ page }) => {
@@ -386,18 +397,49 @@ test.describe("transactions list", () => {
 
   test("a search that found something can be widened to every date", async ({ page }) => {
     await page.getByRole("searchbox", { name: "Search transactions" }).fill("netflix");
-    await expect(summary(page)).toHaveText("1 transaction · Spent €12.99");
+    await expect(summary(page)).toHaveText("Spent €12.99 · 1 transaction");
     await page.getByRole("button", { name: "Search all dates" }).click();
     // March to June.
-    await expect(summary(page)).toHaveText("4 transactions · Spent €51.96");
+    await expect(summary(page)).toHaveText("Spent €51.96 · 4 transactions");
     // Already every date: not offered again.
     await expect(page.getByRole("button", { name: "Search all dates" })).toHaveCount(0);
+    // The top bar and the date toggle both say so.
+    await expect(page.locator("header").getByText("All dates", { exact: true })).toBeVisible();
+    await expect(page.getByRole("radio", { name: "All dates" })).toBeChecked();
+
+    // It's part of the search: clearing it goes back to the pay period, arrows and all.
+    await page.getByRole("button", { name: "Clear search" }).click();
+    await expect(summary(page)).toHaveText("Spent €187.99 · 4 transactions · 1 upcoming, not counted yet");
+    await expect(page.getByRole("button", { name: "Previous pay period" })).toBeVisible();
+    // And Custom starts from that period, not from every date.
+    await page.getByRole("radio", { name: "Custom" }).click();
+    await expect(page.getByRole("textbox", { name: "From date" })).toHaveValue("2026-06-01");
+  });
+
+  test("typing a search keeps the date range in place", async ({ page }) => {
+    const range = page.getByRole("radiogroup", { name: "Date range" });
+    const before = await range.boundingBox();
+    await page.getByRole("searchbox", { name: "Search transactions" }).fill("wolt");
+    await expect(range).toBeVisible();
+    expect(await range.boundingBox()).toEqual(before);
+  });
+
+  test("a single row's Move remembers the rule choice; several rows start unticked", async ({ page }) => {
+    await page.getByRole("button", { name: "Category of Zara: Wants. Change" }).click();
+    let dialog = page.getByRole("dialog", { name: "Move Zara to…" });
+    await dialog.getByRole("checkbox", { name: /Do the same for every “Zara”/ }).uncheck();
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Category of Wolt: Wants. Change" }).click();
+    dialog = page.getByRole("dialog", { name: "Move Wolt to…" });
+    await expect(dialog.getByRole("checkbox", { name: /Do the same for every “Wolt”/ })).not.toBeChecked();
   });
 
   test("Search all dates isn't offered again once it has searched them all", async ({ page }) => {
     await page.getByRole("searchbox", { name: "Search transactions" }).fill("ikea");
     await page.getByRole("button", { name: "Search all dates" }).click();
     await expect(page.getByText(/No matches in 5 Mar – /)).toBeVisible();
+    // No "0 transactions · Spent €0.00" above an empty list.
+    await expect(summary(page)).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Search all dates" })).toHaveCount(0);
   });
 
@@ -405,7 +447,7 @@ test.describe("transactions list", () => {
     await page.getByRole("searchbox", { name: "Search transactions" }).fill("salary");
     await expect(page.getByText("No matches in Spending")).toBeVisible();
     await page.getByRole("button", { name: "Show 1 in Income" }).click();
-    await expect(summary(page)).toHaveText("1 transaction · Received €2,000.00");
+    await expect(summary(page)).toHaveText("Received €2,000.00 · 1 transaction");
   });
 
   test("a search with no matches says which dates it covered, and can search them all", async ({ page }) => {
@@ -413,7 +455,7 @@ test.describe("transactions list", () => {
     await page.getByRole("searchbox", { name: "Search transactions" }).fill("zara");
     await expect(page.getByText("No matches in 1 May – 31 May")).toBeVisible();
     await page.getByRole("button", { name: "Search all dates" }).click();
-    await expect(summary(page)).toHaveText("1 transaction · Spent €100.00");
+    await expect(summary(page)).toHaveText("Spent €100.00 · 1 transaction");
     await expect(page.getByText("Zara", { exact: true })).toBeVisible();
   });
 
@@ -516,7 +558,7 @@ test.describe("refunds", () => {
 
   test("the Spending total takes refunds off, matching the dashboard's Spent", async ({ page }) => {
     // June spending is €187.99; the €150 purchase and its refund cancel out.
-    await expect(page.getByText("€337.99 − €150.00 refunded")).toBeVisible();
+    await expect(page.getByText("after €150.00 in refunds")).toBeVisible();
     await expect(page.getByRole("checkbox", { name: "Select Gadget Store, +€150.00" })).toBeVisible();
     await page.goto("/dashboard");
     await expect(page.getByRole("button", { name: "Spent: €187.99. Show details" })).toBeVisible();

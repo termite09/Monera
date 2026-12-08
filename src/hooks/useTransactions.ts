@@ -155,7 +155,8 @@ async function loadTxData(accessToken: string, structure: DriveStructure): Promi
   // on purpose: adding that statement again brings its categories back.
   const fileSpans = Object.fromEntries(csvFiles.map((f, i): [string, FileSpan] => {
     const dates = parsed[i].transactions.map((t) => t.date).sort();
-    return [f.id, { coverage: parsed[i].coverage, first: dates[0] ?? null, last: dates[dates.length - 1] ?? null }];
+    const rows = parsed[i].transactions.map((t) => ({ id: t.id, matchKey: t.matchKey, currency: t.currency }));
+    return [f.id, { coverage: parsed[i].coverage, first: dates[0] ?? null, last: dates[dates.length - 1] ?? null, rows }];
   }));
   return { rawTxs, coverage: parsed.flatMap((p) => p.coverage), fileSpans, exchanges: parsed.flatMap((p) => p.exchanges), overrides, excludedIds };
 }

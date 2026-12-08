@@ -58,6 +58,17 @@ export function ruleKeywordFor(description: string): string | null {
 }
 
 /**
+ * The rule's words as the transaction writes them, for showing: "Φούρνοι
+ * Ζορπάς" rather than the lower-case keyword "φούρνοι ζορπάς". Falls back to
+ * the keyword when the two don't line up.
+ */
+export function ruleNameFor(description: string, keyword: string): string {
+  const words = description.replace(/•/g, "").split(/\s+/).filter(Boolean);
+  const name = words.slice(0, keyword.split(" ").length).join(" ");
+  return name.toLowerCase() === keyword ? name : keyword;
+}
+
+/**
  * How many of `transactions` (besides `except`, the rows being moved) rules for
  * `keywords` would decide, as the categorizer would apply them: statement rows
  * only, not ones pinned by the user's own choice, not pay or other money in

@@ -24,7 +24,7 @@ export function DrillDown({ sheet, onClose, dash, configuredIncome, dayPick, exp
   /** Closes the panel and opens another page. */
   goTo: (href: string) => void;
 }) {
-  const { budget, safeInfo, periodIncomeTxs, periodExpenseTxs, periodSavingsTxs, noStatement, dueBy, toSave, figures, timing } = dash;
+  const { budget, safeInfo, periodIncomeTxs, periodExpenseTxs, periodSavingsTxs, noStatement, dueBy, figures, timing } = dash;
   // The panels show the cards' own figures, so the two never disagree.
   const noneLabel = timing === "future" ? "This pay period hasn't started yet" : undefined;
   const { summary, budgetAllocations, uncategorizedExpense } = budget;
@@ -45,6 +45,7 @@ export function DrillDown({ sheet, onClose, dash, configuredIncome, dayPick, exp
           configuredIncome={configuredIncome}
           periodIncomeTxs={periodIncomeTxs}
           onManage={() => goTo("/transactions")}
+          onSettings={(tab) => goTo(`/settings?tab=${tab}`)}
         />
       )}
       {sheet === "expenses" && (
@@ -75,7 +76,7 @@ export function DrillDown({ sheet, onClose, dash, configuredIncome, dayPick, exp
           onReview={() => goTo("/transactions")}
         />
       )}
-      {sheet === "safe" && <SafeToSpendSheet safeInfo={safeInfo} toSave={toSave} />}
+      {sheet === "safe" && <SafeToSpendSheet safeInfo={safeInfo} spend={dash.spend} incomeEstimated={budget.salaryBasis > 0 && !budget.salaryFromStatement} />}
       {sheet === "weekday" && dayPick && (
         <WeekdaySheet
           point={dayPick.point}

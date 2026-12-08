@@ -13,9 +13,11 @@ import { useToday } from "@/hooks/useToday";
 import { latestStatementDay } from "@/lib/coverage";
 import {
   buildPeriodInsights, detectSubscriptions, firstStatementDay, groupByMerchant, hiddenSubscriptionNames, isHiddenName, isRefund,
-  periodComparison, withoutBills, withoutHidden, yearDataStart, yearOfPayPeriod,
+  isStopped, periodComparison, withoutBills, withoutHidden, yearDataStart, yearOfPayPeriod, yearRange,
 } from "@/lib/insights";
-import { addMonths, getPeriodKey, getPeriodRange, inRange, parseDateStr, toDateStr } from "@/lib/periods";
+import { billsStillToCome } from "@/lib/safeToSpend";
+import { billsByCategory } from "../dashboard/figures";
+import { addMonths, getPeriodKey, getPeriodRange, inRange, parseDateStr } from "@/lib/periods";
 import { addOnce, roundMoney } from "@/lib/utils";
 import { Segmented, TabPanel } from "@/components/ui/segmented";
 
@@ -45,7 +47,7 @@ const INSIGHTS_TABS: { value: InsightsTab; label: string }[] = [
 const isInsightsTab = (v: string | null): v is InsightsTab => INSIGHTS_TABS.some((t) => t.value === v);
 
 export default function InsightsPage() {
-  const { periodKey, setPeriodKey, transactions, bills, billsStart, coverage, settings, isLoading, txError, refetch, updateSettings } = useAppData();
+  const { periodKey, setPeriodKey, transactions, bills, billsStart, coverage, settings, settingsLoaded, isLoading, txError, refetch, updateSettings } = useAppData();
   const { paydayOfMonth } = settings;
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -76,21 +78,12 @@ export default function InsightsPage() {
     return [...transactions, ...bills(from, to)].filter((tx) => tx.date <= today);
   }, [transactions, bills, periodKey, paydayOfMonth, today]);
 
-  // The chosen year's pay periods, with their bills; only what has happened so far.
+  // The pay periods counting in the chosen year (each in the year most of it
+  // falls in), with their bills; only what has happened so far.
   const yearTxs = useMemo(() => {
-    const from = getPeriodRange(`${year}-01`, paydayOfMonth).from;
-    const to = getPeriodRange(`${year}-12`, paydayOfMonth).to;
+    const { from, to } = yearRange(year, paydayOfMonth);
     return [...transactions, ...bills(from, to)].filter((tx) => tx.date <= today);
   }, [transactions, bills, year, paydayOfMonth, today]);
-
-  // Spending bills still to come in the running pay period, for the Year chart's takeaway.
-  const dueThisPeriod = useMemo(() => {
-    const tomorrow = parseDateStr(today);
-    tomorrow.setDate(tomorrow.getDate() + 1);
-    const { to } = getPeriodRange(currentKey, paydayOfMonth);
-    const due = bills(toDateStr(tomorrow), to).filter((t) => !t.excluded && t.category !== "Savings");
-    return roundMoney(due.reduce((s, t) => s + t.amount, 0));
-  }, [bills, today, currentKey, paydayOfMonth]);
 
   // Every bill charged so far, for "paid since" on Subscriptions: charges the
   // statement also shows count too, since this is the bill's own history.
@@ -98,6 +91,19 @@ export default function InsightsPage() {
 
   const lastStatementDay = useMemo(() => latestStatementDay(transactions, coverage), [transactions, coverage]);
   const firstDay = useMemo(() => firstStatementDay(transactions, coverage), [transactions, coverage]);
+
+  // Still due by payday in the running period, for the Year chart's takeaway:
+  // worked out exactly as the dashboard's "due by payday" (bills, savings
+  // transfers and expected subscriptions), so the two screens agree.
+  // By category too, so the running bar can draw it in each one's colour.
+  const dueThisPeriod = useMemo(() => {
+    const range = getPeriodRange(currentKey, paydayOfMonth);
+    const subs = withoutHidden(detectSubscriptions(transactions), settings.excludedSubscriptions ?? [])
+      .filter((s) => !isStopped(s, lastStatementDay));
+    const { billsDue, billItems } = billsStillToCome([...transactions, ...bills(range.from, range.to)], subs, range, today);
+    const by = billsByCategory(billItems);
+    return { total: billsDue, needs: by.Needs, wants: by.Wants, savings: by.Savings };
+  }, [transactions, bills, currentKey, paydayOfMonth, settings.excludedSubscriptions, lastStatementDay, today]);
   // The first pay-period year with any data, so Previous year stops there.
   const firstYear = useMemo(() => {
     const first = transactions.reduce<string | null>((min, t) => (t.source !== "recurring" && (!min || t.date < min) ? t.date : min), firstDay);
@@ -179,12 +185,14 @@ export default function InsightsPage() {
         onPeriodChange={setPeriodKey}
         paydayOfMonth={paydayOfMonth}
         isLoading={isLoading}
+        periodReady={settingsLoaded}
         showPeriod={tab === "merchants"}
         // No stepping into years that haven't started: they could only show €0.00.
         yearNav={tab === "year" ? { year, onChange: setYear, min: firstYear, max: Math.max(Number(today.slice(0, 4)), yearOfPayPeriod(today, paydayOfMonth)) } : undefined}
       />
 
-      <div className="p-4 max-w-2xl mx-auto flex flex-col gap-4 pt-5 md:max-w-[1040px] md:mx-0 md:px-6 min-[100rem]:mx-auto">
+      {/* The same width as the dashboard, so the content edge stays put when switching pages. */}
+      <div className="p-4 max-w-2xl mx-auto flex flex-col gap-4 pt-5 md:max-w-[1040px] md:mx-0 md:px-6 xl:max-w-[1240px] min-[100rem]:max-w-[1440px] min-[100rem]:mx-auto">
         <h1 className="text-2xl font-semibold tracking-[-0.01em] text-foreground">Insights</h1>
 
         {txError && <ErrorState message={txError} onRetry={refetch} />}
@@ -196,7 +204,7 @@ export default function InsightsPage() {
           label="Insights sections"
           idPrefix="insights"
           className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-secondary"
-          itemClassName="h-10 rounded-md text-xs sm:text-sm"
+          itemClassName="min-h-11 rounded-md text-sm"
         />
 
         <TabPanel idPrefix="insights" value={tab} className="flex flex-col gap-4">

@@ -1,14 +1,17 @@
 import { SafeToSpend, billKind } from "@/lib/safeToSpend";
 import { SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { formatCurrency, formatShortDate } from "@/lib/format";
+import { Approx } from "./SheetTotal";
 
 interface Props {
   safeInfo: SafeToSpend;
-  /** What's still to save towards this period's Savings target (0 when met). */
-  toSave?: number;
+  /** The headline and what's kept apart for savings, as the Safe to spend card shows them. */
+  spend: { amount: number; forSavings: number };
+  /** The pay isn't in a statement yet: income is what the user said to expect. */
+  incomeEstimated?: boolean;
 }
 
-export function SafeToSpendSheet({ safeInfo, toSave = 0 }: Props) {
+export function SafeToSpendSheet({ safeInfo, spend, incomeEstimated = false }: Props) {
   return (
     <>
       <SheetHeader className="shrink-0 mb-0.5">
@@ -18,7 +21,7 @@ export function SafeToSpendSheet({ safeInfo, toSave = 0 }: Props) {
         <div className="bg-secondary/50 rounded-xl px-6 py-5 flex flex-col gap-2 font-mono text-sm">
           <div className="flex items-center justify-between">
             <span className="text-muted-foreground">Income</span>
-            <span className="text-foreground">{formatCurrency(safeInfo.income)}</span>
+            <span className="text-foreground">{incomeEstimated && <Approx />}{formatCurrency(safeInfo.income)}</span>
           </div>
           <div className="flex items-center justify-between">
             <span className="text-muted-foreground">Spent so far</span>
@@ -34,19 +37,20 @@ export function SafeToSpendSheet({ safeInfo, toSave = 0 }: Props) {
             <span className="text-muted-foreground">Bills still due</span>
             <span className="text-foreground">− {formatCurrency(safeInfo.billsDue)}</span>
           </div>
+          {/* What's still to save is kept apart, so spending the total still saves what was planned. */}
+          {spend.forSavings > 0 && (
+            <div className="flex items-center justify-between">
+              <span className="text-muted-foreground">Kept for savings</span>
+              <span className="text-foreground">− {formatCurrency(spend.forSavings)}</span>
+            </div>
+          )}
           <div className="border-t border-border pt-2 flex items-center justify-between font-semibold">
             <span>Safe to spend</span>
-            <span className={safeInfo.safe >= 0 ? "text-foreground" : "text-destructive"}>
-              {formatCurrency(safeInfo.safe)}
+            <span className={spend.amount >= 0 ? "text-foreground" : "text-destructive"}>
+              {spend.amount < 0 ? "−" : ""}{formatCurrency(Math.abs(spend.amount))}
             </span>
           </div>
         </div>
-        {/* The Savings target is a goal, not money held back: say so, so the two figures don't seem to disagree. */}
-        {toSave > 0 && safeInfo.safe > 0 && (
-          <p className="text-xs text-muted-foreground px-1">
-            Includes the {formatCurrency(Math.min(toSave, safeInfo.safe))} you still planned to save this period.
-          </p>
-        )}
 
         {safeInfo.billItems.length > 0 && (
           <div>
@@ -62,7 +66,7 @@ export function SafeToSpendSheet({ safeInfo, toSave = 0 }: Props) {
                   </div>
                   <span className="text-sm tabular-nums font-mono text-foreground shrink-0">
                     {/* Estimated, as the Upcoming bills card marks it. */}
-                    {b.estimated && <><span aria-hidden>~</span><span className="sr-only">about </span></>}
+                    {b.estimated && <Approx />}
                     {formatCurrency(b.amount)}
                   </span>
                 </div>
@@ -72,7 +76,7 @@ export function SafeToSpendSheet({ safeInfo, toSave = 0 }: Props) {
         )}
 
         <p className="text-xs text-muted-foreground">
-          Your pay, minus your spending so far, what you&apos;ve saved, and the bills still to come before payday.
+          Your pay, minus your spending so far, what you&apos;ve saved, the bills still to come before payday, and what&apos;s still to save.
         </p>
       </div>
     </>

@@ -36,6 +36,8 @@ import { Panel } from "@/components/ui/panel";
  * While `dirty`, leaving the page asks first: a link inside the app opens
  * "Leave without saving?", and closing or reloading the tab gets the
  * browser's own warning. So typed changes are never lost without a word.
+ * A button elsewhere on screen that leaves the page (the sidebar's Sign out)
+ * asks too: mark it with `data-leaves-page`.
  * Buttons that would lose them (switching period, replaying the guide) pass
  * their action as `pendingAction`, which runs only if the user chooses Leave.
  * The browser's Back button asks too: while dirty, a copy of this page sits on
@@ -49,6 +51,8 @@ export function LeaveGuard({ dirty, pendingAction = null, onSettle }: {
   const router = useRouter();
   const [leavingTo, setLeavingTo] = useState<string | null>(null);
   const [backRequested, setBackRequested] = useState(false);
+  // A `data-leaves-page` button that was stopped, pressed again if the user chooses Leave.
+  const [leavingVia, setLeavingVia] = useState<HTMLElement | null>(null);
   // A fresh visit to the page asks again.
   useEffect(() => { leaving = false; }, []);
 
@@ -79,7 +83,14 @@ export function LeaveGuard({ dirty, pendingAction = null, onSettle }: {
     };
     // Capture phase, so the link's own navigation never starts.
     const onClick = (e: MouseEvent) => {
-      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      if (leaving || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const button = (e.target as Element | null)?.closest?.("[data-leaves-page]") as HTMLElement | null;
+      if (button) {
+        e.preventDefault();
+        e.stopPropagation();
+        setLeavingVia(button);
+        return;
+      }
       const link = (e.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
       if (!link || link.target === "_blank" || link.hasAttribute("download")) return;
       const url = new URL(link.href, window.location.href);
@@ -97,10 +108,10 @@ export function LeaveGuard({ dirty, pendingAction = null, onSettle }: {
   }, [dirty]);
 
   return (
-    <Panel open={leavingTo !== null || pendingAction !== null || backRequested} onClose={() => { setLeavingTo(null); setBackRequested(false); onSettle?.(); }} title="Leave without saving?">
+    <Panel open={leavingTo !== null || leavingVia !== null || pendingAction !== null || backRequested} onClose={() => { setLeavingTo(null); setLeavingVia(null); setBackRequested(false); onSettle?.(); }} title="Leave without saving?">
       <p className="text-sm text-muted-foreground">Your changes haven&apos;t been saved.</p>
       <div className="flex gap-2 mt-6">
-        <Button type="button" variant="outline" className="flex-1" onClick={() => { setLeavingTo(null); setBackRequested(false); onSettle?.(); }}>Stay</Button>
+        <Button type="button" variant="outline" className="flex-1" onClick={() => { setLeavingTo(null); setLeavingVia(null); setBackRequested(false); onSettle?.(); }}>Stay</Button>
         <Button
           type="button"
           className="flex-1"
@@ -108,7 +119,9 @@ export function LeaveGuard({ dirty, pendingAction = null, onSettle }: {
             const to = leavingTo;
             const action = pendingAction;
             const back = backRequested;
+            const via = leavingVia;
             setLeavingTo(null);
+            setLeavingVia(null);
             setBackRequested(false);
             onSettle?.();
             if (back) {
@@ -116,7 +129,11 @@ export function LeaveGuard({ dirty, pendingAction = null, onSettle }: {
               leaving = true;
               window.history.go(-2);
             } else if (to) leavePage(router, to);
-            else action?.();
+            else if (via) {
+              // Press it again, this time without asking.
+              leaving = true;
+              via.click();
+            } else action?.();
           }}
         >
           Leave

@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { Check, Folder, X } from "lucide-react";
 import { GITHUB_URL } from "@/config/constants";
 import { Button } from "@/components/ui/button";
+import { SiteFooter } from "./_components/SiteFooter";
 
 
 // Single source of truth for the FAQ — rendered on the page AND emitted as
@@ -36,9 +37,33 @@ const FAQ = [
 const MONTH = [
   { when: "24 May · payday", title: "A new period starts", body: "Your pay sets the budget: Needs, Wants and Savings for the month ahead." },
   { when: "1 Jun · rent day", title: "Bills are set aside", body: "Add rent or bills you pay from another bank, and they count too. Bills still to come are held back." },
-  { when: "Any day · export", title: "Drop in a statement", body: "Export a CSV or Excel file from Revolut. Overlapping exports are fine: every payment counts once." },
+  { when: "10 Jun · statement", title: "Drop in a statement", body: "Export a CSV or Excel file from Revolut. Overlapping exports are fine: every payment counts once." },
   { when: "15 Jun · today", title: "You know what's safe", body: "Each statement updates what's left until payday, and about how much you can spend a day." },
 ];
+
+// The landing's dashboard picture: the part of the capture below the hero's own
+// figures (Budget progress, Upcoming bills, Spending by day), with no sidebar.
+// Crop boxes in the source image's pixels.
+const DESKTOP_SHOT = { w: 2528, h: 2000, crop: { x: 474, y: 591, w: 2026, h: 1287 } };
+const MOBILE_SHOT = { w: 780, h: 1688, crop: { x: 0, y: 770, w: 780, h: 710 } };
+
+/** Shows one region of a screenshot, scaled to the container's width. */
+function CroppedShot({ src, alt, shot, className }: { src: string; alt: string; shot: typeof DESKTOP_SHOT; className?: string }) {
+  const { w, h, crop } = shot;
+  return (
+    <div className={`relative overflow-hidden rounded-xl border border-border bg-background ${className ?? ""}`} style={{ aspectRatio: `${crop.w} / ${crop.h}` }}>
+      <Image
+        src={src}
+        alt={alt}
+        width={w}
+        height={h}
+        sizes="(min-width: 1024px) 1300px, 125vw"
+        className="absolute max-w-none"
+        style={{ width: `${(w / crop.w) * 100}%`, height: "auto", left: `${(-crop.x / crop.w) * 100}%`, top: `${(-crop.y / crop.h) * 100}%` }}
+      />
+    </div>
+  );
+}
 
 /** The home page's own address; every other page sets its own. */
 export const metadata = { alternates: { canonical: "/" } };
@@ -49,42 +74,31 @@ const COMPARISON: { feature: string; monera: boolean | string; emma: boolean | s
   { feature: "No bank login needed", monera: true, emma: false, snoop: false, revolut: "It's your bank" },
   // The honest trade-off of no bank login.
   { feature: "Updates on its own", monera: "You add a statement", emma: true, snoop: true, revolut: true },
-  { feature: "Price", monera: "Free", emma: "Free, with paid plans", snoop: "Free, with paid plans", revolut: "Free" },
+  { feature: "Price", monera: "Free", emma: "Free + paid", snoop: "Free + paid", revolut: "Free" },
   { feature: "Open-source", monera: true, emma: false, snoop: false, revolut: false },
 ];
 
 /**
- * An example pay period, as the dashboard shows it: what's safe to spend, and
- * how far through the period today is. Example figures only.
+ * An example pay period, as the dashboard's Safe to spend card shows it.
+ * Example figures only.
  */
 function PaydayCard() {
-  const progress = 71; // 15 Jun is 22 of the 31 days from 24 May to 24 Jun
   return (
     <figure className="flex flex-col gap-3">
       <figcaption className="sr-only">An example of what Monera shows</figcaption>
       <div className="bg-card border border-border rounded-xl p-6 sm:p-8 flex flex-col gap-2">
         <span className="text-sm font-semibold text-foreground">Safe to spend</span>
         <span className="font-mono text-5xl sm:text-6xl font-medium text-foreground tracking-tight leading-none">€982.13</span>
-        <span className="text-base text-muted-foreground">
-          About <span className="font-mono font-semibold text-foreground">€109.12</span> a day for the next 9 days, until payday on 24 June.
+        <span className="text-base text-muted-foreground text-pretty">
+          About <span className="font-mono font-semibold text-foreground">€109.12</span>{" "}a day for the next 9 days, until payday on 24&nbsp;June.
         </span>
-        <div className="mt-6 flex flex-col gap-2.5" aria-hidden>
-          <div className="relative h-2.5 rounded-full bg-secondary">
-            <div className="absolute inset-y-0 left-0 rounded-full bg-primary" style={{ width: `${progress}%` }} />
-            <div className="absolute -top-1.5 h-5.5 w-1 -ml-0.5 rounded-full bg-foreground" style={{ left: `${progress}%` }} />
-          </div>
-          <div className="grid grid-cols-3 text-xs text-muted-foreground">
-            <span>Payday<br /><b className="font-semibold text-foreground">24 May</b></span>
-            <span className="text-center">Today<br /><b className="font-semibold text-foreground">15 Jun</b></span>
-            <span className="text-right">Next payday<br /><b className="font-semibold text-foreground">24 Jun</b></span>
-          </div>
-        </div>
+        <span className="mt-2 text-sm text-muted-foreground">Statement up to 14 Jun</span>
       </div>
       <div className="grid grid-cols-3 gap-3" aria-hidden>
-        {[["Income", "€2,100.00"], ["Spent", "€838.87"], ["Saved", "€150.00"]].map(([label, value]) => (
-          <div key={label} className="bg-card border border-border rounded-lg px-4 py-3 flex flex-col gap-0.5">
+        {[["Income", "+€2,100.00"], ["Spent", "€838.87"], ["Saved", "€150.00"]].map(([label, value]) => (
+          <div key={label} className="bg-card border border-border rounded-lg px-3 sm:px-4 py-3 flex flex-col gap-0.5">
             <span className="text-xs text-muted-foreground">{label}</span>
-            <span className="font-mono text-lg font-medium text-foreground">{value}</span>
+            <span className="font-mono text-base sm:text-lg font-medium text-foreground whitespace-nowrap tabular-nums">{value}</span>
           </div>
         ))}
       </div>
@@ -92,10 +106,10 @@ function PaydayCard() {
   );
 }
 
-function Cell({ value }: { value: boolean | string }) {
-  if (value === true) return <Check size={18} className="text-primary mx-auto" role="img" aria-label="Yes" />;
-  if (value === false) return <X size={18} className="text-muted-foreground mx-auto" role="img" aria-label="No" />;
-  return <span className="text-xs text-muted-foreground">{value}</span>;
+function Cell({ value, ours = false }: { value: boolean | string; ours?: boolean }) {
+  if (value === true) return <Check size={18} strokeWidth={ours ? 2.5 : 2} className={`mx-auto ${ours ? "text-primary" : "text-muted-foreground"}`} role="img" aria-label="Yes" />;
+  if (value === false) return <X size={18} className="text-muted-foreground/70 mx-auto" role="img" aria-label="No" />;
+  return <span className={ours ? "text-sm font-medium text-foreground" : "text-sm text-muted-foreground"}>{value}</span>;
 }
 
 const softwareLd = {
@@ -151,9 +165,9 @@ export default async function Home() {
 
       <main className="flex-1 w-full">
         {/* Hero: the one thing only Monera shows, a pay period from payday to payday. */}
-        <section className="px-6 pt-10 pb-8 max-w-5xl mx-auto w-full grid gap-12 lg:grid-cols-[5fr_6fr] lg:items-center lg:pt-16">
+        <section className="px-6 pt-10 pb-8 max-w-5xl mx-auto w-full grid gap-8 lg:gap-12 lg:grid-cols-[5fr_6fr] lg:items-center lg:pt-16">
           <div className="flex flex-col gap-6">
-            <h1 className="text-5xl lg:text-6xl font-serif text-foreground tracking-tight leading-[1.05] text-balance">
+            <h1 className="text-4xl sm:text-5xl lg:text-6xl font-serif text-foreground tracking-tight leading-[1.05] text-balance">
               Know what&apos;s safe to spend until payday.
             </h1>
             <p className="text-lg text-muted-foreground leading-relaxed max-w-[44ch]">
@@ -168,7 +182,7 @@ export default async function Home() {
                 See how it works
               </a>
             </div>
-            <p className="text-sm text-muted-foreground max-w-[48ch]">
+            <p className="text-sm text-muted-foreground max-w-[48ch] text-balance">
               Sign in with Google. Free and open-source, no bank login.
             </p>
           </div>
@@ -181,36 +195,31 @@ export default async function Home() {
           <p className="mt-3 mb-8 text-base text-muted-foreground leading-relaxed max-w-[60ch]">
             Your bank app shows what you&apos;ve spent. Monera shows what&apos;s left to spend before payday.
           </p>
-          {/* Reads as a timeline only when the steps sit side by side. */}
-          <div className="hidden lg:block h-2.5 rounded-full bg-primary mb-5" aria-hidden />
           <ol className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-            {MONTH.map((m) => (
-              <li key={m.title} className="flex flex-col gap-1.5 border-l-2 border-primary pl-3.5">
-                <span className="text-sm text-muted-foreground">{m.when}</span>
+            {MONTH.map((m, i) => (
+              <li key={m.title} className="flex flex-col gap-1.5">
+                <span className="flex items-center gap-2.5 text-sm text-muted-foreground">
+                  <span className="grid place-items-center size-7 shrink-0 rounded-full bg-primary text-primary-foreground text-sm font-semibold" aria-hidden>{i + 1}</span>
+                  {m.when}
+                </span>
                 <p className="text-base font-semibold text-foreground">{m.title}</p>
                 <p className="text-sm text-muted-foreground leading-relaxed max-w-[38ch]">{m.body}</p>
               </li>
             ))}
           </ol>
-          {/* Phones get a phone-sized capture; the desktop one is unreadable at that width. */}
-          <div className="mt-10 mx-auto max-w-72 rounded-xl border border-border overflow-hidden sm:hidden">
-            <Image
-              src="/screenshot-dashboard-mobile-v7.png"
-              alt="Monera on a phone: €982.13 safe to spend, about €109.12 a day until payday"
-              className="w-full"
-              width={780}
-              height={1688}
-            />
-          </div>
-          <div className="mt-10 rounded-xl border border-border overflow-hidden hidden sm:block">
-            <Image
-              src="/screenshot-dashboard-v7.png"
-              alt="Monera dashboard: €982.13 safe to spend, about €109.12 a day until payday, with budget progress, a car insurance bill due and spending by day"
-              className="w-full"
-              width={2528}
-              height={2000}
-            />
-          </div>
+          {/* Only the cards below the hero's figures, cropped from the captures. */}
+          <CroppedShot
+            src="/screenshot-dashboard-mobile-v7.png"
+            alt="Monera on a phone: budget progress for Needs, Wants and Savings, and a car insurance bill due before payday"
+            shot={MOBILE_SHOT}
+            className="mt-10 sm:hidden"
+          />
+          <CroppedShot
+            src="/screenshot-dashboard-v7.png"
+            alt="Monera dashboard: budget progress for Needs, Wants and Savings, a car insurance bill due before payday, and spending by day of the week"
+            shot={DESKTOP_SHOT}
+            className="mt-10 hidden sm:block"
+          />
         </section>
 
         {/* Privacy / open-source band */}
@@ -253,13 +262,16 @@ export default async function Home() {
         <section className="px-6 py-16 max-w-5xl mx-auto w-full">
           <h2 className="text-3xl font-serif text-foreground mb-10 text-balance">How Monera compares</h2>
           <p className="sm:hidden text-xs text-muted-foreground -mt-6 mb-4">Swipe sideways to see every app.</p>
-          <div className="overflow-x-auto -mx-6 px-6 sm:mx-0 sm:px-0">
+          {/* On phones the table swipes sideways under its sticky feature column. */}
+          <div className="overflow-x-auto -mx-6 pr-6 sm:mx-0 sm:pr-0">
             <table className="w-full min-w-[34rem] border-collapse text-sm">
               <caption className="sr-only">Monera compared with Emma, Snoop and Revolut&apos;s built-in budgeting</caption>
               <thead>
                 <tr className="border-b border-border">
-                  <th scope="col" className="text-left font-normal text-muted-foreground py-3 pr-3 w-40"><span className="sr-only">Feature</span></th>
-                  <th scope="col" className="text-center font-semibold text-foreground py-3 px-3">Monera</th>
+                  <th scope="col" className="sticky left-0 z-10 bg-background text-left font-normal text-muted-foreground py-3 pl-6 pr-3 sm:pl-0 w-34 sm:w-40"><span className="sr-only">Feature</span></th>
+                  <th scope="col" className="text-center py-3 px-3 bg-primary/6">
+                    <span className="inline-block rounded-full bg-primary text-primary-foreground text-sm font-semibold px-3 py-1">Monera</span>
+                  </th>
                   <th scope="col" className="text-center font-normal text-muted-foreground py-3 px-3">Emma</th>
                   <th scope="col" className="text-center font-normal text-muted-foreground py-3 px-3">Snoop</th>
                   <th scope="col" className="text-center font-normal text-muted-foreground py-3 px-3">Revolut&apos;s budgeting</th>
@@ -268,8 +280,8 @@ export default async function Home() {
               <tbody>
                 {COMPARISON.map((row) => (
                   <tr key={row.feature} className="border-b border-border/60">
-                    <th scope="row" className="py-3 pr-3 text-left font-normal text-foreground">{row.feature}</th>
-                    <td className="py-3 px-3 text-center bg-primary/3"><Cell value={row.monera} /></td>
+                    <th scope="row" className="sticky left-0 z-10 bg-background py-3 pl-6 pr-3 sm:pl-0 text-left font-normal text-foreground text-xs sm:text-sm">{row.feature}</th>
+                    <td className="py-3 px-3 text-center bg-primary/6"><Cell value={row.monera} ours /></td>
                     <td className="py-3 px-3 text-center"><Cell value={row.emma} /></td>
                     <td className="py-3 px-3 text-center"><Cell value={row.snoop} /></td>
                     <td className="py-3 px-3 text-center"><Cell value={row.revolut} /></td>
@@ -279,7 +291,7 @@ export default async function Home() {
             </table>
           </div>
           <p className="mt-4 text-xs text-muted-foreground max-w-[60ch]">
-            YNAB, Monarch and Copilot are good apps, but paid and built mainly for US users.
+            YNAB, Monarch and Copilot are good apps, but paid and built mainly for US users. Checked December 2026.
           </p>
         </section>
 
@@ -298,38 +310,24 @@ export default async function Home() {
           </div>
         </section>
 
-        {/* Close: a period just begun, which is where a new user starts */}
-        <section className="px-6 py-20 max-w-5xl mx-auto w-full grid gap-10 lg:grid-cols-[6fr_5fr] lg:items-center">
-          <div className="flex flex-col gap-5">
-            <h2 className="text-4xl font-serif text-foreground tracking-tight leading-tight text-balance">
-              Start from your last payday.
-            </h2>
-            <p className="text-base text-muted-foreground leading-relaxed max-w-[46ch]">
-              Export one Revolut statement and see what&apos;s safe to spend before the next one. No bank login, no
-              subscription.
-            </p>
-            <Button asChild size="lg" className="self-start">
-              <Link href="/login">See what&apos;s safe to spend</Link>
-            </Button>
-          </div>
-          <div className="flex flex-col gap-2.5" aria-hidden>
-            <div className="relative h-2.5 rounded-full bg-secondary">
-              <div className="absolute inset-y-0 left-0 w-[8%] rounded-full bg-primary" />
-            </div>
-            <div className="flex justify-between text-sm text-muted-foreground">
-              <span>Your last payday</span>
-              <span>Your next one</span>
-            </div>
-          </div>
+        {/* Close */}
+        <section className="px-6 py-24 max-w-2xl mx-auto w-full flex flex-col items-center gap-5 text-center">
+          <h2 className="text-4xl sm:text-5xl font-serif text-foreground tracking-tight leading-tight text-balance">
+            Start from your last payday.
+          </h2>
+          <p className="text-lg text-muted-foreground leading-relaxed max-w-[46ch] text-pretty">
+            Export one Revolut statement and see what&apos;s safe to spend before the next one.
+          </p>
+          <Button asChild size="lg" className="mt-2">
+            <Link href="/login">See what&apos;s safe to spend</Link>
+          </Button>
+          <p className="text-sm text-muted-foreground text-balance">
+            Sign in with Google. Free and open-source, no bank login.
+          </p>
         </section>
       </main>
 
-      {/* Footer */}
-      <footer className="px-6 py-6 text-center text-xs text-muted-foreground flex items-center justify-center gap-4">
-        <Link href="/privacy" className="tap-area underline underline-offset-2 hover:text-foreground">Privacy Policy</Link>
-        <Link href="/terms" className="tap-area underline underline-offset-2 hover:text-foreground">Terms of Service</Link>
-        <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer" className="tap-area underline underline-offset-2 hover:text-foreground">GitHub</a>
-      </footer>
+      <SiteFooter current="home" />
 
       {/* Structured data */}
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(softwareLd) }} />

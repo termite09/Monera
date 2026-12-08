@@ -18,18 +18,35 @@ export interface Filters {
   customTo: string;
   sortField: SortField;
   sortDir: SortDir;
+  /** "Search all dates" pressed: part of the search, so clearing the search ends it. */
+  wideSearch: boolean;
 }
 
 const DEFAULT_FILTERS: Filters = {
   search: "", category: "All", listType: "expense", rangeMode: "period",
-  customFrom: "", customTo: "", sortField: "date", sortDir: "desc",
+  customFrom: "", customTo: "", sortField: "date", sortDir: "desc", wideSearch: false,
 };
 
-/** Filters from this tab's last visit, overridden by a ?category= link from the dashboard. */
-export function initialFilters(categoryParam: string | null): Filters {
+/** The direction a column sorts in on its first click: newest dates and largest amounts first. */
+export function firstSortDir(field: SortField): SortDir {
+  return field === "date" || field === "amount" ? "desc" : "asc";
+}
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Filters from this tab's last visit, overridden by a ?category= link from the
+ * dashboard, or by ?from=&to= dates from the Statements page (everything a
+ * statement covers: every list, every category, no search).
+ */
+export function initialFilters(categoryParam: string | null, dates?: { from: string | null; to: string | null }): Filters {
   let stored: Partial<Filters> = {};
   try { stored = JSON.parse(sessionStorage.getItem(FILTER_KEY) ?? "{}"); } catch { /* none saved */ }
   const filters = { ...DEFAULT_FILTERS, ...stored };
+  const { from, to } = dates ?? {};
+  if (from && to && ISO_DATE.test(from) && ISO_DATE.test(to) && from <= to) {
+    return { ...filters, rangeMode: "custom", customFrom: from, customTo: to, listType: "all", category: "All", search: "", wideSearch: false };
+  }
   if (categoryParam === "Savings") return { ...filters, listType: "savings", category: "All" };
   if (categoryParam === "Needs" || categoryParam === "Wants" || categoryParam === "Uncategorized") {
     return { ...filters, listType: "expense", category: categoryParam };

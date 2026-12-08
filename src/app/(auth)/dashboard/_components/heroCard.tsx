@@ -33,43 +33,47 @@ export function heroNote({ timing, range, latestImported, partial, stale }: {
 
 /**
  * The one tile that answers "can I spend?": Safe to spend in the running pay
- * period, "Left this period" otherwise. Returns the SummaryCard's props.
+ * period, "Left this period" once it's over, the plan before it starts. Returns
+ * the SummaryCard's props.
+ *
+ * Safe to spend leaves out what's still to save: the headline is what can be
+ * spent, the per-day figure is the headline divided by the days left, and the
+ * savings kept apart get their own few words.
  */
-export function heroCard({ safeInfo, summary, timing, paydayLabel, note, toSave = 0, onSafe, onLeft, onAddPay }: {
+export function heroCard({ safeInfo, summary, timing, paydayLabel, note, spend, toSave = 0, billsTotal = 0, onSafe, onLeft, onAddPay }: {
   safeInfo: SafeToSpend;
   summary: PeriodSummary;
   timing: PeriodTiming;
   paydayLabel: string;
   /** The line under the sentence (see heroNote). */
   note: ReactNode;
-  /** What's still to save towards the Savings target: part of Safe to spend, not for spending. */
+  /** The spendable headline and what's kept apart for savings (see spendable). */
+  spend: { amount: number; forSavings: number };
+  /** What's still to save towards the Savings target. */
   toSave?: number;
+  /** An upcoming period's bills and expected charges. */
+  billsTotal?: number;
   onSafe: () => void;
   onLeft: () => void;
   /** Opens Settings, where pay is entered. */
   onAddPay?: () => void;
 }) {
+  const kept = spend.forSavings > 0 ? <> {money(spend.forSavings)} kept for savings.</> : null;
   if (safeInfo.applicable) {
-    // The per-day figure leaves the savings goal alone, so following it still
-    // saves what was planned. The hero figure stays Safe to spend, which matches
-    // the circles and the panel.
-    const forSavings = Math.min(toSave, Math.max(0, safeInfo.safe));
-    const allowance = dailyAllowance(safeInfo.safe - forSavings, safeInfo.daysLeft);
-    const savingsLine = forSavings > 0 ? <> That leaves {money(forSavings)} for savings.</> : null;
+    const allowance = dailyAllowance(spend.amount, safeInfo.daysLeft);
+    const short = Math.round((toSave - spend.forSavings) * 100) / 100;
     return {
       label: "Safe to spend",
-      amount: safeInfo.safe,
-      negative: safeInfo.safe < 0,
+      amount: spend.amount,
+      negative: spend.amount < 0,
       sentence:
         // Over because of bills still to come, not spending: say which.
         safeInfo.safe < 0 && safeInfo.safe + safeInfo.billsDue >= 0 ? <>Bills still due take you {money(-safeInfo.safe)} past your pay before payday on {paydayLabel}.</>
         : safeInfo.safe < 0 ? <>You&apos;ve spent {money(-safeInfo.safe)} more than is safe before payday on {paydayLabel}.</>
-        : allowance !== null && safeInfo.daysLeft > 1 ? <>About {money(allowance)} a day for the next {safeInfo.daysLeft} days, until payday on {paydayLabel}.{savingsLine}</>
-        // The last day: say what can be spent today, apart from what's for savings.
-        : allowance !== null && forSavings > 0 ? <>Payday is tomorrow, {paydayLabel}: {money(allowance)} to spend today, {money(forSavings)} for savings.</>
-        : allowance !== null ? <>Payday is tomorrow, {paydayLabel}.</>
-        // Everything left is needed for the savings goal (and may not reach it).
-        : forSavings > 0 ? <>Keep it for savings: you&apos;re still {money(toSave)} short of your goal before payday on {paydayLabel}.</>
+        : allowance !== null && safeInfo.daysLeft > 1 ? <>About {money(allowance)} a day for the next {safeInfo.daysLeft} days, until payday on {paydayLabel}.{kept}</>
+        : allowance !== null ? <>Payday is tomorrow, {paydayLabel}.{kept}</>
+        // Everything left is kept for savings, and may not reach the goal.
+        : spend.forSavings > 0 ? <>Nothing to spend before payday on {paydayLabel}: the {money(spend.forSavings)} left is kept for savings{short > 0 ? <>, {money(short)} short of your goal</> : null}.</>
         : <>Nothing left to spend safely before payday on {paydayLabel}.</>,
       note,
       onClick: onSafe,
@@ -88,13 +92,14 @@ export function heroCard({ safeInfo, summary, timing, paydayLabel, note, toSave 
       action: "Add your pay",
     };
   }
-  // An upcoming period has nothing left or spent yet: a dash, not the whole pay.
+  // Before a period starts: the plan, from the pay expected and the bills known.
   if (timing === "future") {
     return {
-      label: "Left this period",
-      amount: null,
-      negative: false,
-      sentence: <>This pay period hasn&apos;t started yet.</>,
+      label: summary.income > 0 ? "Planned to spend" : "Left this period",
+      amount: summary.income > 0 ? spend.amount : null,
+      negative: summary.income > 0 && spend.amount < 0,
+      sentence: summary.income <= 0 ? <>This pay period hasn&apos;t started yet.</>
+        : <>Your expected pay{billsTotal > 0 ? <>, minus {money(billsTotal)} in bills</> : null}{spend.forSavings > 0 ? <>{billsTotal > 0 ? " and" : ", minus"} {money(spend.forSavings)} kept for savings</> : null}.</>,
       note: null,
       onClick: undefined,
     };
@@ -105,7 +110,9 @@ export function heroCard({ safeInfo, summary, timing, paydayLabel, note, toSave 
     negative: summary.remaining < 0,
     sentence:
       summary.remaining >= 0 ? <>Left over from this pay period.</>
-      : <>You spent more than came in this pay period.</>,
+      // Saving counts as money out too: say so, or the deficit seems not to add up.
+      : summary.savings > 0 ? <>You spent and saved {money(-summary.remaining)} more than came in.</>
+      : <>You spent {money(-summary.remaining)} more than came in.</>,
     note,
     onClick: onLeft,
   };

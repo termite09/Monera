@@ -123,8 +123,23 @@ export function getPeriodLabel(periodKey: string, paydayOfMonth = 1): string {
   return `${fmt(start)} – ${fmt(end)}${yearSuffix}`;
 }
 
+/** Short capitals that are real abbreviations, kept as written. */
+const KEEP_CAPS = new Set(["ATM", "BNP", "EUR", "GBP", "HSBC", "IBAN", "ING", "SEPA", "UAB", "USD"]);
+
+/**
+ * Names written all in capitals by the bank ("Transfer to ANDREAS NEOPHITOU")
+ * read in title case: only runs of two or more capitalised words, so a single
+ * brand ("ACME") and abbreviations stay as written. Display only: everything
+ * that matches names compares in lower case, so nothing else changes.
+ */
+function softenCapitals(text: string): string {
+  return text.replace(/(?<!\p{L})\p{Lu}{2,}(?:\s+\p{Lu}{2,})+(?!\p{L})/gu, (run) =>
+    run.replace(/\p{Lu}+/gu, (word) => (word.length < 3 || KEEP_CAPS.has(word) ? word : word[0] + word.slice(1).toLowerCase()))
+  );
+}
+
 export function cleanDescription(description: string): string {
-  return description.replace(/•/g, "").replace(/\s+/g, " ").trim();
+  return softenCapitals(description.replace(/•/g, "").replace(/\s+/g, " ").trim());
 }
 
 export function ordinal(n: number): string {

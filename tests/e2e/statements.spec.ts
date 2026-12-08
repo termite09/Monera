@@ -15,7 +15,7 @@ test.describe("statements", () => {
   test.beforeEach(async ({ page, drive }) => {
     drive.seed(account());
     await page.goto("/upload");
-    await expect(page.getByText("revolut-2026-06.csv")).toBeVisible();
+    await expect(page.getByTitle("revolut-2026-06.csv")).toBeVisible();
   });
 
   test("previews a statement, then adds it to Drive and the dashboard", async ({ page, drive }) => {
@@ -25,7 +25,7 @@ test.describe("statements", () => {
 
     await page.getByRole("button", { name: "Add to Monera" }).click();
     await expect(page.getByRole("status").filter({ hasText: "Added 2 transactions." })).toBeVisible();
-    await expect(page.getByText("june-extra.csv")).toBeVisible();
+    await expect(page.getByTitle("june-extra.csv")).toBeVisible();
     expect(drive.statements().map((s) => s.name)).toContain("june-extra.csv");
 
     // The nudge to add bills from other accounts.
@@ -36,9 +36,12 @@ test.describe("statements", () => {
   });
 
   test("lists each statement by the days it covers", async ({ page }) => {
-    // Its rows settle from 5 Mar to 14 Jun; the file name and upload day move underneath.
-    await expect(page.getByText("5 Mar – 14 Jun 2026", { exact: true })).toBeVisible();
-    await expect(page.getByText(/^revolut-2026-06\.csv · added /)).toBeVisible();
+    // Its rows settle from 5 Mar to 14 Jun; the day it was added goes underneath, and
+    // the file name (often random on iPhones) only in the tooltip.
+    const row = page.getByTitle("revolut-2026-06.csv");
+    await expect(row.getByText("5 Mar – 14 Jun 2026", { exact: true })).toBeVisible();
+    await expect(row.getByText(/^Added /)).toBeVisible();
+    await expect(page.getByText("revolut-2026-06.csv")).toHaveCount(0);
   });
 
   test("cancelling the preview saves nothing", async ({ page, drive }) => {
@@ -82,7 +85,7 @@ test.describe("statements", () => {
     expect(drive.statements()).toHaveLength(1);
 
     await page.getByRole("link", { name: "Transactions" }).click();
-    await expect(page.getByText(/\d+ transactions? · /)).toHaveText("4 transactions · 1 upcoming · Spent €187.99");
+    await expect(page.locator("p").filter({ hasText: /^Spent \S+ · \d+ transactions?/ })).toHaveText("Spent €187.99 · 4 transactions · 1 upcoming, not counted yet");
   });
 
   test("says when a statement's rows are in a currency Monera doesn't count", async ({ page }) => {
@@ -107,13 +110,18 @@ test.describe("statements", () => {
   });
 
   test("removes a statement after confirming", async ({ page, drive }) => {
-    await page.getByRole("button", { name: "Remove revolut-2026-06.csv" }).click();
+    await page.getByRole("button", { name: "Remove statement 5 Mar – 14 Jun 2026" }).click();
     await page.getByRole("button", { name: "Remove", exact: true }).click();
     await expect(page.getByText("No statements added yet")).toBeVisible();
     // Moved to the Drive bin, not deleted, so it can be restored; no "Add bills" nudge after a removal.
     await expect(page.getByRole("link", { name: "Add bills" })).toHaveCount(0);
     await expect(page.getByText("Statement removed. It's in your Google Drive bin if you need it back.")).toBeVisible();
     expect(drive.statements()).toHaveLength(0);
+  });
+
+  test("says when the next statement is worth adding", async ({ page }) => {
+    // Payday the 1st, today 15 Jun, and the statement reaches 14 Jun.
+    await expect(page.getByText("Next statement after 1 Jul")).toBeVisible();
   });
 
   test("explains how to export from Revolut", async ({ page }) => {
@@ -128,11 +136,11 @@ test("shows the newest 5 statements, and 5 more each time", async ({ page, drive
   const older = Array.from({ length: 6 }, (_, i) => ({ name: `old-${i + 1}.csv`, csv: STATEMENT_CSV }));
   drive.seed({ ...base, statements: [...older, ...base.statements] });
   await page.goto("/upload");
-  await expect(page.getByText("revolut-2026-06.csv")).toBeVisible();
-  await expect(page.getByText("old-3.csv")).toBeVisible();
-  await expect(page.getByText("old-2.csv")).toBeHidden();
+  await expect(page.getByTitle("revolut-2026-06.csv")).toBeVisible();
+  await expect(page.getByTitle("old-3.csv")).toBeVisible();
+  await expect(page.getByTitle("old-2.csv")).toBeHidden();
 
   await page.getByRole("button", { name: "Load more (2 remaining)" }).click();
-  await expect(page.getByText("old-1.csv")).toBeVisible();
+  await expect(page.getByTitle("old-1.csv")).toBeVisible();
   await expect(page.getByRole("button", { name: /Load more/ })).toBeHidden();
 });

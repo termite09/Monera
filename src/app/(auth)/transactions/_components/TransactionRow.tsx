@@ -22,6 +22,13 @@ interface TransactionRowProps {
   /** Opens the "Move to…" choice for this one transaction. */
   onCategory?: (tx: Transaction) => void;
   showCategory?: boolean;
+  /**
+   * False on later rows of the same day (when sorted by date): the date is then
+   * kept for screen readers only, so the column reads as days, not repeats.
+   */
+  showDate?: boolean;
+  /** The last row of its day (when sorted by date): a slightly stronger line below marks where the next day starts. */
+  endsDay?: boolean;
 }
 
 /**
@@ -39,6 +46,8 @@ export const TransactionRow = memo(function TransactionRow({
   onCheck,
   onCategory,
   showCategory = true,
+  showDate = true,
+  endsDay = false,
 }: TransactionRowProps) {
   const [deleting, setDeleting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -57,7 +66,7 @@ export const TransactionRow = memo(function TransactionRow({
   const stop = (e: React.MouseEvent) => e.stopPropagation();
   const name = cleanDescription(tx.description);
   // Money in shows a category only when it's money back for a purchase (read-only: it follows the purchase).
-  const category = isIncome ? (tx.category !== "Uncategorized" ? <CategoryLabel tx={tx} /> : null) : onCategory && !excluded && !selectMode ? (
+  const category = isIncome ? (tx.category !== "Uncategorized" ? <CategoryLabel tx={tx} /> : <span className="text-xs text-muted-foreground">Income</span>) : onCategory && !excluded && !selectMode ? (
     <button
       type="button"
       onClick={(e) => { stop(e); onCategory(tx); }}
@@ -74,37 +83,60 @@ export const TransactionRow = memo(function TransactionRow({
   return (
     <div
       className={cn(
-        "flex w-full items-start gap-1.5 sm:gap-3 py-2.5 px-1.5 sm:px-2 transition-colors",
-        excluded ? "opacity-50 bg-muted/30" : selectMode ? "cursor-pointer hover:bg-secondary/30" : "hover:bg-secondary/50",
-        checked && "bg-primary/5"
+        // One line per row; cells line up on the text baseline.
+        "flex w-full items-baseline gap-1.5 sm:gap-3 py-2.5 px-1.5 sm:px-2 transition-colors",
+        // Only rows that act on a click (while ticking) tint on hover.
+        excluded ? "opacity-50 bg-muted/30" : selectMode && "cursor-pointer hover:bg-secondary/30",
+        // Ticked: a tint and an accent down the left edge, so a few ticks stand out in a long list.
+        // The list's dividers are bottom borders: this one darkens to separate the days.
+        endsDay && "border-b-foreground/20!",
+        checked && "bg-primary/10 shadow-[inset_2px_0_0_var(--color-primary)]"
       )}
       // Mouse convenience in select mode; the checkbox is the keyboard route.
       role="row"
       aria-rowindex={rowIndex}
       onClick={selectMode ? (e) => onCheck?.(tx.id, e.shiftKey) : undefined}
     >
-      {/* Date — day+month on top, year below when it isn't this year */}
-      <div role="cell" className="shrink-0 w-12 sm:w-14 pt-0.5 flex flex-col leading-tight">
-        <span className="text-xs text-muted-foreground tabular-nums font-mono">{formatShortDate(tx.date)}</span>
-        {year && <span className="text-xs text-muted-foreground tabular-nums font-mono">{year}</span>}
+      {/* Selection — first, as in most lists, so the amount is the right-hand edge */}
+      <label role="cell" className="tap-area max-sm:after:inset-x-[-6px]! self-start shrink-0 w-8 sm:w-7 h-5 flex items-center cursor-pointer" onClick={stop}>
+        {/* The box sits above the label's widened tap area, so a click on it reaches it directly. */}
+        {onCheck && (
+          <input
+            type="checkbox"
+            checked={checked}
+            onChange={() => { /* handled in onClick so shift-click works */ }}
+            onClick={(e) => onCheck(tx.id, e.shiftKey)}
+            aria-label={`Select ${name}, ${isIncome ? "+" : "−"}${formatCurrency(tx.amount)}`}
+            className="relative z-[1] size-4 cursor-pointer accent-primary rounded-sm"
+          />
+        )}
+      </label>
+
+      {/* Date — day and month; the year below only when it isn't this year. On later
+          rows of the same day it's there for screen readers only (the cell keeps its width). */}
+      <div role="cell" className={cn("shrink-0 w-12 sm:w-14 flex flex-col text-[13px] leading-5 text-muted-foreground tabular-nums", !showDate && "[&>span]:sr-only")}>
+        <span>{formatShortDate(tx.date)}</span>
+        {year && <span className="text-xs">{year}</span>}
       </div>
 
-      {/* Description + optional notes and, for your own entries, edit/delete */}
-      <div role="cell" className="flex-1 min-w-0 flex flex-col gap-0.5 pt-0.5">
-        <span className={cn("flex items-start gap-1.5 text-sm text-foreground min-w-0", excluded && "line-through")}>
-          {isRecurring && (
-            <Repeat size={12} className="text-muted-foreground shrink-0 mt-0.5" role="img" aria-label="Regular bill" />
-          )}
-          <span className="min-w-0 wrap-break-word">{name}</span>
+      {/* Description, then notes and, for your own entries, edit/delete. Capped from
+          tablet up, so the name and its category stay close. */}
+      {/* On phones a tag drops under a long name rather than squeezing it. */}
+      <div role="cell" className="flex-1 min-w-0 md:max-w-md lg:max-w-lg flex flex-col gap-0.5">
+        <span className={cn("flex flex-wrap sm:flex-nowrap items-baseline gap-x-1.5 gap-y-0.5 text-sm leading-5 min-w-0", isUpcoming ? "text-muted-foreground" : "text-foreground")}>
+          {/* The bill icon sits inside the name, so on a narrow phone they wrap together. */}
+          <span className={cn("min-w-0 wrap-break-word sm:truncate", excluded && "line-through")} title={name}>
+            {isRecurring && (
+              <Repeat size={12} className="inline-block align-[-1px] mr-1.5 text-muted-foreground" role="img" aria-label="Regular bill" />
+            )}
+            {name}
+          </span>
+          {/* Bills still to come: listed, not spent yet. */}
+          {isUpcoming && <StatusTag title="Not spent yet, so not in Spent">Upcoming</StatusTag>}
+          {/* Not settled when exported: the amount can still change, and a newer statement replaces it. */}
+          {tx.pending && <StatusTag title="Not settled yet when exported: the amount can still change">Pending</StatusTag>}
         </span>
-        {showCategory && category && <div className="sm:hidden flex pt-0.5">{category}</div>}
-        {isUpcoming && (
-          <span className="text-xs font-medium text-muted-foreground">Upcoming</span>
-        )}
-        {/* Not settled when exported: the amount can still change, and a newer statement replaces it. */}
-        {tx.pending && (
-          <span className="text-xs font-medium text-muted-foreground" title="Not settled yet when exported: the amount can still change">Pending</span>
-        )}
+        {showCategory && category && <div className={cn("sm:hidden flex", isUpcoming && "opacity-60")}>{category}</div>}
         {/* Pay that came a few days early is counted in the pay period it's for. */}
         {tx.countsFrom && <span className="text-xs text-muted-foreground">Counts from payday, {formatShortDate(tx.countsFrom)}</span>}
         {tx.notes && <span className="text-xs text-muted-foreground wrap-break-word">{tx.notes}</span>}
@@ -163,39 +195,35 @@ export const TransactionRow = memo(function TransactionRow({
         )}
       </div>
 
-      {/* Category — a fixed, left-aligned column so every swatch lines up (under the
-          name on phones). Always rendered (invisible when hidden) to keep the columns stable. */}
-      <div role="cell" className={cn("hidden sm:flex shrink-0 w-24 pt-0.5 justify-start", !showCategory && "invisible pointer-events-none")}>
+      {/* Category — a fixed, left-aligned column right after the name, so every swatch
+          lines up (under the name on phones). Always rendered (invisible when hidden) to keep the columns stable. */}
+      <div role="cell" className={cn("hidden sm:flex self-start shrink-0 w-28 h-5 items-center", isUpcoming && "opacity-60", !showCategory && "invisible pointer-events-none")}>
         {category}
       </div>
 
-      {/* Amount — fixed width, right-aligned, so the column edge is straight. */}
+      {/* Amount — last, right-aligned at the row's edge, so the column edge is straight.
+          Bills still to come are muted: not spent yet. */}
       <span
         role="cell"
         className={cn(
-          "shrink-0 w-18 sm:w-24 pt-0.5 text-sm tabular-nums text-right font-mono whitespace-nowrap",
-          excluded ? "line-through text-muted-foreground" : "text-foreground"
+          "ml-auto shrink-0 w-20 sm:w-24 text-[13px] sm:text-sm leading-5 tabular-nums text-right whitespace-nowrap",
+          excluded ? "line-through text-muted-foreground" : isUpcoming ? "text-muted-foreground" : "text-foreground"
         )}
       >
         {isIncome ? "+" : "−"}{formatCurrency(tx.amount)}
       </span>
-
-      {/* Selection — the same column on every row */}
-      <label role="cell" className="shrink-0 w-11 sm:w-12 min-h-11 -my-3 flex items-center justify-center cursor-pointer" onClick={stop}>
-        {onCheck && (
-          <input
-            type="checkbox"
-            checked={checked}
-            onChange={() => { /* handled in onClick so shift-click works */ }}
-            onClick={(e) => onCheck(tx.id, e.shiftKey)}
-            aria-label={`Select ${name}, ${isIncome ? "+" : "−"}${formatCurrency(tx.amount)}`}
-            className="size-4 cursor-pointer accent-primary rounded-sm"
-          />
-        )}
-      </label>
     </div>
   );
 });
+
+/** A small word after the name ("Pending", "Upcoming") that keeps the row one line high. */
+function StatusTag({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <span title={title} className="shrink-0 rounded px-1.5 text-[11px] leading-4 font-medium text-muted-foreground bg-secondary">
+      {children}
+    </span>
+  );
+}
 
 function CategoryLabel({ tx }: { tx: Transaction }) {
   return (
