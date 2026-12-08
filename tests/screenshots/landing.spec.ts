@@ -19,7 +19,7 @@ test.describe("desktop", () => {
   test("dashboard", async ({ page, drive }) => {
     drive.seed(demoAccount());
     await openDashboard(page);
-    await page.screenshot({ path: "public/screenshot-dashboard-v7.png" });
+    await page.screenshot({ path: "public/screenshot-dashboard.png" });
   });
 });
 
@@ -30,6 +30,6 @@ test.describe("phone", () => {
     drive.seed(demoAccount());
     await openDashboard(page);
     await page.evaluate(() => window.scrollTo(0, 0));
-    await page.screenshot({ path: "public/screenshot-dashboard-mobile-v7.png" });
+    await page.screenshot({ path: "public/screenshot-dashboard-mobile.png" });
   });
 });

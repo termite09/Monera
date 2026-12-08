@@ -209,13 +209,13 @@ export default async function Home() {
           </ol>
           {/* Only the cards below the hero's figures, cropped from the captures. */}
           <CroppedShot
-            src="/screenshot-dashboard-mobile-v7.png"
+            src="/screenshot-dashboard-mobile.png"
             alt="Monera on a phone: budget progress for Needs, Wants and Savings, and a car insurance bill due before payday"
             shot={MOBILE_SHOT}
             className="mt-10 sm:hidden"
           />
           <CroppedShot
-            src="/screenshot-dashboard-v7.png"
+            src="/screenshot-dashboard.png"
             alt="Monera dashboard: budget progress for Needs, Wants and Savings, a car insurance bill due before payday, and spending by day of the week"
             shot={DESKTOP_SHOT}
             className="mt-10 hidden sm:block"

@@ -39,4 +39,16 @@ pieces live in `src/components/`. `DESIGN.md` describes the look, `PRODUCT.md` w
 - **Plain words.** Every label and message should be short and understandable at a glance.
 - **Add a test** for any change to how money is counted.
 
+## Commits
+
+- Keep each commit small and about one thing.
+- Write the title as what changed for the user, e.g. `fix: Insights compares equal-length periods`.
+  Avoid vague titles like `fix` or `wip`.
+
+## Releases
+
+Monera uses [semantic versions](https://semver.org): `MAJOR.MINOR.PATCH`. Bug fixes bump the patch,
+new features the minor, and changes that need people to redo their setup the major. Each release is a git
+tag like `v1.0.0` with a GitHub release that says in plain words what changed.
+
 By contributing you agree your work is licensed under the [AGPL v3](LICENSE), like the rest of Monera.

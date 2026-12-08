@@ -8,7 +8,7 @@
 
 **[Try it free at mymonera.com](https://mymonera.com)** · or [run it yourself](#getting-started)
 
-![Monera dashboard: safe to spend, budget circles and upcoming bills](public/screenshot-dashboard-v7.png)
+![Monera dashboard: safe to spend, budget circles and upcoming bills](public/screenshot-dashboard.png)
 
 Export a statement from Revolut, drop it in, and see where your pay went — counted from payday to payday, not by calendar month.
 
@@ -71,7 +71,7 @@ Export a statement from Revolut, drop it in, and see where your pay went — cou
 
 ### Prerequisites
 
-- Node.js 20+
+- Node.js 20.9 or newer (22 recommended; `nvm use` picks it up from `.nvmrc`)
 - A Google Cloud project with an OAuth 2.0 Client ID (Web application type)
 
 ### 1 — Configure Google OAuth
@@ -86,14 +86,20 @@ In the [Google Cloud Console](https://console.cloud.google.com/):
 
 ### 2 — Environment variables
 
-Create `.env.local` at the project root:
+Copy the example file:
 
 ```bash
-GOOGLE_CLIENT_ID=your-client-id
-GOOGLE_CLIENT_SECRET=your-client-secret
-NEXTAUTH_SECRET=        # openssl rand -base64 32
-NEXTAUTH_URL=http://localhost:3000
+cp .env.example .env.local
 ```
+
+Then fill in `.env.local`:
+
+| Variable | What it is |
+|---|---|
+| `GOOGLE_CLIENT_ID` | Your OAuth client ID from step 1 |
+| `GOOGLE_CLIENT_SECRET` | Your OAuth client secret from step 1 |
+| `NEXTAUTH_SECRET` | A random secret that encrypts the session cookie. Make one with `openssl rand -base64 32` |
+| `NEXTAUTH_URL` | Where the app runs: `http://localhost:3000` locally, your own domain in production |
 
 ### 3 — Install and run
 
@@ -215,6 +221,7 @@ Monera deploys to [Vercel](https://vercel.com) without any configuration beyond 
 1. Import the repository in Vercel.
 2. Add the four environment variables from step 2 above.
 3. Add your production callback URL (`https://your-domain/api/auth/callback/google`) to the Google OAuth client.
+4. Remove `public/googled381c97149c95555.html`. It proves ownership of mymonera.com to Google Search Console and is no use on your domain.
 
 The app builds with `next build` and runs as a standard serverless Next.js application.
 
