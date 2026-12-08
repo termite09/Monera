@@ -103,7 +103,7 @@ export default function PrivacyPage() {
           <li>Creates and keeps a <code className={code}>Monera/</code> folder with the subfolders <code className={code}>revolut-exports/</code> and <code className={code}>app-data/</code></li>
           <li>Reads and writes its data files (JSON): transactions, category changes, settings, category rules, left-out items and a cache of read statements</li>
           <li>Uploads the bank statement files (CSV or Excel) you add</li>
-          <li>Deletes files when you remove data in the app</li>
+          <li>Moves files to your Google Drive bin when you remove data in the app (you can restore them from there)</li>
         </ul>
       </section>
 
@@ -145,8 +145,8 @@ export default function PrivacyPage() {
       <section id="data-retention-and-sign-out">
         <h2>{title("data-retention-and-sign-out")}</h2>
         <p>
-          When you sign out, your sign-in cookie (with its tokens) is cleared straight away, the
-          transactions held in memory are dropped, and anything Monera kept in this browser&apos;s
+          When you sign out, your sign-in cookie (with its tokens) is cleared straight away, Monera
+          asks Google to end its access to your account, the transactions held in memory are dropped, and anything Monera kept in this browser&apos;s
           offline copy is deleted. No personal data stays on Monera servers after sign-out. Your
           financial data stays in your own Google Drive, and you can delete it there at any time.
         </p>
@@ -155,9 +155,10 @@ export default function PrivacyPage() {
       <section id="analytics">
         <h2>{title("analytics")}</h2>
         <p>
-          Monera uses Vercel Analytics to count anonymous, combined page views and performance
-          (such as page load times and which pages are visited). It does not receive your name,
-          email address, financial data or anything else that identifies you.
+          Monera uses Vercel Analytics to count anonymous, combined page views (which pages are
+          visited). Only the page address is sent, without any search or filter details. It does
+          not receive your name, email address, financial data or anything else that identifies
+          you.
         </p>
       </section>
 
@@ -199,8 +200,8 @@ export default function PrivacyPage() {
         <ul className="flex flex-col gap-3 mb-3">
           <li>
             <span className="font-semibold">OAuth access token</span>: lets Monera call the Google
-            Drive API for you (reading, writing, creating and deleting files in the Monera folder
-            only). It is kept in an encrypted, HttpOnly session cookie and also handed to the Monera
+            Drive API for you, only for files in the Monera folder (reading, writing, creating them
+            and moving them to the bin). It is kept in an encrypted, HttpOnly session cookie and also handed to the Monera
             page open in your browser, which uses it to talk to Google Drive directly, so your
             financial data goes straight between your browser and Google and never passes through
             Monera servers. The page holds it in memory only. It expires within an hour and is never
@@ -217,7 +218,8 @@ export default function PrivacyPage() {
           That encrypted, HttpOnly session cookie is what keeps you signed in. It holds your access
           token, refresh token and the time the access token expires, used only to make Drive
           requests for you. JavaScript can&apos;t read the cookie; only the short-lived access token
-          is passed to the page, as described above. The cookie is cleared when you sign out.
+          is passed to the page, as described above. The cookie is cleared when you sign out, and
+          lasts at most a week without use.
         </p>
       </section>
 

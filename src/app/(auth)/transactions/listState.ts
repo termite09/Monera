@@ -1,5 +1,5 @@
 import type { Transaction } from "@/types";
-import { cleanDescription } from "@/lib/format";
+import { cleanDescription, matchingKey } from "@/lib/format";
 import { netExpenseTotal } from "@/lib/finance";
 import { roundMoney } from "@/lib/utils";
 import type { ListType, RangeMode, CategoryFilter } from "./_components/TransactionFilters";
@@ -75,7 +75,7 @@ export function inList(t: Transaction, list: ListType): boolean {
 /** A search matches the name as it's shown on the row (no "•", single spaces), or the notes. `query` is lower case. */
 export function matchesSearch(t: Transaction, query: string): boolean {
   if (!query) return true;
-  return cleanDescription(t.description).toLowerCase().includes(query) || (t.notes ?? "").toLowerCase().includes(query);
+  return matchingKey(t.description).includes(query) || (t.notes ?? "").toLowerCase().includes(query);
 }
 
 /**
@@ -111,6 +111,23 @@ export const compareBy: Record<SortField, (a: Transaction, b: Transaction) => nu
 };
 
 /**
+ * Rows in the order compareBy gives (newest/largest first for "desc"). By name,
+ * each row's shown name is worked out once, not twice per comparison; the sort
+ * is stable, so the order is exactly compareBy's.
+ */
+export function sortRows(rows: Transaction[], field: SortField, dir: SortDir): Transaction[] {
+  const sign = dir === "desc" ? -1 : 1;
+  if (field !== "description") {
+    const compare = compareBy[field];
+    return [...rows].sort((a, b) => sign * compare(a, b));
+  }
+  return rows
+    .map((row) => ({ row, key: cleanDescription(row.description) }))
+    .sort((a, b) => sign * a.key.localeCompare(b.key))
+    .map((k) => k.row);
+}
+
+/**
  * The list's total. Recurring projections and manual entries dated in the future
  * are still shown in the list (so upcoming bills stay visible), but they haven't
  * happened yet: the total only counts what has, matching every other total in the app.
@@ -134,10 +151,20 @@ export function listTotals(rows: Transaction[], list: ListType, today: string) {
   };
 }
 
-/** Excel runs cells starting with these as formulas; a leading apostrophe makes them plain text. */
-function csvCell(value: string): string {
-  const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
-  return /[",\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+/**
+ * One CSV field, safe to open in a spreadsheet. Excel runs cells starting with
+ * = + - @ or a tab as formulas, and some apps start a new row at a line break
+ * even inside quotes, so every line of the value gets a leading apostrophe when
+ * it starts with one (it then shows as plain text). Bare carriage returns become
+ * line breaks first, so one can't sneak a formula onto a fresh row unquoted.
+ */
+export function csvCell(value: string): string {
+  const safe = value
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .map((line) => (/^[=+\-@\t]/.test(line) ? `'${line}` : line))
+    .join("\n");
+  return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }
 
 /** What a row is, in words: money out, money back for a purchase, or money in. */

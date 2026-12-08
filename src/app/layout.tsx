@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { DM_Sans, DM_Serif_Display, DM_Mono } from "next/font/google";
 import "./globals.css";
-import { Analytics } from "@vercel/analytics/next";
+import { PageAnalytics } from "./PageAnalytics";
 import { connection } from "next/server";
 import { Providers } from "./providers";
 import { ServiceWorkerRegistrar } from "@/components/ServiceWorkerRegistrar";
@@ -96,7 +96,7 @@ export default async function RootLayout({
           {children}
         </Providers>
         <ServiceWorkerRegistrar />
-        <Analytics />
+        <PageAnalytics />
       </body>
     </html>
   );

@@ -19,8 +19,13 @@ const nextConfig: NextConfig = {
         { key: "X-Frame-Options", value: "DENY" },
         { key: "X-Content-Type-Options", value: "nosniff" },
         { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-        // HTTPS only, for two years (browsers ignore this on localhost).
-        { key: "Strict-Transport-Security", value: "max-age=63072000" },
+        // HTTPS only, for two years, subdomains included (browsers ignore this on localhost).
+        // Not "preload": that only works once the owner submits the domain at hstspreload.org,
+        // and it is hard to undo, so it stays a deliberate step.
+        { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" },
+        // A page that opens Monera in a new window can't keep a handle on it. Google sign-in
+        // is a full-page redirect, not a popup, so this doesn't touch it.
+        { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
         // The app uses none of these, so no script on the page can ask for them.
         { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=(), usb=()" },
       ],

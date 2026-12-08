@@ -21,7 +21,8 @@ export function proxy(request: NextRequest) {
     // Inline style attributes (bar widths, chart heights) need this; styles can't run code.
     "style-src 'self' 'unsafe-inline'",
     "font-src 'self'",
-    "img-src 'self' data: https:",
+    // Own images (next/image is served from 'self') and the Google profile photo in Settings.
+    "img-src 'self' data: https://*.googleusercontent.com",
     // The browser only talks to the Drive API (src/lib/google/drive.ts). Sign-in
     // and token renewal run on the server, and a wider *.googleapis.com would
     // include hosts anyone can upload to.

@@ -1,6 +1,6 @@
 import NextAuth from "next-auth";
 import Google from "next-auth/providers/google";
-import { refreshGoogleToken } from "@/lib/google/token";
+import { refreshGoogleToken, revokeGoogleToken } from "@/lib/google/token";
 
 declare module "next-auth" {
   interface Session {
@@ -59,7 +59,17 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     // Loop-safe: /login is outside the (auth) group and needs no session.
     error: "/login",
   },
+  events: {
+    // Sign-out also ends Monera's access at Google, so a copied session cookie
+    // stops working too. Failures are swallowed; the cookie is cleared regardless.
+    async signOut(message) {
+      if ("token" in message) await revokeGoogleToken(message.token);
+    },
+  },
   session: {
     strategy: "jwt",
+    // A week, renewed while in use (the page refreshes the session every few
+    // minutes), so a stolen cookie can't be kept alive for long unnoticed.
+    maxAge: 7 * 24 * 60 * 60,
   },
 });
