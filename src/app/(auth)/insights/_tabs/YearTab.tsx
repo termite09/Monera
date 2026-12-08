@@ -55,7 +55,7 @@ export function YearTab({ transactions, paydayOfMonth, year, currentKey, dataFro
   const due = dueThisPeriod.total;
   const takeaway = (
     <>
-      {peak && <>Most spent: {getPeriodLabel(peak.key, paydayOfMonth)}, <Money amount={peak.spent} />. </>}
+      {peak && <>Most spent: {getPeriodLabel(peak.key, paydayOfMonth, today)}, <Money amount={peak.spent} />. </>}
       {runningIdx >= 0 && (spentIn(runningIdx) > 0 || due > 0) && (
         <>
           This period so far: <Money amount={spentIn(runningIdx)} />
@@ -95,6 +95,8 @@ export function YearTab({ transactions, paydayOfMonth, year, currentKey, dataFro
         </CardHeader>
         <CardContent className="px-4 pb-4">
           <YearBar
+            // A new year starts with nothing tapped.
+            key={year}
             totals={totals}
             keys={keys}
             paydayOfMonth={paydayOfMonth}

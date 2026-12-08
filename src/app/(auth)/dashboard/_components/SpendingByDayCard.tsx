@@ -1,18 +1,13 @@
 import { useCallback, useMemo, useState } from "react";
-import dynamic from "next/dynamic";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
 import { Segmented } from "@/components/ui/segmented";
 import { formatShortDate } from "@/lib/format";
 import { parseDateStr } from "@/lib/periods";
 import { buildWeekdayData, chartRange, chartRangeLabel, fullDayName, weekdayVerdict, weekdayTransactions, type WeekdayChartMode, type WeekdayLeaveOut, type WeekdayPoint } from "@/lib/weekday";
 import type { Transaction } from "@/types";
 import { money } from "./money";
+import { WeekdayChart } from "./WeekdayChart";
 
-const WeekdayChart = dynamic(
-  () => import("./WeekdayChart").then((m) => m.WeekdayChart),
-  { ssr: false, loading: () => <Skeleton className="h-40 w-full" /> }
-);
 
 // No calendar month: Monera thinks in pay periods, and with payday on the 1st
 // the two are the same thing anyway.
@@ -89,13 +84,16 @@ export function SpendingByDayCard({ transactions, leaveOut, periodKey, paydayOfM
   // day each, so its top day is a plain fact. Over a period or a year, "Fridays
   // cost you the most" claims a habit, so it's said only when the data backs it;
   // otherwise the line says what does drive the chart (see weekdayVerdict).
-  const peak = data.find((d) => d.isMax);
+  // A week names its top day only when one day alone is on top.
+  const peaks = data.filter((d) => d.isMax);
+  const peak = peaks.length === 1 ? peaks[0] : undefined;
   const scope = mode === "year" ? "this year" : "this period";
   const takeaway = mode === "week"
     ? peak && <>Most spent this week: {fullDayName(peak.day)}, {money(peak.amount)}.</>
     : verdict?.kind === "habit" ? <>{fullDayName(verdict.point.day)}s cost you the most {scope}: {money(verdict.point.amount)}.</>
     : verdict?.kind === "one-payment" && verdict.point.largestDate
       ? <>One payment makes {fullDayName(verdict.point.day)} the top day: {money(verdict.point.largest)} on {formatShortDate(verdict.point.largestDate)}.</>
+    : verdict?.kind === "no-top-day" ? <>No one day stands out {scope}.</>
     : verdict?.kind === "too-few" ? <>Too few weeks yet to show which day costs the most.</>
     : null;
   const named = mode === "week" || verdict?.kind === "habit";

@@ -7,6 +7,7 @@ import { cn, roundMoney } from "@/lib/utils";
 import type { CategoryTotals } from "@/lib/insights";
 import { MONTH_NAMES } from "@/config/constants";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
+import { useAppData } from "@/contexts/AppDataContext";
 
 interface YearBarProps {
   /** The 12 pay periods counting in the year, January's first. */
@@ -38,14 +39,14 @@ const MIN_DUE_PX = 8;
 type Datum = CategoryTotals & { month: string; periodKey: string; due: number };
 
 /** A bar's figures: its pay period, each category, then what was spent (and what's still due). */
-function PeriodTooltip({ active, payload, paydayOfMonth, currentKey }: { active?: boolean; payload?: { payload: Datum }[]; paydayOfMonth: number; currentKey?: string }) {
+function PeriodTooltip({ active, payload, paydayOfMonth, currentKey, today }: { active?: boolean; payload?: { payload: Datum }[]; paydayOfMonth: number; currentKey?: string; today: string }) {
   if (!active || !payload?.length) return null;
   const d = payload[0].payload;
   const due = d.due;
   return (
     <div className="bg-card border border-border rounded-lg px-3 py-2 flex flex-col gap-1 min-w-44 font-mono text-xs text-foreground">
       <span className="font-sans font-semibold">
-        {getPeriodLabel(d.periodKey, paydayOfMonth)}
+        {getPeriodLabel(d.periodKey, paydayOfMonth, today)}
         {d.periodKey === currentKey && <span className="font-normal text-muted-foreground"> · so far</span>}
       </span>
       {SERIES.map((s) => (
@@ -86,12 +87,24 @@ export function compactMoney(v: number): string {
   return `${symbol}${Math.round(v)}`;
 }
 
+/**
+ * Touch: the period whose figures show under the chart. The one tapped, while
+ * it's one of these bars (a tap from another year doesn't count); else the
+ * running one, else the latest with anything in it.
+ */
+export function selectedPeriod(bars: { periodKey: string; empty: boolean }[], picked: string | null, currentKey?: string): string | null {
+  if (picked && bars.some((b) => b.periodKey === picked)) return picked;
+  if (currentKey && bars.some((b) => b.periodKey === currentKey)) return currentKey;
+  return bars.findLast((b) => !b.empty)?.periodKey ?? null;
+}
+
 // With a mouse, hovering a bar shows its figures and clicking a bar or month
 // opens the period. On a touch screen there's no hover and the columns are
 // narrow, so tapping a bar or month selects it: its figures show in a fixed
 // line under the chart, with an Open button to go to it.
 export function YearBar({ totals, keys, paydayOfMonth = 1, onPeriodClick, currentKey, due }: YearBarProps) {
   const hover = useMediaQuery("(hover: hover)");
+  const { today } = useAppData();
   const [picked, setPicked] = useState<string | null>(null);
   // Each bar is labelled with the month most of its pay period falls in.
   const data: Datum[] = MONTH_NAMES.map((name, idx) => {
@@ -106,9 +119,7 @@ export function YearBar({ totals, keys, paydayOfMonth = 1, onPeriodClick, curren
   const isEmpty = (d: Datum) => d.needs + d.wants + d.savings === 0 && d.periodKey !== currentKey;
   const topSeries = data.map((d) => ALL_SERIES.findLastIndex((s) => d[s.key] > 0));
   const showsDue = data.some((d) => d.due > 0);
-  // Touch: the period whose figures show under the chart. The running one until
-  // another is tapped, else the latest with anything in it.
-  const selectedKey = picked ?? (data.some((d) => d.periodKey === currentKey) ? currentKey : data.findLast((d) => !isEmpty(d))?.periodKey) ?? null;
+  const selectedKey = selectedPeriod(data.map((d) => ({ periodKey: d.periodKey, empty: isEmpty(d) })), picked, currentKey);
   const selected = data.find((d) => d.periodKey === selectedKey) ?? null;
   const dimmed = (idx: number) => !hover && selectedKey !== null && data[idx]?.periodKey !== selectedKey;
 
@@ -159,7 +170,7 @@ export function YearBar({ totals, keys, paydayOfMonth = 1, onPeriodClick, curren
             {/* The tooltip names the pay period itself (the "May" bar can run 24 May – 23 Jun) and its totals. */}
             {/* No floating tooltip on touch: it would cover the narrow neighbouring bars. The line under the chart shows the figures. */}
             <Tooltip
-              content={hover ? <PeriodTooltip paydayOfMonth={paydayOfMonth} currentKey={currentKey} /> : () => null}
+              content={hover ? <PeriodTooltip paydayOfMonth={paydayOfMonth} currentKey={currentKey} today={today} /> : () => null}
               cursor={hover ? { fill: "var(--secondary)", opacity: 0.6 } : false}
             />
             {ALL_SERIES.map((s, i) => (
@@ -199,7 +210,7 @@ export function YearBar({ totals, keys, paydayOfMonth = 1, onPeriodClick, curren
       <div className="grid grid-cols-12 border-t border-border pt-1 ml-11">
         {data.map((d) => {
           const running = d.periodKey === currentKey;
-          const spoken = `Pay period ${getPeriodLabel(d.periodKey, paydayOfMonth)}: ${formatCurrency(d.needs + d.wants)} spent, ${formatCurrency(d.savings)} saved${running ? ` so far, still in progress${d.due > 0 ? `, ${formatCurrency(d.due)} still due` : ""}` : ""}`;
+          const spoken = `Pay period ${getPeriodLabel(d.periodKey, paydayOfMonth, today)}: ${formatCurrency(d.needs + d.wants)} spent, ${formatCurrency(d.savings)} saved${running ? ` so far, still in progress${d.due > 0 ? `, ${formatCurrency(d.due)} still due` : ""}` : ""}`;
           // 44px tall, so a month is easy to hit with a thumb.
           const isSelected = !hover && d.periodKey === selectedKey;
           const className = cn(
@@ -245,7 +256,7 @@ export function YearBar({ totals, keys, paydayOfMonth = 1, onPeriodClick, curren
         <div className="mt-2 flex items-center gap-3 rounded-lg bg-secondary/50 pl-3 pr-1" aria-live="polite">
           <p className="flex-1 min-w-0 py-2 text-xs text-muted-foreground">
             <span className="block text-sm font-semibold text-foreground">
-              {getPeriodLabel(selected.periodKey, paydayOfMonth)}
+              {getPeriodLabel(selected.periodKey, paydayOfMonth, today)}
               {selected.periodKey === currentKey && <span className="font-normal text-muted-foreground"> · so far</span>}
             </span>
             Spent <span className="font-mono tabular-nums text-foreground">{formatCurrency(selected.needs + selected.wants)}</span>
@@ -256,7 +267,7 @@ export function YearBar({ totals, keys, paydayOfMonth = 1, onPeriodClick, curren
             <button
               type="button"
               onClick={() => onPeriodClick(selected.periodKey)}
-              aria-label={`Open ${getPeriodLabel(selected.periodKey, paydayOfMonth)} on the dashboard`}
+              aria-label={`Open ${getPeriodLabel(selected.periodKey, paydayOfMonth, today)} on the dashboard`}
               className="min-h-11 shrink-0 px-3 rounded-md text-sm font-medium text-primary hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               Open

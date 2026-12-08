@@ -1,7 +1,7 @@
 import { Transaction, RecurringPayment } from "@/types";
 import { WEEKDAY_LABELS } from "@/config/constants";
 import { sameChargeName } from "@/lib/chargeNames";
-import { subscriptionCharges, type Subscription } from "@/lib/insights";
+import { isRefund, subscriptionCharges, type Subscription } from "@/lib/insights";
 import { getPeriodRange, inRange, parseDateStr, toDateStr, type DateRange } from "@/lib/periods";
 import { formatShortDate } from "@/lib/format";
 import { roundMoney } from "@/lib/utils";
@@ -25,9 +25,8 @@ export interface WeekdayPoint {
   dateStr: string | null;
 }
 
-// Refunds are income tagged to an expense bucket (Needs/Wants/Savings). Salary
+// Refunds use the app's one rule (isRefund): money back in Needs or Wants. Salary
 // lands as Uncategorized income and must never count as a negative spend.
-const isRefund = (t: Transaction) => t.type === "income" && t.category !== "Uncategorized";
 // Money moved to savings isn't spending, here as everywhere else in the app:
 // neither the move nor money coming back from savings shows on the chart.
 // Regular bills are left out too: rent falls on whatever weekday the landlord
@@ -142,27 +141,36 @@ export const HABIT_MIN_WEEKS = 4;
  *   and the top day stays on top without its single biggest charge, so "Fridays
  *   cost you the most" is a fair claim;
  * - "one-payment": the top day is only on top because of one large payment
- *   (without it, another day would cost as much), so that payment is what the
- *   chart shows;
+ *   (more than half its bar; without it, another day would cost as much), so
+ *   that payment is what the chart shows. Never one bigger than the bar, as a
+ *   refund on the same day can make it;
+ * - "no-top-day": two days tie, or the top day is on top only by several
+ *   charges together, so no one day or payment can be named;
  * - "too-few": not enough weeks yet to call any day a habit;
  * - null: nothing spent.
  */
 export type WeekdayVerdict =
   | { kind: "habit"; point: WeekdayPoint }
   | { kind: "one-payment"; point: WeekdayPoint }
+  | { kind: "no-top-day" }
   | { kind: "too-few" }
   | null;
 
 export function weekdayVerdict(points: WeekdayPoint[], covered: DateRange | null): WeekdayVerdict {
-  const peak = points.find((p) => p.isMax);
-  if (!peak) return null;
-  const withoutBiggest = peak.amount - peak.largest;
-  if (peak.largestDate && points.some((p) => p !== peak && p.amount > withoutBiggest)) return { kind: "one-payment", point: peak };
+  const peaks = points.filter((p) => p.isMax);
+  if (peaks.length === 0) return null;
+  if (peaks.length > 1) return { kind: "no-top-day" };
+  const peak = peaks[0];
+  const withoutBiggest = Math.max(0, peak.amount - peak.largest);
+  if (points.some((p) => p !== peak && p.amount > withoutBiggest)) {
+    const onePayment = peak.largestDate !== null && peak.largest > peak.amount / 2 && peak.largest <= peak.amount;
+    return onePayment ? { kind: "one-payment", point: peak } : { kind: "no-top-day" };
+  }
   if (!covered || covered.from > covered.to || weekdayCounts(covered.from, covered.to).some((n) => n < HABIT_MIN_WEEKS)) return { kind: "too-few" };
   return { kind: "habit", point: peak };
 }
 
-/** The bar the chart can call a habit ("Fridays cost you the most"), or null (see weekdayVerdict). */
+/** The bar the chart can call a habit ("Fridays cost you the most"), or null (see weekdayVerdict). Used by tests. */
 export function weekdayHabit(points: WeekdayPoint[], covered: DateRange | null): WeekdayPoint | null {
   const v = weekdayVerdict(points, covered);
   return v?.kind === "habit" ? v.point : null;

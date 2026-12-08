@@ -1,5 +1,5 @@
 import type { CategoryRule, Transaction } from "@/types";
-import { cleanDescription } from "@/lib/format";
+import { matchingKey } from "@/lib/format";
 
 /**
  * Applies an edit of the rules list (from `before` to `after`) to the latest
@@ -85,7 +85,7 @@ export function ruleReach(transactions: Transaction[], rules: CategoryRule[], ke
   return transactions.filter((t) => {
     if (skip.has(t.id) || t.source !== "statement" || t.categorySource === "override" || t.categorySource === "manual") return false;
     if (t.type === "income" && !t.refund) return false;
-    const name = cleanDescription(t.description).toLowerCase();
+    const name = matchingKey(t.description);
     const first = ordered.find((r) => name.includes(r.keyword));
     return !!first && ours.has(first.keyword);
   }).length;

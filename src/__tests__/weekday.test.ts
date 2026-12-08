@@ -111,4 +111,43 @@ describe("when the chart can call a weekday a habit", () => {
     expect(weekdayVerdict(data, { from: "2026-06-01", to: "2026-06-14" })).toEqual({ kind: "too-few" });
     expect(weekdayHabit(data, null)).toBeNull();
   });
+
+  it("names no top day when two days tie", () => {
+    // Monday 2 × €25, Friday 1 × €50.
+    const txs = [tx({ amount: 25, date: "2026-06-01" }), tx({ amount: 25, date: "2026-06-08" }), tx({ amount: 50, date: "2026-06-05" })];
+    const data = buildWeekdayData(txs, "period", "2026-06", 1, today);
+    expect(weekdayVerdict(data, june)).toEqual({ kind: "no-top-day" });
+  });
+
+  it("names no payment when the top day is on top by several small charges", () => {
+    // Monday 2 × €25 (no charge more than half its bar), Tuesday €30.
+    const txs = [tx({ amount: 25, date: "2026-06-01" }), tx({ amount: 25, date: "2026-06-08" }), tx({ amount: 30, date: "2026-06-02" })];
+    const data = buildWeekdayData(txs, "period", "2026-06", 1, today);
+    expect(weekdayVerdict(data, june)).toEqual({ kind: "no-top-day" });
+    // Three charges, the biggest well under half the bar.
+    const three = [20, 20, 25].map((amount, i) => tx({ amount, date: ["2026-06-01", "2026-06-08", "2026-06-15"][i] }));
+    const data3 = buildWeekdayData([...three, tx({ amount: 50, date: "2026-06-02" })], "period", "2026-06", 1, today);
+    expect(weekdayVerdict(data3, june)).toEqual({ kind: "no-top-day" });
+  });
+
+  it("never names a payment bigger than the bar, as a refund on the same day can make it", () => {
+    // Friday: one €100 charge and a €60 refund, so the bar is €40. Other days €35.
+    const txs = [
+      tx({ amount: 100, date: "2026-06-05" }),
+      tx({ amount: 60, date: "2026-06-05", type: "income", category: "Wants" }),
+      ...["01", "02", "03", "04", "06", "07"].map((d) => tx({ amount: 35, date: `2026-06-${d}` })),
+    ];
+    const data = buildWeekdayData(txs, "period", "2026-06", 1, today);
+    expect(data.find((p) => p.isMax)).toMatchObject({ day: "Fri", amount: 40, largest: 100 });
+    const verdict = weekdayVerdict(data, june);
+    expect(verdict?.kind).not.toBe("one-payment");
+    expect(verdict).toEqual({ kind: "no-top-day" });
+  });
+
+  it("still names one payment that is more than half the bar", () => {
+    // Monday €10 + €60, Tuesday €40.
+    const txs = [tx({ amount: 10, date: "2026-06-01" }), tx({ amount: 60, date: "2026-06-08" }), tx({ amount: 40, date: "2026-06-02" })];
+    const data = buildWeekdayData(txs, "period", "2026-06", 1, today);
+    expect(weekdayVerdict(data, june)).toMatchObject({ kind: "one-payment", point: { day: "Mon", largest: 60 } });
+  });
 });

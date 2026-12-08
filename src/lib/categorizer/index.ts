@@ -1,7 +1,7 @@
 import { Category, CategoryRule, Transaction } from "@/types";
 import { pairRefunds } from "@/lib/refunds";
 import { isDeclinedPay, matchesPayKeyword } from "@/lib/earlyPay";
-import { cleanDescription } from "@/lib/format";
+import { matchingKey } from "@/lib/format";
 import { keywordPattern } from "@/lib/transfers";
 
 export interface CategorizeOptions {
@@ -77,8 +77,8 @@ export function applyCategorizationRules(
     if (override) return { ...tx, category: override, categorySource: "override" };
     if (tx.categorySource === "manual") return tx;
 
-    // Matched on the name as it's shown (no "•", single spaces), the same text rule keywords are made from.
-    const description = cleanDescription(tx.description).toLowerCase();
+    // Matched on the name with no "•" and single spaces, in lower case (matchingKey): never on how it is shown.
+    const description = matchingKey(tx.description);
     const moneyIn = tx.type === "income" && !tx.refund;
     const matched = isPayLike(tx, options, notPay)
       ? undefined
