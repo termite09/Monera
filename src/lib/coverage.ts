@@ -76,6 +76,13 @@ export function newestStatementRow(transactions: { date: string; source: string 
   return transactions.reduce<string | null>((latest, t) => (t.source === "statement" && (!latest || t.date > latest) ? t.date : latest), null);
 }
 
+/** The first day the statements cover: the earliest statement row or covered day. Null with no statements. */
+export function firstStatementDay(transactions: { date: string; source: string }[], coverage: CoverageSummary | null): string | null {
+  let first: string | null = coverage?.from ?? null;
+  for (const t of transactions) if (t.source === "statement" && (!first || t.date < first)) first = t.date;
+  return first;
+}
+
 /**
  * The last day Monera has statement data for: the later of the newest statement
  * row and the last day a statement covers (a top-up on an export's last day

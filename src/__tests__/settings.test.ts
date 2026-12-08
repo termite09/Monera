@@ -87,3 +87,48 @@ describe("migrateSettings", () => {
     expect(changed).toBe(true);
   });
 });
+
+describe("migrateSettings: nested defaults", () => {
+  const withNested = { ...defaults, display: { compact: false, theme: "system" } } as unknown as Settings;
+
+  it("fills a nested key the saved copy lacks, keeping every value the user saved", () => {
+    const loaded = { ...defaults, display: { compact: true } } as unknown as Partial<Settings>;
+    const { migrated, changed } = migrateSettings(loaded, withNested);
+    expect((migrated as unknown as { display: object }).display).toEqual({ compact: true, theme: "system" });
+    expect(changed).toBe(true);
+  });
+
+  it("never merges arrays: the user's list is taken whole, even an empty one", () => {
+    const loaded = { ...defaults, savingsVaultKeywords: [], settingsVersion: SETTINGS_VERSION } as Partial<Settings>;
+    expect(migrateSettings(loaded, defaults).migrated.savingsVaultKeywords).toEqual([]);
+  });
+
+  it("keeps the user's own record entries and keys the defaults don't know", () => {
+    const budgets = { "2026-05": { month: "2026-05", income: 2500, budgetRule: { needs: 50, wants: 30, savings: 20 } } };
+    const loaded = { ...defaults, monthlyBudgets: budgets, tourPages: { dashboard: true }, futureKey: 1 } as unknown as Partial<Settings>;
+    const { migrated, changed } = migrateSettings(loaded, defaults);
+    expect(migrated.monthlyBudgets).toEqual(budgets);
+    expect(migrated.tourPages).toEqual({ dashboard: true });
+    expect((migrated as unknown as { futureKey: number }).futureKey).toBe(1);
+    expect(changed).toBe(false);
+  });
+
+  it("never overwrites a user value with a default, null included", () => {
+    const loaded = { ...defaults, defaultBudgetRule: { needs: 50, wants: 30, savings: 20 }, excludedSubscriptions: null } as unknown as Partial<Settings>;
+    const { migrated } = migrateSettings(loaded, defaults);
+    expect(migrated.defaultBudgetRule).toEqual({ needs: 50, wants: 30, savings: 20 });
+    expect(migrated.excludedSubscriptions).toBeNull();
+  });
+
+  it("reads a file with no object in it as empty settings", () => {
+    const { migrated } = migrateSettings(null as unknown as Partial<Settings>, defaults);
+    expect(migrated.paydayOfMonth).toBe(defaults.paydayOfMonth);
+  });
+
+  it("withDefaults returns the very same object when nothing is missing", async () => {
+    const { withDefaults } = await import("@/lib/migrateSettings");
+    const loaded = { a: { b: 1 }, list: [1] };
+    expect(withDefaults(loaded, { a: { b: 2 }, list: [2, 3] })).toEqual({ value: loaded, filled: false });
+    expect(withDefaults(loaded, { a: { b: 2 }, list: [] }).value).toBe(loaded);
+  });
+});

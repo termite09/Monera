@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Transaction, Category, TransactionType } from "@/types";
 import type { NewTransaction } from "@/hooks/useTransactions";
-import { toDateStr } from "@/lib/periods";
+import { useAppData } from "@/contexts/AppDataContext";
 import { getDisplayCurrency } from "@/lib/format";
 import { cn, roundMoney } from "@/lib/utils";
 import { BUDGET_CATEGORIES } from "@/config/constants";
@@ -31,7 +31,8 @@ const TYPE_OPTIONS: { value: TransactionType; label: string }[] = [
 
 /** Add or edit a transaction you entered yourself. */
 export function TransactionForm({ onSubmit, onCancel, currency, initialValues, submitLabel = "Add transaction" }: TransactionFormProps) {
-  const [date, setDate] = useState(initialValues?.date ?? toDateStr(new Date()));
+  const { today } = useAppData();
+  const [date, setDate] = useState(initialValues?.date ?? today);
   const [description, setDescription] = useState(initialValues?.description ?? "");
   const [amount, setAmount] = useState(initialValues?.amount != null ? String(initialValues.amount) : "");
   const [type, setType] = useState<TransactionType>(initialValues?.type ?? "expense");

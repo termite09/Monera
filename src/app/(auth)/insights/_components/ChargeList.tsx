@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import type { Transaction } from "@/types";
 import { formatCurrency, formatDate, formatShortDate } from "@/lib/format";
-import { useToday } from "@/hooks/useToday";
+import { useAppData } from "@/contexts/AppDataContext";
 
 /**
  * The charges behind an opened row, the same on Merchants and Bills & subs:
@@ -13,7 +13,7 @@ import { useToday } from "@/hooks/useToday";
  */
 export function ChargeList({ charges, footer }: { charges: Transaction[]; footer?: ReactNode }) {
   // "6 Dec" this year, "6 Dec 2025" before it.
-  const year = useToday().slice(0, 4);
+  const year = useAppData().today.slice(0, 4);
   return (
     <div className="mx-4 mb-3 rounded-lg bg-secondary/50">
       <ul className="divide-y divide-border">

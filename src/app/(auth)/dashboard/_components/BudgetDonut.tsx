@@ -66,9 +66,12 @@ const STROKE = 13;
 
 /**
  * What a circle's centre says. "Left" means left after the bills already
- * committed this period, as Safe to spend counts them: Needs left + Wants left
- * is Safe to spend, and the Savings circle's "to save" is what Safe to spend
- * keeps apart for savings. A savings transfer still due counts like a bill.
+ * committed this period, counted as Safe to spend counts them. Needs left +
+ * Wants left equals Safe to spend only when the budget split adds up to 100 %
+ * and neither circle is over its budget (an over-budget circle shows how much
+ * over, not a negative "left", while Safe to spend nets it off). The Savings
+ * circle's "to save" is what Safe to spend keeps apart for savings. A savings
+ * transfer still due counts like a bill.
  */
 export function donutCenter({ category, spent, allocated, expected = false, past = false, due = 0 }: Pick<BudgetDonutProps, "category" | "spent" | "allocated" | "expected" | "past" | "due">) {
   const isSavings = category === "Savings";

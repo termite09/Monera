@@ -5,7 +5,8 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
-import { getCurrentPeriodKey } from "@/lib/periods";
+import { getPeriodKey } from "@/lib/periods";
+import { useAppData } from "@/contexts/AppDataContext";
 import { notifyUndo } from "@/lib/notify";
 import { formatCurrency, getPeriodLabel, getDisplayCurrency } from "@/lib/format";
 import { useSaveStatus } from "@/hooks/useSaveStatus";
@@ -40,9 +41,10 @@ export function PeriodForm({ periodKey, settings, updateSettings, onDirtyChange 
 
   const total = splitTotal(withFallback(split, basicsSplit));
   const incomeValid = !Number.isNaN(parseMoney(income));
-  const label = getPeriodLabel(periodKey, settings.paydayOfMonth);
+  const { today: todayDate } = useAppData();
+  const label = getPeriodLabel(periodKey, settings.paydayOfMonth, todayDate);
   // Says where the period shown sits, so the heading is right for any period the arrows reach.
-  const today = getCurrentPeriodKey(settings.paydayOfMonth);
+  const today = getPeriodKey(todayDate, settings.paydayOfMonth);
   const when = periodKey === today ? "This pay period" : periodKey < today ? "Past pay period" : "Upcoming pay period";
   const changed = {
     income: income !== base.income,

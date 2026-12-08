@@ -1,8 +1,7 @@
 "use client";
 
-import { createContext, useCallback, useContext, useMemo, useEffect, useEffectEvent, useRef, useState, ReactNode } from "react";
+import { createContext, useCallback, useContext, useMemo, ReactNode } from "react";
 import { useSession } from "next-auth/react";
-import { DriveAuthError } from "@/lib/errors";
 import { Transaction, Settings, Category, CategoryRule } from "@/types";
 import { DriveStructure } from "@/lib/google/folders";
 import { useDrive } from "@/hooks/useDrive";
@@ -10,13 +9,13 @@ import { useTransactions, type NewTransaction, type ChoicesSnapshot, type KnownR
 import { useSettings, type SettingsChange } from "@/hooks/useSettings";
 import { useRules } from "@/hooks/useRules";
 import { useToday } from "@/hooks/useToday";
+import { usePeriodAnchor } from "@/hooks/usePeriodAnchor";
+import { useTokenRecovery } from "@/hooks/useTokenRecovery";
 import { billsBetween, billsStartDate } from "@/lib/recurring";
 import { newestStatementRow, statementCoverage, statementDates, type CoverageSummary, type FileSpan } from "@/lib/coverage";
 import { SetupScreen } from "@/components/layout/SetupScreen";
-import { signOutAndClear } from "@/lib/session";
-import { toast } from "sonner";
-import { unreachableRetryDelayMs } from "@/lib/google/token";
-import { getCurrentPeriodKey, getPeriodKey, getPeriodRange, type DateRange } from "@/lib/periods";
+import type { DateRange } from "@/lib/periods";
+import { statementFacts, type StatementFacts } from "@/lib/insights";
 import { setDisplayCurrency } from "@/lib/format";
 import { exchangedOut, inMainCurrency } from "@/lib/pipeline";
 
@@ -24,6 +23,8 @@ interface AppDataContextValue {
   /** The pay period on screen, as "YYYY-MM" (the month it starts in). */
   periodKey: string;
   setPeriodKey: (key: string) => void;
+  /** Today as "YYYY-MM-DD", from useToday: the one clock every screen uses. */
+  today: string;
   accessToken: string | undefined;
   /** ISO code of the currency most statement rows are in (falls back to settings). */
   currency: string;
@@ -47,6 +48,8 @@ interface AppDataContextValue {
   billsStart: string;
   /** What the statements cover in the main currency, and any stretch missing between them. */
   coverage: CoverageSummary | null;
+  /** The first and last day the statements cover, and the subscriptions found in them (hidden and stopped ones split out). */
+  facts: StatementFacts;
   /** The days one statement file covers (by Drive file id), or null when unknown. */
   statementDatesOf: (fileId: string) => DateRange | null;
   /** What Monera read from each statement file (dates, rows), by Drive file id. */
@@ -85,17 +88,16 @@ interface AppDataContextValue {
 
 const AppDataContext = createContext<AppDataContextValue | null>(null);
 
-const GOOGLE_UNREACHABLE_TOAST = "google-unreachable";
-
 export function AppDataProvider({ children }: { children: ReactNode }) {
-  const [periodKey, setPeriodKey] = useState(() => getCurrentPeriodKey());
   const { data: session, update: refreshSession } = useSession();
   const accessToken = session?.error ? undefined : session?.accessToken;
   const drive = useDrive(accessToken, session?.user?.email ?? undefined);
   const { structure } = drive;
   const { settings, updateSettings, settingsLoaded, settingsFailed, refetchSettings, needsReauth: settingsRefused } = useSettings(accessToken, structure);
   const { rules, updateRules, rulesLoaded, rulesFailed, refetchRules, needsReauth: rulesRefused } = useRules(accessToken, structure);
-  const tx = useTransactions(accessToken, structure, rules, settings, settingsLoaded);
+  // One clock for the whole app: every screen reads `today` from here.
+  const today = useToday();
+  const tx = useTransactions(accessToken, structure, rules, settings, settingsLoaded, today);
 
   // Show amounts in the currency the user's statements are actually in (a GBP
   // account shows £), falling back to the settings default. Set during render —
@@ -105,18 +107,6 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const { currency, transactions, otherCurrency } = main;
   setDisplayCurrency(currency);
 
-  // Which pay period to show, kept right as data arrives (adjusted during render,
-  // React's pattern for state that follows other values):
-  //  - When the payday changes (settings load, onboarding, Settings), keep showing
-  //    "now" under the new payday.
-  //  - When a statement is added during this visit and none covers today's pay
-  //    period yet (a first upload is usually last month's export), show the
-  //    latest period that has one instead of an empty dashboard.
-  //  - When payday passes while the app stays open, move on to the new period
-  //    (an installed app can be left open for days).
-  // Opening the app always shows today's period: returning users expect "now",
-  // and the dashboard says where their latest statement ends. Both only apply
-  // while on "now"; a period the user picked is left alone.
   const { paydayOfMonth } = settings;
   const latestStatementDate = useMemo(() => newestStatementRow(transactions), [transactions]);
   const coverage = useMemo(() => statementCoverage(tx.coverage, currency), [tx.coverage, currency]);
@@ -124,9 +114,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const statementDatesOf = useCallback((fileId: string) => statementDates(fileSpans[fileId], currency), [fileSpans, currency]);
   const { exchanges } = tx;
   const exchangedOutBetween = useCallback((from: string, to: string) => exchangedOut(exchanges, currency, { from, to }), [exchanges, currency]);
-  const today = useToday();
   const billsStart = useMemo(() => billsStartDate(transactions, paydayOfMonth, today), [transactions, paydayOfMonth, today]);
-  const { recurringPayments } = settings;
+  const { recurringPayments, excludedSubscriptions } = settings;
   const { applyUserChanges } = tx;
   // A bill the statement already shows as paid isn't counted a second time.
   const bills = useCallback(
@@ -134,116 +123,28 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       applyUserChanges(billsBetween(recurringPayments, from, to, billsStart, paydayOfMonth, currency, opts?.evenIfInStatement ? [] : transactions)),
     [applyUserChanges, recurringPayments, billsStart, paydayOfMonth, currency, transactions]
   );
+  // Statement dates and subscriptions, once for every screen.
+  const facts = useMemo(() => statementFacts(transactions, coverage, excludedSubscriptions ?? []), [transactions, coverage, excludedSubscriptions]);
 
-  const nowKey = getPeriodKey(today, paydayOfMonth);
-  const [anchor, setAnchor] = useState({ payday: paydayOfMonth, now: nowKey, latestStatement: null as string | null, loaded: false });
-  // The statements first loading is recorded, not acted on: only a later change is an addition.
-  if (!anchor.loaded && tx.hasLoaded) {
-    setAnchor({ ...anchor, latestStatement: latestStatementDate, loaded: true });
-  }
-  const latestChanged = settingsLoaded && anchor.loaded && anchor.latestStatement !== latestStatementDate;
-  const paydayPassed = anchor.payday === paydayOfMonth && anchor.now !== nowKey;
-  if (anchor.payday !== paydayOfMonth || latestChanged || paydayPassed) {
-    let key = periodKey;
-    if (anchor.payday !== paydayOfMonth && key === getCurrentPeriodKey(anchor.payday)) {
-      key = getCurrentPeriodKey(paydayOfMonth);
-    }
-    if (paydayPassed && key === anchor.now) key = nowKey;
-    const current = getCurrentPeriodKey(paydayOfMonth);
-    if (latestChanged && latestStatementDate && key === current && latestStatementDate < getPeriodRange(current, paydayOfMonth).from) {
-      key = getPeriodKey(latestStatementDate, paydayOfMonth);
-    }
-    setAnchor({ payday: paydayOfMonth, now: nowKey, latestStatement: latestChanged ? latestStatementDate : anchor.latestStatement, loaded: anchor.loaded });
-    if (key !== periodKey) setPeriodKey(key);
-  }
+  // Which pay period to show, kept right as data arrives (see usePeriodAnchor).
+  const [periodKey, setPeriodKey] = usePeriodAnchor({ today, paydayOfMonth, latestStatementDate, statementsLoaded: tx.hasLoaded, settingsLoaded });
 
-  // Drive said the token isn't valid. After sleep or in a background tab the page
-  // can simply hold an old one: get a fresh one and load again once. Only no
-  // fresh token, or Drive refusing again, signs out.
-  const lastRetry = useRef(0);
-  // While Google can't be reached to renew the token: which attempt this is, and the next one's timer.
-  const unreachable = useRef<{ attempt: number; timer: ReturnType<typeof setTimeout> } | null>(null);
-  const [unreachableTick, setUnreachableTick] = useState(0);
-  // The token the loads use now (set after each commit), and a fresh token whose
-  // reload waits until the loads have it: refetching straight after
-  // refreshSession() would still send the old token, which Drive refuses.
-  const liveToken = useRef(accessToken);
-  const reloadWhenLive = useRef<string | null>(null);
-  // All four reload: any of them may have been refused while the token was
-  // renewed. Settings and rules only once the folders are known; before that
-  // they haven't run, and start by themselves once they are.
-  const reloadWithFreshToken = useEffectEvent(async () => {
-    try {
-      const results = await Promise.all([
-        drive.refetch(),
-        structure ? tx.refetch() : null,
-        structure ? refetchSettings() : null,
-        structure ? refetchRules() : null,
-      ]);
-      if (results.some((r) => r?.error instanceof DriveAuthError)) signOutAndClear("SessionExpired");
-    } catch {
-      signOutAndClear("SessionExpired");
-    }
+  // A refused token is renewed and everything loads again (see useTokenRecovery).
+  // Settings and rules reload only once the folders are known; before that they
+  // haven't run, and start by themselves once they are.
+  useTokenRecovery({
+    accessToken,
+    sessionError: session?.error,
+    refreshSession,
+    tokenRefused: drive.needsReauth || tx.needsReauth || settingsRefused || rulesRefused,
+    reloads: [drive.refetch, structure ? tx.refetch : null, structure ? refetchSettings : null, structure ? refetchRules : null],
   });
-  const retryWithFreshToken = useEffectEvent(async (fromTimer = false) => {
-    if (unreachable.current && !fromTimer) return; // a retry is already scheduled
-    // At most one retry a minute: refusal again within it means the sign-in is over.
-    if (!fromTimer && Date.now() - lastRetry.current < 60_000) return signOutAndClear("SessionExpired");
-    lastRetry.current = Date.now();
-    const refused = accessToken;
-    // Not a sign-out: say so and try again, waiting longer each time.
-    const tryAgainLater = () => {
-      const attempt = (unreachable.current?.attempt ?? 0) + 1;
-      toast.loading("Can't reach Google. Trying again…", { id: GOOGLE_UNREACHABLE_TOAST, duration: Infinity });
-      unreachable.current = { attempt, timer: setTimeout(() => setUnreachableTick((n) => n + 1), unreachableRetryDelayMs(attempt)) };
-    };
-    try {
-      const fresh = await refreshSession();
-      // No answer at all (weak connection, server error): next-auth gives null.
-      if (fresh == null) return tryAgainLater();
-      if (!fresh.accessToken || fresh.error) return signOutAndClear("SessionExpired");
-      // The server couldn't reach Google and still holds the same expired token.
-      if (fresh.renewFailed && fresh.accessToken === refused) return tryAgainLater();
-      if (unreachable.current) {
-        unreachable.current = null;
-        toast.dismiss(GOOGLE_UNREACHABLE_TOAST);
-      }
-      if (liveToken.current === fresh.accessToken) return void reloadWithFreshToken();
-      reloadWhenLive.current = fresh.accessToken;
-    } catch {
-      signOutAndClear("SessionExpired");
-    }
-  });
-  const tokenRefused = drive.needsReauth || tx.needsReauth || settingsRefused || rulesRefused;
-  useEffect(() => {
-    if (tokenRefused) retryWithFreshToken();
-  }, [tokenRefused]);
-  useEffect(() => {
-    if (unreachableTick > 0) retryWithFreshToken(true);
-  }, [unreachableTick]);
-  // Runs after the query hooks' own effects have handed them this render's token.
-  useEffect(() => {
-    liveToken.current = accessToken;
-    if (reloadWhenLive.current && reloadWhenLive.current === accessToken) {
-      reloadWhenLive.current = null;
-      reloadWithFreshToken();
-    }
-  }, [accessToken]);
-  useEffect(() => () => {
-    if (unreachable.current) clearTimeout(unreachable.current.timer);
-    toast.dismiss(GOOGLE_UNREACHABLE_TOAST);
-  }, []);
-
-  // The session itself reports the sign-in can't be renewed (revoked or expired):
-  // say so on the sign-in page rather than leaving a page that can't load or save.
-  useEffect(() => {
-    if (session?.error) signOutAndClear("SessionExpired");
-  }, [session?.error]);
 
   const value = useMemo<AppDataContextValue>(
     () => ({
       periodKey,
       setPeriodKey,
+      today,
       accessToken,
       currency,
       structure,
@@ -253,6 +154,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       bills,
       billsStart,
       coverage,
+      facts,
       statementDatesOf,
       statementFiles: fileSpans,
       exchangedOutBetween,
@@ -277,7 +179,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       refetch: tx.refetch,
     }),
     [
-      periodKey, accessToken, currency, structure, transactions, tx.knownRows, otherCurrency, bills, billsStart, coverage, statementDatesOf, fileSpans, exchangedOutBetween, settings, settingsLoaded, rules, rulesLoaded,
+      periodKey, setPeriodKey, today, accessToken, currency, structure, transactions, tx.knownRows, otherCurrency, bills, billsStart, coverage, facts, statementDatesOf, fileSpans, exchangedOutBetween, settings, settingsLoaded, rules, rulesLoaded,
       drive.isLoading, tx.isLoading, tx.hasLoaded, tx.error, tx.addManualTransaction, tx.deleteManualTransaction,
       tx.updateManualTransaction, tx.updateCategory, tx.bulkUpdateCategory, tx.bulkExclude, tx.bulkResetToDefault, tx.snapshotChoices, tx.restoreChoices,
       tx.refetch, updateSettings, updateRules,

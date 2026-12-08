@@ -1,22 +1,24 @@
 import { useMemo } from "react";
 import type { Transaction, Settings, PeriodTiming } from "@/types";
 import { useBudget } from "@/hooks/useBudget";
-import { latestStatementDay, type CoverageSummary } from "@/lib/coverage";
+import type { CoverageSummary } from "@/lib/coverage";
 import { billsStillToCome, computeSafeToSpend, expectedSubscriptionCharges, nextPayday } from "@/lib/safeToSpend";
-import { detectSubscriptions, isStopped, withoutHidden } from "@/lib/insights";
+import type { StatementFacts } from "@/lib/insights";
 import { getPeriodKey, getPeriodRange, inRange, parseDateStr, toDateStr } from "@/lib/periods";
 import { periodDate } from "@/lib/earlyPay";
 import { roundMoney } from "@/lib/utils";
 import { regularCharges } from "@/lib/weekday";
-import { billsByCategory, cardFigures, firstStatementDay, hasNoStatement, partialCoverage, spendable, stillToSave } from "./figures";
+import { billsByCategory, cardFigures, hasNoStatement, partialCoverage, spendable, stillToSave } from "./figures";
 
 /** Everything the dashboard shows for one pay period, derived from the app's data. */
-export function useDashboardData({ transactions, bills, coverage, settings, periodKey, today }: {
+export function useDashboardData({ transactions, bills, coverage, facts, settings, periodKey, today }: {
   transactions: Transaction[];
   /** From the app data: the bills between two dates. */
   bills: (from: string, to: string) => Transaction[];
   /** What the statements cover, from the app data. */
   coverage: CoverageSummary | null;
+  /** From the app data: statement dates and subscriptions, worked out once for every screen. */
+  facts: StatementFacts;
   settings: Settings;
   periodKey: string;
   /** "YYYY-MM-DD" */
@@ -47,19 +49,16 @@ export function useDashboardData({ transactions, bills, coverage, settings, peri
   // later of its newest transaction and its last settled row of any kind (a
   // top-up on the export's last day still shows the export reaches that day),
   // so the dashboard and the Statements page give the same date.
-  const latestImported = useMemo(() => latestStatementDay(transactions, coverage), [transactions, coverage]);
+  const { latestImported, firstImported } = facts;
   // Detected subscriptions expected before payday. Safe to spend holds them back,
   // and the "Upcoming bills" card lists exactly what Safe to spend holds back.
   // Stopped subscriptions aren't expected again, so nothing is held back for them.
-  const subscriptions = useMemo(
-    () => withoutHidden(detectSubscriptions(transactions), settings.excludedSubscriptions ?? []).filter((s) => !isStopped(s, latestImported)),
-    [transactions, settings.excludedSubscriptions, latestImported]
-  );
+  const subscriptions = facts.activeSubscriptions;
   // Spending by day leaves out charges that land on a fixed date (bills paid from
   // the account, subscriptions, stopped ones too): their weekday isn't a habit.
   const chartLeaveOut = useMemo(
-    () => regularCharges(transactions, settings.recurringPayments, withoutHidden(detectSubscriptions(transactions), settings.excludedSubscriptions ?? [])),
-    [transactions, settings.recurringPayments, settings.excludedSubscriptions]
+    () => regularCharges(transactions, settings.recurringPayments, facts.visibleSubscriptions),
+    [transactions, settings.recurringPayments, facts.visibleSubscriptions]
   );
   const safeInfo = useMemo(() => {
     // One clock for the whole dashboard: the day from useToday.
@@ -100,7 +99,6 @@ export function useDashboardData({ transactions, bills, coverage, settings, peri
 
   const currentKey = getPeriodKey(today, paydayOfMonth);
   const timing: PeriodTiming = periodKey === currentKey ? "current" : periodKey < currentKey ? "past" : "future";
-  const firstImported = useMemo(() => firstStatementDay(transactions, coverage?.from), [transactions, coverage]);
   const noStatement = hasNoStatement(timing, range, firstImported, latestImported);
   // Part of the period has no statement (it starts later or stops earlier): the figures miss that part.
   const partial = noStatement ? null : partialCoverage(range, firstImported, latestImported);

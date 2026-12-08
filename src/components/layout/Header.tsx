@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { addMonths } from "@/lib/periods";
 import { getPeriodLabel } from "@/lib/format";
+import { useAppData } from "@/contexts/AppDataContext";
 
 interface CommonProps {
   paydayOfMonth?: number;
@@ -32,6 +33,7 @@ type HeaderProps = CommonProps & (
 );
 
 export function Header({ periodKey, onPeriodChange, paydayOfMonth = 1, isLoading = false, navLabel, periodReady = true, showPeriod = true, offLabel = "All pay periods", yearNav }: HeaderProps) {
+  const { today } = useAppData();
   return (
     <header
       className="sticky top-0 z-20 bg-background/80 backdrop-blur-sm border-b border-border"
@@ -78,7 +80,7 @@ export function Header({ periodKey, onPeriodChange, paydayOfMonth = 1, isLoading
                 {!periodReady ? (
                   <span className="inline-block h-4 w-28 align-middle rounded bg-secondary motion-safe:animate-pulse" aria-hidden />
                 ) : (
-                  periodKey && getPeriodLabel(periodKey, paydayOfMonth)
+                  periodKey && getPeriodLabel(periodKey, paydayOfMonth, today)
                 )}
               </span>
               <Button variant="ghost" size="icon" onClick={() => periodKey && onPeriodChange?.(addMonths(periodKey, 1))} className="size-11 sm:size-9 text-muted-foreground" aria-label="Next pay period">

@@ -3,7 +3,7 @@ import { addMonths, clampDayToMonth, getPeriodBounds, getPeriodKey, getPeriodRan
 import { cleanDescription } from "@/lib/format";
 import { roundMoney } from "@/lib/utils";
 import { getPeriodSpend, netExpenseByCategory } from "@/lib/finance";
-import type { CoverageSummary } from "@/lib/coverage";
+import { firstStatementDay, latestStatementDay, type CoverageSummary } from "@/lib/coverage";
 import { pairRefunds } from "@/lib/refunds";
 import { sameChargeName } from "@/lib/chargeNames";
 
@@ -366,11 +366,35 @@ export function hiddenSubscriptionNames(
   return withoutBills(all, bills).filter((s) => isHiddenName(s.name, excluded)).map((s) => s.name);
 }
 
-/** The first day the statements cover: the earliest statement row or covered day. */
-export function firstStatementDay(transactions: { date: string; source: string }[], coverage: CoverageSummary | null): string | null {
-  let first: string | null = coverage?.from ?? null;
-  for (const t of transactions) if (t.source === "statement" && (!first || t.date < first)) first = t.date;
-  return first;
+// The first statement day lives with the latest one, in coverage.ts; re-exported for callers here.
+export { firstStatementDay };
+
+/** What every screen reads about the statements: the days they cover and the subscriptions found in them. */
+export interface StatementFacts {
+  /** The first day the statements cover (see firstStatementDay). */
+  firstImported: string | null;
+  /** The last day the statements cover (see latestStatementDay). */
+  latestImported: string | null;
+  /** Every subscription detected, hidden ones included. */
+  subscriptions: Subscription[];
+  /** Those the user hasn't hidden. */
+  visibleSubscriptions: Subscription[];
+  /** Not hidden and not stopped: the ones expected to charge again. */
+  activeSubscriptions: Subscription[];
+}
+
+/** Worked out once for the whole app, so the dashboard and Insights use the same definitions. */
+export function statementFacts(transactions: Transaction[], coverage: CoverageSummary | null, excludedSubscriptions: string[] = []): StatementFacts {
+  const latestImported = latestStatementDay(transactions, coverage);
+  const subscriptions = detectSubscriptions(transactions);
+  const visibleSubscriptions = withoutHidden(subscriptions, excludedSubscriptions);
+  return {
+    firstImported: firstStatementDay(transactions, coverage),
+    latestImported,
+    subscriptions,
+    visibleSubscriptions,
+    activeSubscriptions: visibleSubscriptions.filter((s) => !isStopped(s, latestImported)),
+  };
 }
 
 /**

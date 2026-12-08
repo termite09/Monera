@@ -1,17 +1,18 @@
 import { describe, it, expect } from "vitest";
-import { billsByCategory, cardFigures, dueDatesByCategory, firstStatementDay, hasNoStatement, partialCoverage, spendable, stillToSave } from "@/app/(auth)/dashboard/figures";
+import { billsByCategory, cardFigures, dueDatesByCategory, hasNoStatement, partialCoverage, spendable, stillToSave } from "@/app/(auth)/dashboard/figures";
 import type { PeriodSummary } from "@/types";
 import type { UpcomingBill } from "@/lib/safeToSpend";
+import { firstStatementDay } from "@/lib/insights";
 
 const MAY = { from: "2026-05-01", to: "2026-05-31" };
 const summary: PeriodSummary = { income: 2100, totalExpenses: 900, needs: 500, wants: 300, savings: 100, remaining: 1200 };
 
-describe("firstStatementDay", () => {
+describe("firstStatementDay (the one copy, in lib/insights)", () => {
   it("takes the oldest statement row or coverage start, ignoring bills", () => {
     const txs = [{ date: "2026-03-10", source: "statement" }, { date: "2026-01-01", source: "recurring" }];
-    expect(firstStatementDay(txs, "2026-03-05")).toBe("2026-03-05");
+    expect(firstStatementDay(txs, { from: "2026-03-05", to: "2026-03-31", gaps: [] })).toBe("2026-03-05");
     expect(firstStatementDay(txs, null)).toBe("2026-03-10");
-    expect(firstStatementDay([], undefined)).toBeNull();
+    expect(firstStatementDay([], null)).toBeNull();
   });
 });
 
@@ -91,5 +92,12 @@ describe("dueDatesByCategory", () => {
   it("gives each category its last due date, and whether they all fall that day", () => {
     const due = dueDatesByCategory([bill("Savings", "2026-05-11"), bill("Fun" as UpcomingBill["category"], "2026-05-15"), bill("Wants", "2026-05-11"), bill("Savings", "2026-05-11")]);
     expect(due).toEqual({ Savings: { last: "2026-05-11", oneDay: true }, Wants: { last: "2026-05-15", oneDay: false } });
+  });
+});
+
+describe("bucketOf", () => {
+  it("Needs and Savings stay; Wants and anything not yet sorted count as Wants", async () => {
+    const { bucketOf } = await import("@/app/(auth)/dashboard/figures");
+    expect(["Needs", "Savings", "Wants", "Uncategorized"].map(bucketOf)).toEqual(["Needs", "Savings", "Wants", "Wants"]);
   });
 });

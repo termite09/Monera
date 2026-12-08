@@ -15,7 +15,6 @@ import { AppTour } from "@/components/onboarding/AppTour";
 import { UpcomingChargesCard } from "./_components/UpcomingChargesCard";
 import { useAppData } from "@/contexts/AppDataContext";
 import { payKeywordFor } from "@/lib/earlyPay";
-import { useToday } from "@/hooks/useToday";
 import { parseDateStr, toDateStr } from "@/lib/periods";
 import { formatCurrency, formatLongDate, formatShortDate, plural } from "@/lib/format";
 import { addOnce, cn, roundMoney } from "@/lib/utils";
@@ -49,13 +48,12 @@ const DONUTS = [
 
 export default function DashboardPage() {
   const router = useRouter();
-  const { periodKey, setPeriodKey, transactions, bills, coverage, otherCurrency, exchangedOutBetween, settings, settingsLoaded, currency, isLoading: dataLoading, ready, txError, refetch, updateSettings } = useAppData();
+  const { periodKey, setPeriodKey, today, transactions, bills, coverage, facts, otherCurrency, exchangedOutBetween, settings, settingsLoaded, currency, isLoading: dataLoading, ready, txError, refetch, updateSettings } = useAppData();
   // Until settings arrive, the defaults (payday, period) would flash wrong
   // figures and dates: show the loading state instead.
   const isLoading = dataLoading || !settingsLoaded;
   const { paydayOfMonth } = settings;
-  const today = useToday();
-  const dash = useDashboardData({ transactions, bills, coverage, settings, periodKey, today });
+  const dash = useDashboardData({ transactions, bills, coverage, facts, settings, periodKey, today });
   const { range, budget, safeInfo, latestImported, periodGaps, timing, noStatement, partial, upcoming, dueBy, toSave, spend, figures, payday } = dash;
   const { summary, budgetAllocations, uncategorizedExpense, unconfirmedSalaryTx } = budget;
 

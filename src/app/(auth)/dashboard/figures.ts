@@ -2,13 +2,6 @@ import type { PeriodSummary, PeriodTiming } from "@/types";
 import type { DateRange } from "@/lib/periods";
 import type { UpcomingBill } from "@/lib/safeToSpend";
 
-/** The first day any statement covers: its oldest row, or where the coverage starts. Null with no statements. */
-export function firstStatementDay(transactions: { date: string; source: string }[], coverageFrom: string | null | undefined): string | null {
-  let first: string | null = coverageFrom ?? null;
-  for (const t of transactions) if (t.source === "statement" && (first === null || t.date < first)) first = t.date;
-  return first;
-}
-
 /**
  * No statement touches this period (running or past): a confident number would be
  * a guess. That's before the first statement, or after the latest one.
@@ -32,11 +25,18 @@ export function partialCoverage(range: DateRange, firstImported: string | null, 
   return from === range.from && to === range.to ? null : { from, to };
 }
 
-/** Bills still to come, by category. Wants and anything not yet sorted count as Wants. */
+type Bucket = "Needs" | "Wants" | "Savings";
+
+/** The budget bucket a category counts in: Wants and anything not yet sorted count as Wants. */
+export function bucketOf(category: string): Bucket {
+  return category === "Needs" || category === "Savings" ? category : "Wants";
+}
+
+/** Bills still to come, by category (see bucketOf). */
 export function billsByCategory(items: UpcomingBill[]): { Needs: number; Wants: number; Savings: number } {
   const due = { Needs: 0, Wants: 0, Savings: 0 };
   for (const b of items) {
-    const cat = b.category === "Needs" || b.category === "Savings" ? b.category : "Wants";
+    const cat = bucketOf(b.category);
     due[cat] = Math.round((due[cat] + b.amount) * 100) / 100;
   }
   return due;
@@ -46,10 +46,10 @@ export function billsByCategory(items: UpcomingBill[]): { Needs: number; Wants: 
  * When each category's bills still due fall: the last date, and whether they all
  * fall on that one day (so a ring can say "due 11 Dec" or "due by 15 Dec").
  */
-export function dueDatesByCategory(items: UpcomingBill[]): Partial<Record<"Needs" | "Wants" | "Savings", { last: string; oneDay: boolean }>> {
-  const out: Partial<Record<"Needs" | "Wants" | "Savings", { last: string; oneDay: boolean }>> = {};
+export function dueDatesByCategory(items: UpcomingBill[]): Partial<Record<Bucket, { last: string; oneDay: boolean }>> {
+  const out: Partial<Record<Bucket, { last: string; oneDay: boolean }>> = {};
   for (const b of items) {
-    const cat = b.category === "Needs" || b.category === "Savings" ? b.category : "Wants";
+    const cat = bucketOf(b.category);
     const seen = out[cat];
     if (!seen) out[cat] = { last: b.date, oneDay: true };
     else out[cat] = { last: b.date > seen.last ? b.date : seen.last, oneDay: seen.oneDay && b.date === seen.last };

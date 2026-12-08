@@ -9,11 +9,9 @@ import { ErrorState } from "@/components/layout/ErrorState";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AppTour } from "@/components/onboarding/AppTour";
 import { useAppData } from "@/contexts/AppDataContext";
-import { useToday } from "@/hooks/useToday";
-import { latestStatementDay } from "@/lib/coverage";
 import {
-  buildPeriodInsights, detectSubscriptions, firstStatementDay, groupByMerchant, hiddenSubscriptionNames, isHiddenName, isRefund,
-  isStopped, periodComparison, withoutBills, withoutHidden, yearDataStart, yearOfPayPeriod, yearRange,
+  buildPeriodInsights, groupByMerchant, hiddenSubscriptionNames, isHiddenName, isRefund,
+  periodComparison, withoutBills, withoutHidden, yearDataStart, yearOfPayPeriod, yearRange,
 } from "@/lib/insights";
 import { billsStillToCome } from "@/lib/safeToSpend";
 import { billsByCategory } from "../dashboard/figures";
@@ -47,11 +45,10 @@ const INSIGHTS_TABS: { value: InsightsTab; label: string }[] = [
 const isInsightsTab = (v: string | null): v is InsightsTab => INSIGHTS_TABS.some((t) => t.value === v);
 
 export default function InsightsPage() {
-  const { periodKey, setPeriodKey, transactions, bills, billsStart, coverage, settings, settingsLoaded, isLoading, txError, refetch, updateSettings } = useAppData();
+  const { periodKey, setPeriodKey, today, transactions, bills, billsStart, coverage, facts, settings, settingsLoaded, isLoading, txError, refetch, updateSettings } = useAppData();
   const { paydayOfMonth } = settings;
   const router = useRouter();
   const searchParams = useSearchParams();
-  const today = useToday();
   const [tab, setTabState] = useState<InsightsTab>(() => {
     const t = searchParams.get("tab");
     return isInsightsTab(t) ? t : "merchants";
@@ -89,8 +86,7 @@ export default function InsightsPage() {
   // statement also shows count too, since this is the bill's own history.
   const billsPaid = useMemo(() => bills(billsStart, today, { evenIfInStatement: true }), [bills, billsStart, today]);
 
-  const lastStatementDay = useMemo(() => latestStatementDay(transactions, coverage), [transactions, coverage]);
-  const firstDay = useMemo(() => firstStatementDay(transactions, coverage), [transactions, coverage]);
+  const { latestImported: lastStatementDay, firstImported: firstDay, activeSubscriptions } = facts;
 
   // Still due by payday in the running period, for the Year chart's takeaway:
   // worked out exactly as the dashboard's "due by payday" (bills, savings
@@ -98,12 +94,10 @@ export default function InsightsPage() {
   // By category too, so the running bar can draw it in each one's colour.
   const dueThisPeriod = useMemo(() => {
     const range = getPeriodRange(currentKey, paydayOfMonth);
-    const subs = withoutHidden(detectSubscriptions(transactions), settings.excludedSubscriptions ?? [])
-      .filter((s) => !isStopped(s, lastStatementDay));
-    const { billsDue, billItems } = billsStillToCome([...transactions, ...bills(range.from, range.to)], subs, range, today);
+    const { billsDue, billItems } = billsStillToCome([...transactions, ...bills(range.from, range.to)], activeSubscriptions, range, today);
     const by = billsByCategory(billItems);
     return { total: billsDue, needs: by.Needs, wants: by.Wants, savings: by.Savings };
-  }, [transactions, bills, currentKey, paydayOfMonth, settings.excludedSubscriptions, lastStatementDay, today]);
+  }, [transactions, bills, currentKey, paydayOfMonth, activeSubscriptions, today]);
   // The first pay-period year with any data, so Previous year stops there.
   const firstYear = useMemo(() => {
     const first = transactions.reduce<string | null>((min, t) => (t.source !== "recurring" && (!min || t.date < min) ? t.date : min), firstDay);
@@ -153,11 +147,11 @@ export default function InsightsPage() {
   const otherRefunds = roundMoney(rowsTotal - insights.spending);
 
   // Subscriptions span all history, not just the selected period.
-  const allSubscriptions = useMemo(() => detectSubscriptions(transactions), [transactions]);
+  const { subscriptions: allSubscriptions, visibleSubscriptions } = facts;
   // Not hidden, and not already one of the user's bills (no charge counted twice).
   const subscriptions = useMemo(
-    () => withoutBills(withoutHidden(allSubscriptions, settings.excludedSubscriptions ?? []), settings.recurringPayments),
-    [allSubscriptions, settings.excludedSubscriptions, settings.recurringPayments]
+    () => withoutBills(visibleSubscriptions, settings.recurringPayments),
+    [visibleSubscriptions, settings.recurringPayments]
   );
 
   // Hiding only tidies a list, and the row vanishes at once, so the undo is offered

@@ -7,7 +7,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
-import { getCurrentPeriodKey } from "@/lib/periods";
+import { getPeriodKey } from "@/lib/periods";
+import { useAppData } from "@/contexts/AppDataContext";
 import { formatCurrency, ordinal, getDisplayCurrency } from "@/lib/format";
 import { generateId } from "@/lib/utils";
 import { BUDGET_CATEGORIES, MONTH_NAMES } from "@/config/constants";
@@ -23,8 +24,10 @@ const PAGE_SIZE = 10;
 const newBillId = (name: string) => generateId(`rec-${name}-${Date.now()}`);
 
 function MonthYearPicker({ value, onChange, label, id }: { value: string; onChange: (v: string) => void; label: string; id?: string }) {
-  const now = new Date();
-  const years = Array.from({ length: 16 }, (_, i) => now.getFullYear() - 10 + i);
+  // The app's one clock: today as "YYYY-MM-DD".
+  const today = useAppData().today;
+  const thisYear = Number(today.slice(0, 4));
+  const years = Array.from({ length: 16 }, (_, i) => thisYear - 10 + i);
   const [year, month] = value ? value.split("-") : ["", ""];
   const set = (y: string, m: string) => onChange(y && m ? `${y}-${m}` : "");
 
@@ -33,11 +36,11 @@ function MonthYearPicker({ value, onChange, label, id }: { value: string; onChan
     <div className="flex flex-col gap-1.5" role="group" aria-labelledby={labelId}>
       <Label id={labelId} htmlFor={id}>{label}</Label>
       <div className="grid grid-cols-2 gap-1.5">
-        <NativeSelect id={id} aria-label="Month" value={month} onChange={(e) => set(year || String(now.getFullYear()), e.target.value)} className="h-11 sm:h-10 px-2">
+        <NativeSelect id={id} aria-label="Month" value={month} onChange={(e) => set(year || String(thisYear), e.target.value)} className="h-11 sm:h-10 px-2">
           <option value="">Month</option>
           {MONTH_NAMES.map((n, i) => <option key={n} value={String(i + 1).padStart(2, "0")}>{n}</option>)}
         </NativeSelect>
-        <NativeSelect aria-label="Year" value={year} onChange={(e) => set(e.target.value, month || String(now.getMonth() + 1).padStart(2, "0"))} className="h-11 sm:h-10 px-2">
+        <NativeSelect aria-label="Year" value={year} onChange={(e) => set(e.target.value, month || today.slice(5, 7))} className="h-11 sm:h-10 px-2">
           <option value="">Year</option>
           {years.map((yr) => <option key={yr} value={String(yr)}>{yr}</option>)}
         </NativeSelect>
@@ -74,7 +77,7 @@ export function RecurringForm({ settings, updateSettings, onDirtyChange }: {
   onDirtyChange?: (dirty: boolean) => void;
 }) {
   // A new bill starts in the pay period running today, not the calendar month.
-  const currentPeriod = getCurrentPeriodKey(settings.paydayOfMonth);
+  const currentPeriod = getPeriodKey(useAppData().today, settings.paydayOfMonth);
   const items = settings.recurringPayments;
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
