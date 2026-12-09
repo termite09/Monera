@@ -1,4 +1,5 @@
 import { ImageResponse } from "next/og";
+import { LOGO_ARMS, LOGO_LARGE, LOGO_MARK_VIEWBOX, LOGO_STEMS } from "@/lib/logo";
 
 // Open Graph / Twitter share image for the whole site. Next renders this at build
 // time and injects the og:image + twitter:image tags automatically, so any link to
@@ -52,8 +53,13 @@ export default async function Image() {
           fontFamily: serif,
         }}
       >
-        <div style={{ display: "flex", fontSize: 42, opacity: 0.9, marginBottom: 36 }}>
-          Monera
+        <div style={{ display: "flex", alignItems: "center", gap: 14, fontSize: 42, marginBottom: 36 }}>
+          <svg width={48} height={44} viewBox={LOGO_MARK_VIEWBOX}>
+            <path d={LOGO_ARMS} fill="none" stroke="#FFFFFF" strokeWidth={LOGO_LARGE.arm} strokeLinecap="round" strokeLinejoin="round" />
+            <path d={LOGO_STEMS} fill="none" stroke="#FFFFFF" strokeWidth={LOGO_LARGE.stem} strokeLinecap="round" strokeLinejoin="round" />
+            <circle cx="32" cy={LOGO_LARGE.coinY} r={LOGO_LARGE.coinR} fill="#E3A63A" />
+          </svg>
+          <span style={{ opacity: 0.9 }}>Monera</span>
         </div>
         <div
           style={{

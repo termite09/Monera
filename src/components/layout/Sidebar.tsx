@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { signOutAndClear } from "@/lib/session";
 import { NAV_ITEMS } from "./navItems";
 import { useAppData } from "@/contexts/AppDataContext";
+import { LogoMark } from "@/components/LogoMark";
 
 export function Sidebar() {
   const pathname = usePathname();
@@ -19,7 +20,8 @@ export function Sidebar() {
   return (
     <aside className="hidden lg:flex flex-col w-56 h-screen fixed left-0 top-0 bg-card border-r border-border z-30">
       <div className="px-5 py-6">
-        <p className="text-2xl text-foreground font-serif">
+        <p className="flex items-center gap-2 text-2xl text-foreground font-serif">
+          <LogoMark size={26} />
           Monera
         </p>
         <p className="text-xs text-muted-foreground mt-0.5">Your money, your Drive</p>

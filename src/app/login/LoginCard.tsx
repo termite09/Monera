@@ -5,6 +5,7 @@ import { signIn } from "next-auth/react";
 import Link from "next/link";
 import { Roboto } from "next/font/google";
 import { AlertCircle, Loader2 } from "lucide-react";
+import { LogoMark } from "@/components/LogoMark";
 
 // Google's sign-in button guidelines ask for Roboto Medium on the button label.
 const roboto = Roboto({ weight: "500", subsets: ["latin"], display: "swap" });
@@ -48,6 +49,7 @@ export function LoginCard({ error }: { error?: string }) {
     <div className="min-h-screen bg-background flex items-center justify-center p-6">
       {/* CSS entrance (not JS) so the card is visible in the server HTML before hydration. */}
       <div className="w-full max-w-sm motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-4 motion-safe:duration-500">
+        <LogoMark size={52} className="mx-auto mb-4" />
         <p className="text-5xl text-foreground tracking-tight mb-2 font-serif text-center" aria-hidden>
           Monera
         </p>

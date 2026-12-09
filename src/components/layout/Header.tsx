@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { addMonths } from "@/lib/periods";
 import { getPeriodLabel } from "@/lib/format";
 import { useAppData } from "@/contexts/AppDataContext";
+import { LogoMark } from "@/components/LogoMark";
 
 interface CommonProps {
   paydayOfMonth?: number;
@@ -46,7 +47,8 @@ export function Header({ periodKey, onPeriodChange, paydayOfMonth = 1, isLoading
       )}
 
       <div className="max-w-2xl mx-auto px-4 h-14 flex items-center justify-between lg:max-w-none lg:px-6">
-        <span className="text-base font-semibold text-foreground lg:hidden font-serif">
+        <span className="flex items-center gap-1.5 text-base font-semibold text-foreground lg:hidden font-serif">
+          <LogoMark size={22} />
           Monera
         </span>
 

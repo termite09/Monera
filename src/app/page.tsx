@@ -6,6 +6,7 @@ import { Check, Folder, X } from "lucide-react";
 import { GITHUB_URL } from "@/config/constants";
 import { Button } from "@/components/ui/button";
 import { SiteFooter } from "./_components/SiteFooter";
+import { LogoMark } from "@/components/LogoMark";
 
 
 // Single source of truth for the FAQ — rendered on the page AND emitted as
@@ -141,7 +142,10 @@ export default async function Home() {
     <div className="min-h-screen bg-background flex flex-col">
       {/* Nav */}
       <header className="px-6 py-5 flex items-center justify-between max-w-5xl mx-auto w-full">
-        <span className="font-serif text-2xl text-foreground tracking-tight">Monera</span>
+        <span className="flex items-center gap-2 font-serif text-2xl text-foreground tracking-tight">
+          <LogoMark size={30} />
+          Monera
+        </span>
         <nav aria-label="Main" className="flex items-center gap-4">
           <a
             href={GITHUB_URL}
