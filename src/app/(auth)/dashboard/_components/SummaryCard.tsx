@@ -35,8 +35,9 @@ interface SummaryCardProps {
  */
 export function tileFontSize(shown: string): string {
   // Bigger than the tile's label, so the figure reads first.
-  if (shown.length <= 10) return "text-base sm:text-lg";
-  if (shown.length <= 12) return "text-xs sm:text-lg";
+  // Never split across lines ("+" alone above "€2,000.00"): longer figures step down a size instead.
+  if (shown.length <= 9) return "whitespace-nowrap text-base sm:text-lg";
+  if (shown.length <= 12) return "whitespace-nowrap text-sm sm:text-lg";
   return "text-[11px] wrap-anywhere sm:text-base md:text-lg";
 }
 
