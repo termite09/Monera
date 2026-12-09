@@ -1,7 +1,8 @@
 /**
  * A made-up account for the landing-page screenshots: nobody's real data.
- * Payday on the 24th, €2,100 pay, and three weeks of ordinary spending up to
- * Sunday 14 June 2026 ("today" is Monday 15 June, see tests/e2e/support/env.ts).
+ * Payday on the 24th, €2,100 pay, the whole previous pay period and three weeks
+ * of this one, up to Sunday 14 June 2026 (enough weeks for the weekday chart to
+ * name a busiest day honestly) ("today" is Monday 15 June, see tests/e2e/support/env.ts).
  */
 
 import type { Settings } from "@/types";
@@ -13,6 +14,37 @@ const HEADER = "Type,Product,Started Date,Completed Date,Description,Amount,Fee,
 type Row = [string, string, string, string, number];
 
 const ROWS: Row[] = [
+  ["Transfer", "Current", "2026-04-24 08:00", "Salary Northwind Ltd", 2100],
+  ["Card Payment", "Current", "2026-04-25 11:30", "Lidl", -51.2],
+  ["Card Payment", "Current", "2026-04-25 21:10", "Trattoria Roma", -46],
+  ["Card Payment", "Current", "2026-04-27 08:40", "Costa Coffee", -4.2],
+  ["Card Payment", "Current", "2026-04-28 19:00", "Bolt", -7.9],
+  ["Card Payment", "Current", "2026-04-29 18:10", "PureGym", -34.99],
+  ["Card Payment", "Current", "2026-04-30 12:20", "Pharmacy Apollo", -9.8],
+  ["Card Payment", "Current", "2026-05-01 20:15", "Wolt", -19.6],
+  ["Card Payment", "Current", "2026-05-02 10:45", "Carrefour", -62.4],
+  ["Card Payment", "Current", "2026-05-02 20:30", "Cinema City", -24],
+  ["Card Payment", "Current", "2026-05-03 12:00", "Lidl", -28.3],
+  ["Card Payment", "Current", "2026-05-05 08:40", "Costa Coffee", -4.2],
+  ["Card Payment", "Current", "2026-05-06 17:30", "Shell", -45],
+  ["Card Payment", "Current", "2026-05-07 19:40", "Bolt", -8.6],
+  ["Card Payment", "Current", "2026-05-08 20:00", "Wolt", -23.1],
+  ["Card Payment", "Current", "2026-05-09 11:15", "Lidl", -57.9],
+  ["Card Payment", "Current", "2026-05-09 21:30", "Trattoria Roma", -52],
+  ["Card Payment", "Current", "2026-05-10 13:00", "Carrefour", -31.2],
+  ["Card Payment", "Current", "2026-05-12 08:40", "Costa Coffee", -4.2],
+  ["Card Payment", "Current", "2026-05-13 16:20", "Zara", -39.95],
+  ["Card Payment", "Current", "2026-05-14 18:50", "Bolt", -9.4],
+  ["Card Payment", "Current", "2026-05-15 20:10", "Wolt", -18.7],
+  ["Card Payment", "Current", "2026-05-16 10:30", "Carrefour", -66.1],
+  ["Card Payment", "Current", "2026-05-16 19:45", "Cinema City", -22],
+  ["Card Payment", "Current", "2026-05-17 12:10", "Lidl", -33.5],
+  ["Card Payment", "Current", "2026-05-19 08:40", "Costa Coffee", -4.2],
+  ["Card Payment", "Current", "2026-05-20 17:40", "Shell", -47],
+  ["Card Payment", "Current", "2026-05-21 12:30", "Pharmacy Apollo", -14.3],
+  ["Card Payment", "Current", "2026-05-22 20:20", "Wolt", -21.4],
+  ["Card Payment", "Current", "2026-05-23 11:00", "Lidl", -54.6],
+  ["Card Payment", "Current", "2026-05-23 21:15", "Trattoria Roma", -49],
   ["Transfer", "Current", "2026-05-24 08:00", "Salary Northwind Ltd", 2100],
   ["Card Payment", "Current", "2026-05-24 11:20", "Lidl", -46.3],
   ["Transfer", "Current", "2026-05-25 09:00", "To EUR Holiday", -150],
@@ -44,7 +76,7 @@ const ROWS: Row[] = [
 
 /** The statement as Revolut would export it, with running balances so coverage checks out. */
 function statementCsv(): string {
-  let current = 312.4;
+  let current = 280.15;
   let vault = 600;
   const lines = ROWS.map(([type, product, started, description, amount]) => {
     const balance = product === "Current" ? (current = Math.round((current + amount) * 100) / 100) : (vault = Math.round((vault + amount) * 100) / 100);
@@ -77,6 +109,6 @@ export function demoAccount() {
   return {
     settings: SETTINGS_DEMO,
     rules: RULES_DEMO,
-    statements: [{ name: "account-statement_2026-05-24_2026-06-14.csv", csv: statementCsv() }],
+    statements: [{ name: "account-statement_2026-04-24_2026-06-14.csv", csv: statementCsv() }],
   };
 }

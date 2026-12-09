@@ -44,23 +44,20 @@ const MONTH = [
 // The landing's dashboard picture: the part of the capture below the hero's own
 // figures (Budget progress, Upcoming bills, Spending by day), with no sidebar.
 // Crop boxes in the source image's pixels.
-const DESKTOP_SHOT = { w: 2528, h: 2000, crop: { x: 474, y: 591, w: 2026, h: 1287 } };
-const MOBILE_SHOT = { w: 780, h: 1688, crop: { x: 0, y: 770, w: 780, h: 710 } };
+const DESKTOP_SHOT = { w: 2528, h: 2000, crop: { x: 472, y: 586, w: 2002, h: 1304 } };
+const MOBILE_SHOT = { w: 780, h: 1688, crop: { x: 0, y: 800, w: 780, h: 530 } };
 
-/** Shows one region of a screenshot, scaled to the container's width. */
-function CroppedShot({ src, alt, shot, className }: { src: string; alt: string; shot: typeof DESKTOP_SHOT; className?: string }) {
+/**
+ * Shows one region of a screenshot, scaled to the container's width: the light
+ * capture on a light page, the dark one on a dark page (only the shown one loads).
+ */
+function CroppedShot({ src, darkSrc, alt, shot, className }: { src: string; darkSrc: string; alt: string; shot: typeof DESKTOP_SHOT; className?: string }) {
   const { w, h, crop } = shot;
+  const place = { width: `${(w / crop.w) * 100}%`, height: "auto", left: `${(-crop.x / crop.w) * 100}%`, top: `${(-crop.y / crop.h) * 100}%` };
   return (
     <div className={`relative overflow-hidden rounded-xl border border-border bg-background ${className ?? ""}`} style={{ aspectRatio: `${crop.w} / ${crop.h}` }}>
-      <Image
-        src={src}
-        alt={alt}
-        width={w}
-        height={h}
-        sizes="(min-width: 1024px) 1300px, 125vw"
-        className="absolute max-w-none"
-        style={{ width: `${(w / crop.w) * 100}%`, height: "auto", left: `${(-crop.x / crop.w) * 100}%`, top: `${(-crop.y / crop.h) * 100}%` }}
-      />
+      <Image src={src} alt={alt} width={w} height={h} sizes="(min-width: 1024px) 1300px, 125vw" className="absolute max-w-none dark:hidden" style={place} />
+      <Image src={darkSrc} alt={alt} width={w} height={h} sizes="(min-width: 1024px) 1300px, 125vw" className="absolute max-w-none hidden dark:block" style={place} />
     </div>
   );
 }
@@ -210,13 +207,15 @@ export default async function Home() {
           {/* Only the cards below the hero's figures, cropped from the captures. */}
           <CroppedShot
             src="/screenshot-dashboard-mobile.png"
-            alt="Monera on a phone: budget progress for Needs, Wants and Savings, and a car insurance bill due before payday"
+            darkSrc="/screenshot-dashboard-mobile-dark.png"
+            alt="Monera on a phone: budget progress for Needs, Wants and Savings, with a car insurance bill due before payday"
             shot={MOBILE_SHOT}
             className="mt-10 sm:hidden"
           />
           <CroppedShot
             src="/screenshot-dashboard.png"
-            alt="Monera dashboard: budget progress for Needs, Wants and Savings, a car insurance bill due before payday, and spending by day of the week"
+            darkSrc="/screenshot-dashboard-dark.png"
+            alt="Monera dashboard: budget progress for Needs, Wants and Savings, a car insurance bill due before payday, and spending by day of the week, with Saturdays the busiest"
             shot={DESKTOP_SHOT}
             className="mt-10 hidden sm:block"
           />
