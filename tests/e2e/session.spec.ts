@@ -20,6 +20,17 @@ test("a Google token Drive keeps refusing signs the user out, and says why", asy
   await expect(page.getByRole("button", { name: "Continue with Google" })).toBeVisible();
 });
 
+test("a sign-in without the Drive permission says so, and Sign in again explains on the sign-in page", async ({ page, drive }) => {
+  drive.seed(account());
+  drive.missingScope = true;
+  await page.goto("/dashboard");
+  await expect(page.getByRole("heading", { name: "Monera needs access to its Drive files" })).toBeVisible();
+  await expect(page.getByText("Setup didn't finish")).toHaveCount(0);
+  await page.getByRole("button", { name: "Sign in again" }).click();
+  await expect(page).toHaveURL(/\/login\?error=DriveAccess$/);
+  await expect(alerts(page)).toHaveText(/tick the box for Google Drive files/);
+});
+
 test("a refused token is retried once, so a stale token doesn't sign the user out", async ({ page, drive }) => {
   drive.seed(account());
   drive.unauthorized = true;

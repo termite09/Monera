@@ -1,5 +1,5 @@
 import { DriveFile } from "@/types";
-import { DriveAuthError } from "@/lib/errors";
+import { DriveAuthError, DriveScopeError } from "@/lib/errors";
 
 const DRIVE_API = "https://www.googleapis.com/drive/v3";
 const UPLOAD_API = "https://www.googleapis.com/upload/drive/v3";
@@ -18,6 +18,17 @@ async function isRateLimited(response: Response): Promise<boolean> {
   if (response.status !== 403) return false;
   const body = await response.clone().json().catch(() => null);
   return /ratelimitexceeded/i.test(JSON.stringify(body?.error?.errors ?? []));
+}
+
+/**
+ * Drive's 403 for a token Google issued without the Drive permission. Matched on
+ * Google's scope wording only: "insufficientPermissions" alone can also mean the
+ * account can't change one particular file.
+ */
+export async function isMissingScope(response: Response): Promise<boolean> {
+  if (response.status !== 403) return false;
+  const body = await response.clone().json().catch(() => null);
+  return /ACCESS_TOKEN_SCOPE_INSUFFICIENT|insufficient authentication scopes/i.test(JSON.stringify(body?.error ?? {}));
 }
 
 async function driveRequest(
@@ -44,6 +55,7 @@ async function driveRequest(
   }
 
   if (response.status === 401) throw new DriveAuthError();
+  if (await isMissingScope(response)) throw new DriveScopeError();
 
   // Back off on rate limiting, but cap retries so a sustained limit can't spin
   // forever — surface the error after a few exponential attempts instead.

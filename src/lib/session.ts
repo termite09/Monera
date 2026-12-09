@@ -6,7 +6,7 @@ import { signOut } from "next-auth/react";
  * the Google account) and the offline cache (app files only now, but older
  * versions also kept signed-in pages). `reason` shows on the sign-in page.
  */
-export async function signOutAndClear(reason?: "SessionExpired"): Promise<void> {
+export async function signOutAndClear(reason?: "SessionExpired" | "DriveAccess"): Promise<void> {
   try { sessionStorage.clear(); } catch { /* storage blocked — nothing to clear */ }
   try {
     Object.keys(localStorage).filter((k) => k.startsWith("monera-drive:")).forEach((k) => localStorage.removeItem(k));

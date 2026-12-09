@@ -1,6 +1,6 @@
 import NextAuth from "next-auth";
 import Google from "next-auth/providers/google";
-import { refreshGoogleToken, revokeGoogleToken } from "@/lib/google/token";
+import { refreshGoogleToken, hasDriveScope } from "@/lib/google/token";
 
 declare module "next-auth" {
   interface Session {
@@ -24,6 +24,14 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     }),
   ],
   callbacks: {
+    // Google lets people untick the Drive box on its screen. Without it every
+    // Drive call is refused, so send them back to sign in with a clear reason
+    // instead of letting them into an app that can't load.
+    async signIn({ account }) {
+      // Only when Google says which permissions it granted (it always does).
+      if (account?.provider === "google" && typeof account.scope === "string" && !hasDriveScope(account.scope)) return "/login?error=DriveAccess";
+      return true;
+    },
     // Access is controlled by Google itself: OAuth test users during the testing
     // phase, then anyone with a Google account once the app is published. Each
     // user's data lives in their own Drive (drive.file scope), so there is no
@@ -59,13 +67,10 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     // Loop-safe: /login is outside the (auth) group and needs no session.
     error: "/login",
   },
-  events: {
-    // Sign-out also ends Monera's access at Google, so a copied session cookie
-    // stops working too. Failures are swallowed; the cookie is cleared regardless.
-    async signOut(message) {
-      if ("token" in message) await revokeGoogleToken(message.token);
-    },
-  },
+  // Sign-out deliberately does NOT revoke the Google grant. Revoking ends the
+  // grant for the whole account: signing straight back in then failed to open
+  // the Monera folder, and every other device was signed out too. The cookie
+  // is cleared on sign-out and lasts at most a week (below).
   session: {
     strategy: "jwt",
     // A week, renewed while in use (the page refreshes the session every few

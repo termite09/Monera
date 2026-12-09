@@ -38,6 +38,8 @@ export class FakeDrive {
   private seq = 0;
   /** Answer every request with 401, as Drive does for an expired token. */
   unauthorized = false;
+  /** The token was issued without the Drive permission: every call gets Drive's 403 for that. */
+  missingScope = false;
   /** When set, only requests carrying this access token are accepted; the rest get 401. */
   acceptedToken: string | null = null;
   /** Small on purpose, so every listing exercises the app's pagination. */
@@ -120,6 +122,9 @@ export class FakeDrive {
     if (method === "OPTIONS") return route.fulfill({ status: 204, headers: CORS });
     const wrongToken = this.acceptedToken !== null && request.headers()["authorization"] !== `Bearer ${this.acceptedToken}`;
     if (this.unauthorized || wrongToken) return this.json(route, 401, { error: { code: 401, message: "Invalid Credentials" } });
+    if (this.missingScope) {
+      return this.json(route, 403, { error: { code: 403, message: "Request had insufficient authentication scopes.", errors: [{ reason: "insufficientPermissions" }], status: "PERMISSION_DENIED" } });
+    }
 
     const url = new URL(request.url());
     const fileId = url.pathname.match(/\/files\/([^/]+)$/)?.[1];

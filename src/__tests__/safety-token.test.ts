@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { refreshGoogleToken, REFRESH_ERROR, revokeGoogleToken, unreachableRetryDelayMs } from "@/lib/google/token";
+import { refreshGoogleToken, REFRESH_ERROR, unreachableRetryDelayMs } from "@/lib/google/token";
 
 const NOW = 1_800_000_000_000;
 const opts = (fetchImpl: typeof fetch) => ({ clientId: "id", clientSecret: "secret", now: NOW, fetch: fetchImpl });
@@ -70,34 +70,3 @@ describe("unreachableRetryDelayMs", () => {
   });
 });
 
-describe("revokeGoogleToken", () => {
-  it("posts the refresh token to Google's revoke endpoint", async () => {
-    const f = vi.fn(async () => new Response("", { status: 200 }));
-    await revokeGoogleToken({ refreshToken: "r1", accessToken: "a1" }, { fetch: f as unknown as typeof fetch });
-    const [url, init] = f.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe("https://oauth2.googleapis.com/revoke");
-    expect(init.method).toBe("POST");
-    expect(String(init.body)).toBe("token=r1");
-    expect(init.signal).toBeInstanceOf(AbortSignal);
-  });
-
-  it("falls back to the access token when there is no refresh token", async () => {
-    const f = vi.fn(async () => new Response("", { status: 200 }));
-    await revokeGoogleToken({ accessToken: "a1" }, { fetch: f as unknown as typeof fetch });
-    expect(String((f.mock.calls[0] as unknown as [string, RequestInit])[1].body)).toBe("token=a1");
-  });
-
-  it("does nothing without a token", async () => {
-    const f = vi.fn();
-    await revokeGoogleToken(null, { fetch: f as unknown as typeof fetch });
-    await revokeGoogleToken({}, { fetch: f as unknown as typeof fetch });
-    expect(f).not.toHaveBeenCalled();
-  });
-
-  it("never throws, so sign-out always goes ahead", async () => {
-    const down = vi.fn(async () => { throw new TypeError("network"); });
-    await expect(revokeGoogleToken({ refreshToken: "r1" }, { fetch: down as unknown as typeof fetch })).resolves.toBeUndefined();
-    const refused = vi.fn(async () => new Response('{"error":"invalid_token"}', { status: 400 }));
-    await expect(revokeGoogleToken({ refreshToken: "r1" }, { fetch: refused as unknown as typeof fetch })).resolves.toBeUndefined();
-  });
-});

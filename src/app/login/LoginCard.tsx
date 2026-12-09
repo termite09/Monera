@@ -11,11 +11,13 @@ const roboto = Roboto({ weight: "500", subsets: ["latin"], display: "swap" });
 
 // Maps sign-in failure codes (from NextAuth or our auth layout) to plain English.
 // Auth.js routes its own error codes here as ?error=<Type>; the default covers
-// every OAuth/config code, so only our custom SessionExpired needs special copy.
+// every OAuth/config code, so only our custom codes (SessionExpired, DriveAccess) need special copy.
 function errorMessage(code: string): string {
   switch (code) {
     case "SessionExpired":
       return "Your session expired. Please sign in again.";
+    case "DriveAccess":
+      return "Monera needs access to its own files in your Google Drive. Sign in again and, on Google's screen, tick the box for Google Drive files (or choose Select all).";
     default:
       return "Sign-in didn't complete. Please try again.";
   }

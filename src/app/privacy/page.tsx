@@ -145,8 +145,7 @@ export default function PrivacyPage() {
       <section id="data-retention-and-sign-out">
         <h2>{title("data-retention-and-sign-out")}</h2>
         <p>
-          When you sign out, your sign-in cookie (with its tokens) is cleared straight away, Monera
-          asks Google to end its access to your account, the transactions held in memory are dropped, and anything Monera kept in this browser&apos;s
+          When you sign out, your sign-in cookie (with its tokens) is cleared straight away, the transactions held in memory are dropped, and anything Monera kept in this browser&apos;s
           offline copy is deleted. No personal data stays on Monera servers after sign-out. Your
           financial data stays in your own Google Drive, and you can delete it there at any time.
         </p>

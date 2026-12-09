@@ -14,6 +14,7 @@ import { useTokenRecovery } from "@/hooks/useTokenRecovery";
 import { billsBetween, billsStartDate } from "@/lib/recurring";
 import { newestStatementRow, statementCoverage, statementDates, type CoverageSummary, type FileSpan } from "@/lib/coverage";
 import { SetupScreen } from "@/components/layout/SetupScreen";
+import { signOutAndClear } from "@/lib/session";
 import type { DateRange } from "@/lib/periods";
 import { statementFacts, type StatementFacts } from "@/lib/insights";
 import { setDisplayCurrency } from "@/lib/format";
@@ -191,6 +192,17 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   // session-loading race after OAuth redirect would show SetupScreen prematurely
   // and then complete without Drive ever having fired.
   if (!structure && !!accessToken) {
+    if (drive.missingScope) {
+      return (
+        <SetupScreen
+          error="missing drive access"
+          errorTitle="Monera needs access to its Drive files"
+          errorMessage="Google signed you in without it. Sign in again and, on Google's screen, tick the box for Google Drive files (or choose Select all)."
+          retryLabel="Sign in again"
+          onRetry={() => signOutAndClear("DriveAccess")}
+        />
+      );
+    }
     return <SetupScreen error={drive.error} onRetry={drive.refetch} />;
   }
 

@@ -7,6 +7,8 @@ import { signOutAndClear } from "@/lib/session";
 interface SetupScreenProps {
   error?: string | null;
   onRetry?: () => void;
+  /** The retry button's words; "Try again" unless retrying means something else. */
+  retryLabel?: string;
   /** Heading and explanation shown with an error. */
   errorTitle?: string;
   errorMessage?: string;
@@ -20,6 +22,7 @@ interface SetupScreenProps {
 export function SetupScreen({
   error,
   onRetry,
+  retryLabel = "Try again",
   errorTitle = "Setup didn't finish",
   errorMessage = "We couldn't open your Monera folder in Google Drive. This is usually temporary, so please try again.",
   folderHref,
@@ -43,7 +46,7 @@ export function SetupScreen({
             </div>
             {onRetry && (
               <Button onClick={onRetry} className="mt-6 w-full">
-                Try again
+                {retryLabel}
               </Button>
             )}
             {folderHref && (

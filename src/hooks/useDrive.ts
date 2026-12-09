@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ensureDriveStructure, type DriveStructure } from "@/lib/google/folders";
-import { DriveAuthError } from "@/lib/errors";
+import { DriveAuthError, DriveScopeError } from "@/lib/errors";
 
 const STORAGE_PREFIX = "monera-drive:";
 
@@ -55,7 +55,7 @@ export function useDrive(accessToken: string | undefined, userKey: string | unde
     enabled: !!accessToken && !!userKey,
     // ensureDriveStructure is idempotent and the structure rarely changes.
     staleTime: 30 * 60 * 1000,
-    retry: (count, err) => !(err instanceof DriveAuthError) && count < 1,
+    retry: (count, err) => !(err instanceof DriveAuthError) && !(err instanceof DriveScopeError) && count < 1,
   });
 
   const needsReauth = query.error instanceof DriveAuthError;
@@ -69,6 +69,8 @@ export function useDrive(accessToken: string | undefined, userKey: string | unde
     isLoading: query.isPending,
     error,
     needsReauth,
+    /** Signed in without the Drive permission: only signing in again can fix it. */
+    missingScope: query.error instanceof DriveScopeError,
     refetch: query.refetch,
   };
 }

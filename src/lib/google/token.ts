@@ -72,38 +72,6 @@ export async function refreshGoogleToken(
   return { ...withoutError(token), renewFailed: true };
 }
 
-const REVOKE_URL = "https://oauth2.googleapis.com/revoke";
-const REVOKE_TIMEOUT_MS = 5_000;
-
-/**
- * Asks Google to end Monera's access on sign-out, so a copied session cookie
- * can't keep renewing Drive access (its next renewal gets invalid_grant, which
- * ends that session). Revoking the refresh token also revokes its access
- * tokens. Never throws and never logs the token: sign-out goes ahead whatever
- * Google says, and the user re-consents on the next sign-in anyway.
- */
-export async function revokeGoogleToken(
-  token: { refreshToken?: unknown; accessToken?: unknown } | null | undefined,
-  opts: { fetch?: typeof fetch } = {}
-): Promise<void> {
-  const value = typeof token?.refreshToken === "string" && token.refreshToken
-    ? token.refreshToken
-    : typeof token?.accessToken === "string" && token.accessToken
-      ? token.accessToken
-      : null;
-  if (!value) return;
-  try {
-    await (opts.fetch ?? fetch)(REVOKE_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ token: value }),
-      signal: AbortSignal.timeout(REVOKE_TIMEOUT_MS),
-    });
-  } catch {
-    // Offline or Google down: the cookie is still cleared.
-  }
-}
-
 function withoutError(token: GoogleToken): GoogleToken {
   const rest = { ...token };
   delete rest.error;
@@ -117,4 +85,11 @@ function withoutError(token: GoogleToken): GoogleToken {
  */
 export function unreachableRetryDelayMs(attempt: number): number {
   return Math.min(5 * 60_000, 15_000 * 2 ** Math.max(0, attempt - 1));
+}
+
+export const DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive.file";
+
+/** Whether Google granted Monera's Drive permission (`scope` is Google's space-separated list). */
+export function hasDriveScope(scope: unknown): boolean {
+  return typeof scope === "string" && scope.split(/\s+/).includes(DRIVE_FILE_SCOPE);
 }
