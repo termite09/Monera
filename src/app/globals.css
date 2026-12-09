@@ -2,6 +2,8 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
 
 @theme inline {
   --font-sans: "DM Sans", sans-serif;
@@ -73,6 +75,75 @@
   --chart-bar: #97928A;
 }
 
+
+/* Dark: chosen in Settings, or following the device when set to "System".
+   The script in the root layout sets data-theme before the first paint; the
+   media query covers the moment before it runs (and browsers without script). */
+:root { color-scheme: light; }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --background: #0E1218;
+  --foreground: #ECEEF1;
+  --card: #161B23;
+  --card-foreground: #ECEEF1;
+  --popover: #1B212B;
+  --popover-foreground: #ECEEF1;
+  --primary: #8FB3E8;
+  --primary-foreground: #0E1218;
+  --secondary: #1F2630;
+  --secondary-foreground: #ECEEF1;
+  --muted: #1F2630;
+  --muted-foreground: #9AA3B0;
+  --accent: #1F2630;
+  --accent-foreground: #ECEEF1;
+  --destructive: #F26D6D;
+  --border: #2A323D;
+  --input: #333C48;
+  --ring: #8FB3E8;
+
+  /* The same navy family turned around: Needs lightest, Wants mid, so both read on dark. */
+  --cat-needs: #8FB3E8;
+  --cat-wants: #4F86D4;
+  --cat-savings: #D9A440;
+  --status-ok: #3DBE8B;
+  --status-ok-bg: #12291F;
+  --status-over: #F87171;
+  --status-over-bg: #2E1517;
+  --chart-bar: #6E7681;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    color-scheme: dark;
+    --background: #0E1218;
+    --foreground: #ECEEF1;
+    --card: #161B23;
+    --card-foreground: #ECEEF1;
+    --popover: #1B212B;
+    --popover-foreground: #ECEEF1;
+    --primary: #8FB3E8;
+    --primary-foreground: #0E1218;
+    --secondary: #1F2630;
+    --secondary-foreground: #ECEEF1;
+    --muted: #1F2630;
+    --muted-foreground: #9AA3B0;
+    --accent: #1F2630;
+    --accent-foreground: #ECEEF1;
+    --destructive: #F26D6D;
+    --border: #2A323D;
+    --input: #333C48;
+    --ring: #8FB3E8;
+
+    /* The same navy family turned around: Needs lightest, Wants mid, so both read on dark. */
+    --cat-needs: #8FB3E8;
+    --cat-wants: #4F86D4;
+    --cat-savings: #D9A440;
+    --status-ok: #3DBE8B;
+    --status-ok-bg: #12291F;
+    --status-over: #F87171;
+    --status-over-bg: #2E1517;
+    --chart-bar: #6E7681;
+  }
+}
 
 html {
   /* Room for the scrollbar is always kept, so pages don't jump sideways when

@@ -68,7 +68,7 @@ export function Segmented<T extends string>({
             className={cn(
               "font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               active
-                ? "bg-card text-foreground border border-border"
+                ? "bg-card dark:bg-input text-foreground border border-border"
                 : "text-foreground/70 hover:text-foreground border border-transparent",
               itemClassName
             )}

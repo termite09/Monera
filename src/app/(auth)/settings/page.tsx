@@ -19,6 +19,7 @@ import { sayNotSaved } from "./_components/saveFailed";
 import { RulesForm } from "./_components/RulesForm";
 import { AppTour } from "@/components/onboarding/AppTour";
 import { SettingsSkeleton } from "./_components/SettingsSkeleton";
+import { AppearanceSection } from "./_components/AppearanceSection";
 
 const SETTINGS_SLIDES = [
   {
@@ -214,9 +215,11 @@ export default function SettingsPage() {
         {/* Account things, once, under Basics: not repeated at the foot of every tab. */}
         {tab === "basics" && (
           <>
+        <AppearanceSection />
+
         {/* Your data — make the privacy claim checkable from inside the app */}
         {structure?.rootId && (
-          <section aria-labelledby="your-data" className="mt-2 pt-4 border-t border-border">
+          <section aria-labelledby="your-data" className="pt-4 border-t border-border">
             <h2 id="your-data" className="text-sm font-semibold text-foreground">Your data</h2>
             <p className="text-sm text-muted-foreground mt-1 max-w-[60ch]">
               Everything Monera saves lives in one folder in your Google Drive. Nothing is stored anywhere else. Delete the folder at any time to remove all of it.

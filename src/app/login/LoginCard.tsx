@@ -69,10 +69,10 @@ export function LoginCard({ error }: { error?: string }) {
             onClick={handleSignIn}
             disabled={pending}
             aria-busy={pending}
-            className={`${roboto.className} w-full h-12 inline-flex items-center justify-center gap-3 rounded-lg border border-[#747775] bg-white px-3 text-sm text-[#1F1F1F] transition-colors hover:bg-[#F8F8F8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-wait disabled:opacity-80`}
+            className={`${roboto.className} w-full h-12 inline-flex items-center justify-center gap-3 rounded-lg border border-[#747775] bg-white px-3 text-sm text-[#1F1F1F] transition-colors hover:bg-[#F8F8F8] dark:border-[#8E918F] dark:bg-[#131314] dark:text-[#E3E3E3] dark:hover:bg-[#1F1F1F] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-wait disabled:opacity-80`}
           >
             {pending ? (
-              <Loader2 className="size-5 motion-safe:animate-spin text-[#1F1F1F]" aria-hidden />
+              <Loader2 className="size-5 motion-safe:animate-spin text-[#1F1F1F] dark:text-[#E3E3E3]" aria-hidden />
             ) : (
               <svg viewBox="0 0 48 48" className="size-5" aria-hidden>
                 <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
