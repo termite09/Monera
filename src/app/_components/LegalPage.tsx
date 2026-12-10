@@ -80,8 +80,8 @@ export function LegalPage({ page, title, updated, summary, sections, children }:
 /** The contact address, kept on one line so it never splits mid-address. */
 export function ContactEmail() {
   return (
-    <a href="mailto:alex12-christou@hotmail.com" className="underline underline-offset-2 whitespace-nowrap">
-      alex12-christou@hotmail.com
+    <a href="mailto:hello@mymonera.com" className="underline underline-offset-2 whitespace-nowrap">
+      hello@mymonera.com
     </a>
   );
 }
