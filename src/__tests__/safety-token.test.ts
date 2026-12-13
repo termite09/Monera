@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { refreshGoogleToken, REFRESH_ERROR, unreachableRetryDelayMs } from "@/lib/google/token";
+import { googlePicture, refreshGoogleToken, REFRESH_ERROR, unreachableRetryDelayMs, withPicture } from "@/lib/google/token";
 
 const NOW = 1_800_000_000_000;
 const opts = (fetchImpl: typeof fetch) => ({ clientId: "id", clientSecret: "secret", now: NOW, fetch: fetchImpl });
@@ -70,3 +70,33 @@ describe("unreachableRetryDelayMs", () => {
   });
 });
 
+
+describe("profile picture missing from the sign-in", () => {
+  const pic = "https://lh3.googleusercontent.com/a/abc=s96-c";
+
+  it("asks Google's profile service once and keeps a Google-hosted picture", async () => {
+    const f = vi.fn(async () => json({ name: "A", picture: pic }));
+    const next = await withPicture({ accessToken: "a" }, f as unknown as typeof fetch);
+    expect(next).toMatchObject({ picture: pic, pictureChecked: true });
+    // Asked once: a later call doesn't ask again.
+    await withPicture({ accessToken: "a", pictureChecked: true }, f as unknown as typeof fetch);
+    expect(f).toHaveBeenCalledTimes(1);
+  });
+
+  it("doesn't ask when the sign-in already had a picture, or the session is over", async () => {
+    const f = vi.fn();
+    const has = { accessToken: "a", picture: pic };
+    expect(await withPicture(has, f as unknown as typeof fetch)).toBe(has);
+    await withPicture({ accessToken: "a", error: REFRESH_ERROR }, f as unknown as typeof fetch);
+    expect(f).not.toHaveBeenCalled();
+  });
+
+  it("takes nothing but a Google-hosted https image, and shrugs off Google being down", async () => {
+    expect(await googlePicture("a", (async () => json({ picture: "https://evil.example/x.png" })) as unknown as typeof fetch)).toBeUndefined();
+    expect(await googlePicture("a", (async () => json({ picture: "http://lh3.googleusercontent.com/x" })) as unknown as typeof fetch)).toBeUndefined();
+    expect(await googlePicture("a", (async () => json({}, 401)) as unknown as typeof fetch)).toBeUndefined();
+    expect(await googlePicture("a", (async () => { throw new TypeError("offline"); }) as unknown as typeof fetch)).toBeUndefined();
+    // Not found this time: marked as checked, so pages don't keep asking.
+    expect(await withPicture({ accessToken: "a" }, (async () => json({}, 500)) as unknown as typeof fetch)).toEqual({ accessToken: "a", pictureChecked: true });
+  });
+});

@@ -7,6 +7,7 @@ import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
 import { signOutAndClear } from "@/lib/session";
 import { NAV_ITEMS } from "./navItems";
+import { AccountBadge } from "./AccountBadge";
 import { useAppData } from "@/contexts/AppDataContext";
 import { LogoMark } from "@/components/LogoMark";
 
@@ -53,7 +54,9 @@ export function Sidebar() {
 
       <Separator />
 
-      <div className="p-3">
+      <div className="p-3 flex flex-col gap-1">
+        {/* Who is signed in, so it's clear which Google account (and Drive) this is. */}
+        <AccountBadge className="px-3 py-2" />
         <button
           type="button"
           onClick={() => signOutAndClear()}

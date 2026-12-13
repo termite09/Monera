@@ -1,5 +1,6 @@
 import { test, expect } from "./support/fixtures";
 import { account, revolutCsv, STATEMENT_CSV } from "./support/data";
+import { TEST_USER } from "./support/session";
 
 test.describe("dashboard", () => {
   test.beforeEach(async ({ page, drive }) => {
@@ -15,6 +16,12 @@ test.describe("dashboard", () => {
     await expect(page.getByText("About €38.25 a day for the next 16 days, until payday on Wednesday 1 July. €400.00 kept for savings.")).toBeVisible();
     // The export's last row is a top-up on 14 Jun, so it reaches that day.
     await expect(page.getByText("Statement up to 14 Jun")).toBeVisible();
+  });
+
+  test("the sidebar shows who is signed in, by name only", async ({ page }) => {
+    const sidebar = page.locator("aside");
+    await expect(sidebar.getByText(TEST_USER.name)).toBeVisible();
+    await expect(sidebar.getByText(TEST_USER.email)).toHaveCount(0);
   });
 
   test("shows income, spending and savings for the pay period", async ({ page }) => {

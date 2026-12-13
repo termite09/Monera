@@ -93,3 +93,40 @@ export const DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive.file";
 export function hasDriveScope(scope: unknown): boolean {
   return typeof scope === "string" && scope.split(/\s+/).includes(DRIVE_FILE_SCOPE);
 }
+
+const USERINFO_URL = "https://openidconnect.googleapis.com/v1/userinfo";
+const USERINFO_TIMEOUT_MS = 5_000;
+
+/**
+ * The profile picture Google's profile service has for the signed-in person,
+ * for when the sign-in itself didn't include one (Google leaves it out of some
+ * accounts' sign-in). Only a Google-hosted https image is taken, as that is
+ * all the page may load. Undefined when there's none or Google can't be reached:
+ * the app then shows the name's first letter.
+ */
+export async function googlePicture(accessToken: string, fetchImpl: typeof fetch = fetch): Promise<string | undefined> {
+  try {
+    const res = await fetchImpl(USERINFO_URL, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(USERINFO_TIMEOUT_MS),
+    });
+    if (!res.ok) return undefined;
+    const picture = ((await res.json()) as { picture?: unknown }).picture;
+    if (typeof picture !== "string") return undefined;
+    const url = new URL(picture);
+    return url.protocol === "https:" && url.hostname.endsWith(".googleusercontent.com") ? url.href : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The token with a profile picture filled in when the sign-in had none: asked
+ * once per sign-in (`pictureChecked`), so a person without a picture isn't
+ * asked about on every page.
+ */
+export async function withPicture(token: GoogleToken, fetchImpl: typeof fetch = fetch): Promise<GoogleToken> {
+  if (token.picture || token.pictureChecked || !token.accessToken || token.error) return token;
+  const picture = await googlePicture(token.accessToken, fetchImpl);
+  return { ...token, ...(picture ? { picture } : {}), pictureChecked: true };
+}

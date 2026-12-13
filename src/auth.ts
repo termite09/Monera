@@ -1,6 +1,6 @@
 import NextAuth from "next-auth";
 import Google from "next-auth/providers/google";
-import { refreshGoogleToken, hasDriveScope } from "@/lib/google/token";
+import { refreshGoogleToken, hasDriveScope, withPicture } from "@/lib/google/token";
 
 declare module "next-auth" {
   interface Session {
@@ -42,15 +42,17 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         token.accessToken = account.access_token;
         token.refreshToken = account.refresh_token;
         token.expiresAt = account.expires_at; // seconds since epoch
-        return token;
+        // Google leaves the picture out of some accounts' sign-in: ask its profile service once.
+        return withPicture(token);
       }
 
       // Renewed a few minutes early; only Google refusing the refresh token
-      // signs the user out (see refreshGoogleToken).
-      return refreshGoogleToken(token, {
+      // signs the user out (see refreshGoogleToken). A session from before
+      // the picture was looked up gets it here, once.
+      return withPicture(await refreshGoogleToken(token, {
         clientId: process.env.GOOGLE_CLIENT_ID!,
         clientSecret: process.env.GOOGLE_CLIENT_SECRET!,
-      });
+      }));
     },
     async session({ session, token }) {
       session.accessToken = token.accessToken as string;

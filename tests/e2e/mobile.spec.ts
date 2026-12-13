@@ -37,8 +37,11 @@ test.describe("on a phone", () => {
 
   test("settings shows the account and a sign-out button", async ({ page }) => {
     await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click();
-    await expect(page.getByText(TEST_USER.name)).toBeVisible();
-    await expect(page.getByText(TEST_USER.email)).toBeVisible();
+    // The name only; the email is kept for hovering, not shown.
+    const account = page.getByRole("main").getByText(TEST_USER.name);
+    await expect(account).toBeVisible();
+    await expect(account).toHaveAttribute("title", TEST_USER.email);
+    await expect(page.getByText(TEST_USER.email)).toHaveCount(0);
     await page.getByRole("button", { name: "Sign out" }).click();
     await expect(page).toHaveURL(/\/login$/);
   });

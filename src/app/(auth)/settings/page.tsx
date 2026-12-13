@@ -2,7 +2,6 @@
 
 import { useState, useCallback } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useSession } from "next-auth/react";
 import { LogOut, ExternalLink } from "lucide-react";
 import { PageShell } from "@/components/layout/PageShell";
 import { Header } from "@/components/layout/Header";
@@ -20,6 +19,7 @@ import { RulesForm } from "./_components/RulesForm";
 import { AppTour } from "@/components/onboarding/AppTour";
 import { SettingsSkeleton } from "./_components/SettingsSkeleton";
 import { AppearanceSection } from "./_components/AppearanceSection";
+import { AccountBadge } from "@/components/layout/AccountBadge";
 
 const SETTINGS_SLIDES = [
   {
@@ -55,7 +55,6 @@ function tabFromParam(param: string | null): SettingsTab {
 export default function SettingsPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { data: session } = useSession();
   const {
     periodKey, setPeriodKey, settings, settingsLoaded, rules, rulesLoaded, isLoading, txError, refetch,
     updateSettings, updateRules, structure,
@@ -132,28 +131,9 @@ export default function SettingsPage() {
       <div className="p-4 max-w-2xl mx-auto flex flex-col gap-6 pt-5 md:max-w-[680px] md:mx-0 md:px-6 min-[100rem]:mx-auto">
         <h1 className="text-2xl font-semibold tracking-[-0.01em] text-foreground">Settings</h1>
 
-        {/* Account row: phone only (the sidebar has it on desktop), under the page title so the page's name comes first. */}
+        {/* Account row: phone only (the sidebar shows it on desktop), under the page title so the page's name comes first. */}
         <div className="lg:hidden flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
-            {session?.user?.image ? (
-              // eslint-disable-next-line @next/next/no-img-element -- referrerPolicy is required for Google avatars and is not supported by next/image
-              <img src={session.user.image} alt="" referrerPolicy="no-referrer" className="size-9 rounded-full shrink-0" />
-            ) : (
-              <div className="size-9 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
-                <span className="text-sm font-semibold text-primary">
-                  {session?.user?.name?.[0]?.toUpperCase() ?? "?"}
-                </span>
-              </div>
-            )}
-            <div className="min-w-0">
-              {session?.user?.name && (
-                <p className="text-sm font-medium text-foreground truncate">{session.user.name}</p>
-              )}
-              {session?.user?.email && (
-                <p className="text-xs text-muted-foreground truncate">{session.user.email}</p>
-              )}
-            </div>
-          </div>
+          <AccountBadge />
           <button type="button"
             // Asks first with unsaved edits: signing out ends the session before the page goes.
             onClick={() => askFirst(() => { allowLeaving(); signOutAndClear(); })}
