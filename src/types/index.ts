@@ -97,8 +97,34 @@ export interface Settings {
   notPayIds?: string[];
   /** True once the user has dismissed the post-import recurring-bills nudge. */
   recurringNudgeDismissed?: boolean;
+  /** What the user is saving for (Insights → Goals). */
+  savingsGoals?: SavingsGoal[];
+  /**
+   * Savings put in a goal one at a time: transaction id → goal id. An empty
+   * goal id keeps that transaction out of every goal, even one whose name
+   * matches it. Wins over a goal's names, as a category override wins over rules.
+   */
+  goalLinks?: Record<string, string>;
   /** Schema version — incremented when new default fields are added. */
   settingsVersion?: number;
+}
+
+/**
+ * Something the user is saving for, across every pay period. Money counts
+ * towards it once it's in Savings and put in the goal, so nothing counts twice.
+ */
+export interface SavingsGoal {
+  id: string;
+  name: string;
+  /** What they're aiming for; none for a goal that just keeps a running total. */
+  target?: number;
+  /** Saved before the first statement, so the total starts right. */
+  startAmount?: number;
+  /**
+   * Statement transfers whose name holds one of these (lower case, as rule
+   * keywords are: "to weddings") count here, past and future ones.
+   */
+  keywords?: string[];
 }
 
 export interface CategoryRule {

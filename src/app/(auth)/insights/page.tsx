@@ -22,6 +22,11 @@ import { Segmented, TabPanel } from "@/components/ui/segmented";
 import { MerchantsTab } from "./_tabs/MerchantsTab";
 import { SubscriptionsTab } from "./_tabs/SubscriptionsTab";
 import { YearTab } from "./_tabs/YearTab";
+import { GoalsTab } from "./_tabs/GoalsTab";
+import { GoalPanel } from "./_components/GoalPanel";
+import { Panel } from "@/components/ui/panel";
+import { GoalForm } from "@/components/goals/GoalForm";
+import { useGoals } from "@/components/goals/useGoals";
 
 const INSIGHTS_SLIDES = [
   {
@@ -30,16 +35,17 @@ const INSIGHTS_SLIDES = [
   },
   {
     title: "Dig into the detail",
-    body: "Bills & subs lists your bills and the regular charges Monera found. Year shows the whole year by pay period.",
+    body: "Bills & subs lists your bills and the regular charges Monera found. Year shows the whole year by pay period, and Goals what you're saving for.",
   },
 ];
 
-type InsightsTab = "merchants" | "subscriptions" | "year";
+type InsightsTab = "merchants" | "subscriptions" | "year" | "goals";
 
 const INSIGHTS_TABS: { value: InsightsTab; label: string }[] = [
   { value: "merchants", label: "Merchants" },
   { value: "subscriptions", label: "Bills & subs" },
   { value: "year", label: "Year" },
+  { value: "goals", label: "Goals" },
 ];
 
 const isInsightsTab = (v: string | null): v is InsightsTab => INSIGHTS_TABS.some((t) => t.value === v);
@@ -171,6 +177,16 @@ export default function InsightsPage() {
   // Only the ones the user hid; one that's already a bill isn't listed at all.
   const hiddenSubscriptions = hiddenSubscriptionNames(allSubscriptions, settings.excludedSubscriptions ?? [], settings.recurringPayments);
 
+  // Goals: the one shown (null for the savings in no goal), kept while its panel
+  // slides away, and the new-goal form.
+  const { goals, progress, createGoal, saveGoal, removeGoal } = useGoals();
+  const [openGoal, setOpenGoal] = useState<string | null | undefined>(undefined);
+  const [goalPanelOpen, setGoalPanelOpen] = useState(false);
+  const showGoal = (id: string | null) => { setOpenGoal(id); setGoalPanelOpen(true); };
+  const [newGoal, setNewGoal] = useState(false);
+  const openProgress = openGoal === undefined ? null : openGoal === null ? { goal: null, total: progress.unassigned } : progress.goals.find((g) => g.goal.id === openGoal) ?? null;
+  const goalNames = (except?: string) => goals.filter((g) => g.id !== except).map((g) => g.name);
+
   return (
     <PageShell>
       {/* Merchants steps through pay periods, Year through years, Subscriptions through neither. */}
@@ -197,8 +213,9 @@ export default function InsightsPage() {
           onChange={setTab}
           label="Insights sections"
           idPrefix="insights"
-          className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-secondary"
-          itemClassName="min-h-11 rounded-md text-sm"
+          className="grid grid-cols-4 gap-1 p-1 rounded-lg bg-secondary"
+          // Four tabs share a phone's width: a touch smaller there so "Bills & subs" fits.
+          itemClassName="min-h-11 rounded-md text-[13px] min-[400px]:text-sm px-1"
         />
 
         <TabPanel idPrefix="insights" value={tab} className="flex flex-col gap-4">
@@ -253,10 +270,37 @@ export default function InsightsPage() {
                   onPeriodClick={(key) => { setPeriodKey(key); router.push("/dashboard"); }}
                 />
               )}
+              {tab === "goals" && (
+                <GoalsTab progress={progress} onOpen={showGoal} onNew={() => setNewGoal(true)} />
+              )}
             </>
           )}
         </TabPanel>
       </div>
+
+      {openProgress && (
+        <GoalPanel
+          open={goalPanelOpen}
+          key={openProgress.goal?.id ?? "unassigned"}
+          goal={openProgress.goal}
+          total={openProgress.total}
+          otherNames={goalNames(openProgress.goal?.id)}
+          today={today}
+          onClose={() => setGoalPanelOpen(false)}
+          onSave={(fields) => (openProgress.goal ? saveGoal(openProgress.goal.id, fields) : Promise.resolve())}
+          onDelete={() => { if (openProgress.goal) removeGoal(openProgress.goal).catch(() => {}); }}
+        />
+      )}
+
+      <Panel open={newGoal} onClose={() => setNewGoal(false)} title="New goal" className="overflow-y-auto" mobileClassName="max-h-[92vh]">
+        <GoalForm
+          idPrefix="new-goal"
+          otherNames={goalNames()}
+          submitLabel="Create goal"
+          onSubmit={async (fields) => { await createGoal(fields); setNewGoal(false); }}
+          onCancel={() => setNewGoal(false)}
+        />
+      </Panel>
 
       {/* The tour's saved key is still "reports", from before this page was renamed. */}
       <AppTour pageKey="reports" slides={INSIGHTS_SLIDES} />

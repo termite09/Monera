@@ -18,6 +18,7 @@ Export a statement from Revolut, drop it in, and see where your pay went — cou
 - **Budgets that follow your payday** — Needs, Wants and Savings for each pay period.
 - **Every number explained** — tap any figure to see the transactions and the sum behind it.
 - **Subscriptions and upcoming bills** — spot regular charges and see what's due before payday.
+- **Savings goals** — save for a wedding or a holiday and watch each goal grow across pay periods.
 - **Categories that learn** — fix one transaction and similar ones follow.
 - **Numbers you can check** — duplicates across overlapping exports, refunds, fees and pending payments are handled, and Monera tells you if a statement is missing.
 - **Your data stays yours** — everything lives in a `Monera/` folder in your Google Drive. Monera can only see files it created, and has no database of its own: your data never passes through its server.
@@ -41,6 +42,7 @@ Export a statement from Revolut, drop it in, and see where your pay went — cou
 | **Insights** | Where your money went this period compared with the last, your bills and detected subscriptions, and each pay period across the year. |
 | **Spending by day** | Which weekdays cost you most, over the period, the week or the year. |
 | **Regular bills** | Rent, insurance or savings paid from another account count once their date arrives, and can be left out of a single period. |
+| **Savings goals** | Make goals with an optional target, and add savings transfers to them: one at a time, or every transfer with the same name, past and future. Money taken back out comes off. Only money in Savings counts, so nothing counts twice. |
 | **Savings vaults** | Money moved into any Revolut vault counts as Savings, and money taken back out isn't counted as income. |
 | **Money back from friends** | Optional: when someone pays you their share of a bill, it comes off your spending instead of counting as income. |
 | **One currency** | Totals are only ever added up in your main currency; anything in another currency is left out, and the dashboard says how much. |

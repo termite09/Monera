@@ -1,7 +1,7 @@
 "use client";
 
 import { memo, useState, useRef, useEffect } from "react";
-import { Repeat, Loader2, Pencil, ChevronDown } from "lucide-react";
+import { Repeat, Loader2, Pencil, ChevronDown, Target } from "lucide-react";
 import { Transaction } from "@/types";
 import { formatCurrency, formatShortDate, cleanDescription } from "@/lib/format";
 import { getCategoryTextClass, getCategorySwatchClass } from "@/lib/categories";
@@ -29,6 +29,13 @@ interface TransactionRowProps {
   showDate?: boolean;
   /** The last row of its day (when sorted by date): a slightly stronger line below marks where the next day starts. */
   endsDay?: boolean;
+  /**
+   * For savings: the goal it's in (null for none), shown under the name with a
+   * way to change it. Undefined for rows that can't be in a goal.
+   */
+  goalName?: string | null;
+  /** Opens the goal choice for this transfer. */
+  onGoal?: (tx: Transaction) => void;
 }
 
 /**
@@ -48,6 +55,8 @@ export const TransactionRow = memo(function TransactionRow({
   showCategory = true,
   showDate = true,
   endsDay = false,
+  goalName,
+  onGoal,
 }: TransactionRowProps) {
   const [deleting, setDeleting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -137,6 +146,22 @@ export const TransactionRow = memo(function TransactionRow({
           {tx.pending && <StatusTag title="Not settled yet when exported: the amount can still change">Pending</StatusTag>}
         </span>
         {showCategory && category && <div className={cn("sm:hidden flex", isUpcoming && "opacity-60")}>{category}</div>}
+        {/* Savings: the goal it's in, or a way to add it to one. */}
+        {goalName !== undefined && onGoal && !excluded && !selectMode && (
+          <button
+            type="button"
+            onClick={(e) => { stop(e); onGoal(tx); }}
+            aria-label={goalName ? `Goal of ${name}: ${goalName}. Change` : `Add ${name} to a goal`}
+            className={cn(
+              "tap-area self-start -mx-1 px-1 rounded-md inline-flex items-center gap-1 text-xs hover:bg-secondary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              goalName ? "text-foreground" : "text-primary"
+            )}
+          >
+            <Target size={12} className="shrink-0 text-cat-savings" aria-hidden />
+            {goalName ?? "Add to goal"}
+            <ChevronDown size={11} className="text-muted-foreground" aria-hidden />
+          </button>
+        )}
         {/* Pay that came a few days early is counted in the pay period it's for. */}
         {tx.countsFrom && <span className="text-xs text-muted-foreground">Counts from payday, {formatShortDate(tx.countsFrom)}</span>}
         {tx.notes && <span className="text-xs text-muted-foreground wrap-break-word">{tx.notes}</span>}

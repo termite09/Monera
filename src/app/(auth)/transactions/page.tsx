@@ -14,12 +14,15 @@ import { BulkActionBar } from "./_components/BulkActionBar";
 import { TransactionList } from "./_components/TransactionList";
 import { ListSummary } from "./_components/ListSummary";
 import { CategorySheet } from "./_components/CategorySheet";
+import { GoalSheet } from "./_components/GoalSheet";
+import { useGoals } from "@/components/goals/useGoals";
+import { goalIdOf, matchesGoalName } from "@/lib/goals";
 import { sortRows, downloadCsv, firstSortDir, inList, initialFilters, listTotals, matchesSearch, saveFilters, searchElsewhere, type Filters, type SortField } from "./listState";
 import { useListShortcuts } from "./useListShortcuts";
 import { ruleOptionFor, useTransactionActions } from "./useTransactionActions";
 import { getPeriodRange, inRange } from "@/lib/periods";
 import { periodDate } from "@/lib/earlyPay";
-import { ruleReach } from "@/lib/ruleChanges";
+import { ruleKeywordFor, ruleNameFor, ruleReach } from "@/lib/ruleChanges";
 import { formatSpanThisYear, cleanDescription } from "@/lib/format";
 import { useRowSelection } from "./useRowSelection";
 import { roundMoney } from "@/lib/utils";
@@ -205,6 +208,29 @@ export default function TransactionsPage() {
     selectedTxs, movable, bulkRule, clearSelection, refocusList, transactionsRef, setSelectCatSheet, setSingleCatTx,
   });
 
+  // Savings goals: the goal each savings row is in, and the one transfer whose goal is being chosen.
+  const { goals, links, progress: goalProgress, createGoal, linkGoal } = useGoals();
+  const [goalTx, setGoalTx] = useState<Transaction | null>(null);
+  const goalOf = useCallback((tx: Transaction): string | null | undefined => {
+    if (tx.category !== "Savings" || tx.excluded) return undefined;
+    const id = goalIdOf(tx, goals, links);
+    return id ? goals.find((g) => g.id === id)?.name ?? null : null;
+  }, [goals, links]);
+  // A statement transfer can bring every transfer with its name along, as a category rule does.
+  const goalSameName = useMemo(() => {
+    const keyword = goalTx?.source === "statement" ? ruleKeywordFor(goalTx.description) : null;
+    return goalTx && keyword ? { keyword, name: ruleNameFor(goalTx.description, keyword) } : null;
+  }, [goalTx]);
+  const goalReach = useMemo(() => {
+    if (!goalTx || !goalSameName) return 0;
+    return transactions.filter((t) => t.id !== goalTx.id && t.source === "statement" && t.category === "Savings" && matchesGoalName(t.description, goalSameName.keyword)).length;
+  }, [goalTx, goalSameName, transactions]);
+  const pickGoal = (goal: { id: string; name: string } | null, everySameName: boolean) => {
+    if (!goalTx) return;
+    linkGoal([goalTx], goal, everySameName ? goalSameName?.keyword : undefined, goalSameName?.name).catch(() => {});
+    setGoalTx(null);
+  };
+
   const handleEdit = useCallback((id: string) => {
     setEditingTx(transactionsRef.current.find((t) => t.id === id) ?? null);
   }, []);
@@ -291,6 +317,8 @@ export default function TransactionsPage() {
           onEdit={handleEdit}
           onCheck={toggleSelect}
           onCategory={setSingleCatTx}
+          goalOf={goalOf}
+          onGoal={setGoalTx}
           onLoadMore={() => setPage((p) => p + 1)}
         />
         {/* Room to scroll the last rows out from under the action bar. */}
@@ -326,6 +354,24 @@ export default function TransactionsPage() {
         key={singleCatTx?.id ?? "bulk"}
         onPick={(cat, alsoRule) => (singleCatTx ? handleSingleCategory(singleCatTx, cat, alsoRule) : handleBulkCategoryChange(cat, alsoRule))}
         onClose={() => { setSelectCatSheet(false); setSingleCatTx(null); }}
+      />
+
+      <GoalSheet
+        open={!!goalTx}
+        key={goalTx?.id ?? "none"}
+        title={!goalTx ? "Add to a goal" : goalOf(goalTx) ? `Goal for ${cleanDescription(goalTx.description)}` : `Add ${cleanDescription(goalTx.description)} to a goal`}
+        current={goalTx ? goalIdOf(goalTx, goals, links) : null}
+        progress={goalProgress}
+        sameName={goalSameName}
+        reach={goalReach}
+        onPick={pickGoal}
+        onCreate={async (fields, everySameName) => {
+          if (!goalTx) return;
+          const id = await createGoal(fields);
+          await linkGoal([goalTx], { id, name: fields.name }, everySameName ? goalSameName?.keyword : undefined, goalSameName?.name);
+          setGoalTx(null);
+        }}
+        onClose={() => setGoalTx(null)}
       />
 
       <Panel open={showAdd} onClose={() => setShowAdd(false)} title="Add transaction" className="overflow-y-auto" mobileClassName="max-h-[92vh]">

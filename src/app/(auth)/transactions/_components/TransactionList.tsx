@@ -11,7 +11,7 @@ import type { SortDir, SortField } from "../listState";
 /** The list card: loading rows, the empty state, or the sortable header and rows. */
 export function TransactionList({
   isLoading, rows, total, empty, scope, place, elsewhere, onSearchAllDates, sort, onSort, showCategory, allSelected, onToggleAll,
-  selectMode, selected, today, onDelete, onEdit, onCheck, onCategory, onLoadMore,
+  selectMode, selected, today, onDelete, onEdit, onCheck, onCategory, goalOf, onGoal, onLoadMore,
 }: {
   isLoading: boolean;
   /** The rows on screen (a page of `total`). */
@@ -42,6 +42,9 @@ export function TransactionList({
   onEdit: (id: string) => void;
   onCheck: (id: string, range?: boolean) => void;
   onCategory: (tx: Transaction) => void;
+  /** A savings row's goal name (null for none); undefined for rows that can't be in a goal. */
+  goalOf?: (tx: Transaction) => string | null | undefined;
+  onGoal?: (tx: Transaction) => void;
   onLoadMore: () => void;
 }) {
   return (
@@ -130,6 +133,8 @@ export function TransactionList({
                     checked={selected.has(tx.id)}
                     onCheck={onCheck}
                     onCategory={onCategory}
+                    goalName={goalOf?.(tx)}
+                    onGoal={onGoal}
                     showCategory={showCategory}
                     // Sorted by date, each day's date shows once, on its first row.
                     showDate={sort.field !== "date" || i === 0 || rows[i - 1].date !== tx.date}
