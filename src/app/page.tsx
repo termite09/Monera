@@ -25,6 +25,10 @@ const FAQ = [
     a: "Yes. Monera never sees your data, so it can't make money from it. What's free today stays free.",
   },
   {
+    q: "Can I save for something specific?",
+    a: "Yes. Make a goal, like a wedding or a holiday, with a target if you want one. Add your savings transfers to it, or every transfer to one vault at once, and see it grow from one pay period to the next.",
+  },
+  {
     q: "Why does it need Google Drive access?",
     a: "To save your folder there. Monera can only see the files it creates, not the rest of your Drive.",
   },
