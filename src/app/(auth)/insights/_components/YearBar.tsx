@@ -104,6 +104,8 @@ export function selectedPeriod(bars: { periodKey: string; empty: boolean }[], pi
 // line under the chart, with an Open button to go to it.
 export function YearBar({ totals, keys, paydayOfMonth = 1, onPeriodClick, currentKey, due }: YearBarProps) {
   const hover = useMediaQuery("(hover: hover)");
+  // A narrower scale on phones leaves each month a column wide enough to tap.
+  const wide = useMediaQuery("(min-width: 640px)");
   const { today } = useAppData();
   const [picked, setPicked] = useState<string | null>(null);
   // Each bar is labelled with the month most of its pay period falls in.
@@ -138,10 +140,12 @@ export function YearBar({ totals, keys, paydayOfMonth = 1, onPeriodClick, curren
           </span>
         )}
       </div>
-      <div className="h-56" aria-hidden>
+      <div className="h-56 -mx-3 sm:mx-0" aria-hidden>
         <ResponsiveContainer width="100%" height="100%">
           <BarChart
             data={data}
+            // The chart is hidden from screen readers, so it isn't a keyboard stop either: the months below are.
+            accessibilityLayer={false}
             margin={{ top: 5, right: 0, left: 0, bottom: 0 }}
             // Touch: a tap anywhere in a month's column selects it, not just on its bar.
             onClick={(state) => {
@@ -154,12 +158,13 @@ export function YearBar({ totals, keys, paydayOfMonth = 1, onPeriodClick, curren
             {/* A few light lines with figures, so amounts read without tapping. */}
             <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="3 3" />
             <YAxis
-              width={44}
+              width={wide ? 44 : 28}
+              tickSize={wide ? 6 : 0}
               tickCount={3}
               axisLine={false}
               tickLine={false}
               tickFormatter={(v: number) => compactMoney(v)}
-              tick={{ fontSize: 12, fill: "var(--muted-foreground)" }}
+              tick={{ fontSize: wide ? 12 : 10, fill: "var(--muted-foreground)" }}
             />
             {/* Ticks across the bar, in the dashboard key's neutral colour. */}
             <defs>
@@ -207,19 +212,19 @@ export function YearBar({ totals, keys, paydayOfMonth = 1, onPeriodClick, curren
         </ResponsiveContainer>
       </div>
       {/* Period labels double as the keyboard/screen-reader way into each bar. */}
-      <div className="grid grid-cols-12 border-t border-border pt-1 ml-11">
+      <div className="grid grid-cols-12 border-t border-border pt-1 ml-4 -mr-3 sm:ml-11 sm:mr-0">
         {data.map((d) => {
           const running = d.periodKey === currentKey;
           const spoken = `Pay period ${getPeriodLabel(d.periodKey, paydayOfMonth, today)}: ${formatCurrency(d.needs + d.wants)} spent, ${formatCurrency(d.savings)} saved${running ? ` so far, still in progress${d.due > 0 ? `, ${formatCurrency(d.due)} still due` : ""}` : ""}`;
           // 44px tall, so a month is easy to hit with a thumb.
           const isSelected = !hover && d.periodKey === selectedKey;
           const className = cn(
-            "min-h-11 flex flex-col items-center justify-center text-xs rounded-md",
+            "min-h-11 flex flex-col items-center justify-center text-[10px] sm:text-xs rounded-md",
             running || isSelected ? "font-semibold text-foreground" : "text-muted-foreground",
             isSelected && "bg-secondary"
           );
           // The running month says it isn't finished, so its short bar isn't read as a cheap month.
-          const label = running ? <>{d.month}<span className="text-[10px] leading-none font-normal text-muted-foreground" aria-hidden>so far</span></> : d.month;
+          const label = running ? <>{d.month}<span className="hidden sm:block text-[10px] leading-none font-normal text-muted-foreground" aria-hidden>so far</span></> : d.month;
           // With a mouse a month opens its period; on touch it selects it (see above).
           if (!hover) {
             return (

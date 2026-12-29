@@ -154,3 +154,11 @@ test("the old year overview address opens the Year tab", async ({ page, drive })
   await expect(page).toHaveURL(/\/insights\?tab=year$/);
   await expect(page.getByRole("tab", { name: "Year" })).toHaveAttribute("aria-selected", "true");
 });
+
+test("the Year chart's drawing isn't a stop for the keyboard: its months are", async ({ page, drive }) => {
+  drive.seed(account());
+  await page.goto("/insights?tab=year");
+  await expect(page.locator(".recharts-surface").first()).toBeVisible();
+  // Hidden from screen readers, so focus landing in it would say nothing.
+  await expect(page.locator('[aria-hidden="true"] [tabindex="0"]')).toHaveCount(0);
+});

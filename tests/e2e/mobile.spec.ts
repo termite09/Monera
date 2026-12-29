@@ -35,6 +35,25 @@ test.describe("on a phone", () => {
     await expect.poll(bottomEdge).toBe(page.viewportSize()!.height);
   });
 
+  for (const width of [360, 412]) {
+    test(`every month on the Year chart is wide enough to tap, ${width}px across`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto("/insights?tab=year");
+      const months = page.getByRole("button", { name: /^Pay period / });
+      await expect(months).toHaveCount(12);
+      const boxes = await months.evaluateAll((els) => els.map((el) => {
+        const label = document.createRange();
+        label.selectNodeContents(el);
+        return { width: el.getBoundingClientRect().width, label: label.getBoundingClientRect().width };
+      }));
+      for (const b of boxes) {
+        expect(b.width).toBeGreaterThanOrEqual(24);
+        // Room between the names, so they don't run together ("JanFebMar").
+        expect(b.width - b.label).toBeGreaterThanOrEqual(2);
+      }
+    });
+  }
+
   test("settings shows the account and a sign-out button", async ({ page }) => {
     await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click();
     // The name only; the email is kept for hovering, not shown.

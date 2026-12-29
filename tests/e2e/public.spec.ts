@@ -1,4 +1,5 @@
-import { signedOutTest as test, expect, alerts } from "./support/fixtures";
+import { signedOutTest as test, test as signedInTest, expect, alerts } from "./support/fixtures";
+import { demoAccount } from "../screenshots/demo";
 
 test.describe("public pages", () => {
   test("landing page introduces Monera and links to sign-in", async ({ page }) => {
@@ -48,4 +49,29 @@ test.describe("public pages", () => {
     expect(csp).not.toContain("unsafe-eval");
     expect(res.headers()["x-frame-options"]).toBe("DENY");
   });
+});
+
+signedInTest("the landing page's example says what the app says for the same account", async ({ page, drive, context }) => {
+  // The figures on the landing page are the demo account's (see demo.ts), written out by hand.
+  drive.seed(demoAccount());
+  await page.goto("/dashboard");
+  const hero = page.getByRole("button", { name: /^Safe to spend: / });
+  await expect(hero).toBeVisible();
+  const amounts = async (text: string) => text.match(/€[\d,]+\.\d{2}/g) ?? [];
+  const app = await amounts(await hero.innerText());
+  expect(app).toHaveLength(3); // what's safe, per day, kept for savings
+
+  await context.clearCookies();
+  await page.goto("/");
+  const example = page.getByRole("figure", { name: "An example of what Monera shows" });
+  await expect(example).toBeVisible();
+  expect((await amounts(await example.innerText())).slice(0, 3)).toEqual(app);
+});
+
+test("the comparison table can be scrolled from the keyboard on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  const table = page.getByRole("region", { name: "How Monera compares" });
+  await table.focus();
+  await expect(table).toBeFocused();
 });

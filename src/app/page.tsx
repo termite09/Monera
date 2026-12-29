@@ -82,7 +82,8 @@ const COMPARISON: { feature: string; monera: boolean | string; emma: boolean | s
 
 /**
  * An example pay period, as the dashboard's Safe to spend card shows it.
- * Example figures only.
+ * Example figures only: the demo account's (tests/screenshots/demo.ts), which
+ * a test compares with what the app shows for it.
  */
 function PaydayCard() {
   return (
@@ -90,9 +91,10 @@ function PaydayCard() {
       <figcaption className="sr-only">An example of what Monera shows</figcaption>
       <div className="bg-card border border-border rounded-xl p-6 sm:p-8 flex flex-col gap-2">
         <span className="text-sm font-semibold text-foreground">Safe to spend</span>
-        <span className="font-mono text-5xl sm:text-6xl font-medium text-foreground tracking-tight leading-none">€982.13</span>
+        <span className="font-mono text-5xl sm:text-6xl font-medium text-foreground tracking-tight leading-none">€712.13</span>
         <span className="text-base text-muted-foreground text-pretty">
-          About <span className="font-mono font-semibold text-foreground">€109.12</span>{" "}a day for the next 9 days, until payday on 24&nbsp;June.
+          About <span className="font-mono font-semibold text-foreground">€79.12</span>{" "}a day for the next 9 days, until payday on 24&nbsp;June.{" "}
+          <span className="font-mono font-semibold text-foreground">€270.00</span> kept for savings.
         </span>
         <span className="mt-2 text-sm text-muted-foreground">Statement up to 14 Jun</span>
       </div>
@@ -267,10 +269,11 @@ export default async function Home() {
 
         {/* Comparison */}
         <section className="px-6 py-16 max-w-5xl mx-auto w-full">
-          <h2 className="text-3xl font-serif text-foreground mb-10 text-balance">How Monera compares</h2>
+          <h2 id="compare-heading" className="text-3xl font-serif text-foreground mb-10 text-balance">How Monera compares</h2>
           <p className="sm:hidden text-xs text-muted-foreground -mt-6 mb-4">Swipe sideways to see every app.</p>
           {/* On phones the table swipes sideways under its sticky feature column. */}
-          <div className="overflow-x-auto -mx-6 pr-6 sm:mx-0 sm:pr-0">
+          {/* Focusable, so the arrow keys can scroll it where it doesn't fit. */}
+          <div role="region" aria-labelledby="compare-heading" tabIndex={0} className="overflow-x-auto -mx-6 pr-6 sm:mx-0 sm:pr-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             <table className="w-full min-w-[34rem] border-collapse text-sm">
               <caption className="sr-only">Monera compared with Emma, Snoop and Revolut&apos;s built-in budgeting</caption>
               <thead>
