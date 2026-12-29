@@ -13,9 +13,12 @@ test.describe("dashboard", () => {
     await expect(page.getByText("Today · Monday 15 June")).toBeVisible();
     // Safe to spend leaves the €400 still to save out: 1,012.01 − 400 = 612.01, and 612.01 ÷ 16 days = 38.25.
     await expect(page.getByRole("button", { name: "Safe to spend: €612.01. Show details" })).toBeVisible();
-    await expect(page.getByText("About €38.25 a day for the next 16 days, until payday on Wednesday 1 July. €400.00 kept for savings.")).toBeVisible();
+    // The card keeps to the figure, with all that's left under it; the rest is in its details.
+    await expect(page.getByText("Total left €1,812.01", { exact: true })).toBeVisible();
+    await expect(page.getByText(/a day until/)).toHaveCount(0);
+    await page.getByRole("button", { name: /^Safe to spend: / }).click();
+    await expect(page.getByText("About €38.25 a day until 1 Jul.")).toBeVisible();
     // The export's last row is a top-up on 14 Jun, so it reaches that day.
-    await expect(page.getByText("Statement up to 14 Jun")).toBeVisible();
   });
 
   test("the sidebar shows who is signed in, by name only", async ({ page }) => {
@@ -45,17 +48,20 @@ test.describe("dashboard", () => {
     await expect(page.getByText("Sat 20 Jun")).toBeVisible();
   });
 
-  test("explains safe to spend line by line", async ({ page }) => {
+  test("explains safe to spend from what's left, with the rest folded", async ({ page }) => {
     await page.getByRole("button", { name: /^Safe to spend: / }).click();
     const sheet = page.getByRole("dialog", { name: "Safe to spend" });
-    await expect(sheet.getByText("€2,000.00")).toBeVisible();
+    const total = sheet.getByRole("button", { name: /^Total left/ });
+    // Two things come off the total the card shows, and the result matches the card.
+    await expect(total).toContainText("€1,812.01");
+    await expect(sheet).toContainText("Bills to come− €800.00Set aside to save− €400.00Safe to spend€612.01");
+    await expect(sheet.getByText("Spent", { exact: true })).toBeHidden();
+    // How that total was reached.
+    await total.click();
+    await expect(total).toHaveAttribute("aria-expanded", "true");
+    await expect(sheet.getByText("Pay", { exact: true })).toBeVisible();
     await expect(sheet.getByText("− €187.99")).toBeVisible();
-    await expect(sheet.getByText("− €800.00").first()).toBeVisible();
-    // What's still to save is kept apart, and the total matches the card.
-    await expect(sheet.getByText("Kept for savings")).toBeVisible();
-    await expect(sheet.getByText("− €400.00")).toBeVisible();
-    await expect(sheet.getByText("€612.01")).toBeVisible();
-    await expect(sheet.getByText("20 Jun · Regular bill")).toBeVisible();
+    await expect(sheet.getByText("Statement up to 14 Jun.")).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(sheet).toBeHidden();
   });
@@ -121,7 +127,7 @@ test.describe("dashboard", () => {
     // The plan: expected pay − €812.99 in bills (rent, and Netflix expected on 5 Jul) − €400 kept for savings.
     // A plain tile, not a button that opens nothing.
     await expect(page.getByRole("group", { name: "Planned to spend: €787.01" })).toBeVisible();
-    await expect(page.getByText("Your expected pay, minus €812.99 in bills and €400.00 kept for savings.")).toBeVisible();
+    await expect(page.getByText("Your pay, minus €812.99 in bills and €400.00 kept for savings.")).toBeVisible();
     await expect(page.getByRole("button", { name: /^Planned to spend/ })).toHaveCount(0);
     // Nothing has happened yet: dashes, not €0.00, and the circles show the budget.
     await expect(page.getByRole("button", { name: "Spent. Show details" })).toBeVisible();
@@ -184,7 +190,7 @@ test.describe("dashboard states", () => {
     await page.getByRole("button", { name: "Income. Show details" }).click();
     const income = page.getByRole("dialog", { name: "Income this period" });
     await expect(income.getByText("No statement for this period yet")).toBeAttached();
-    await expect(income.getByText("Expected pay")).toHaveCount(0);
+    await expect(income.getByText("Pay", { exact: true })).toHaveCount(0);
     await expect(income.getByText("No statement covers this pay period.")).toBeVisible();
     await page.keyboard.press("Escape");
 
@@ -245,10 +251,10 @@ test("a savings transfer still due counts on the Savings circle, so the circles 
   await expect(page.getByRole("button", { name: "Savings: €0.00 saved of a €400.00 target, €100.00 still to save, €300.00 more due. Show transactions" })).toBeVisible();
   // One "still to save" figure everywhere: €400 target − €300 due = €100.
   await expect(page.getByRole("button", { name: /^Savings: / }).getByText("€100.00")).toBeVisible();
-  await expect(page.getByText("About €38.25 a day for the next 16 days, until payday on Wednesday 1 July. €100.00 kept for savings.")).toBeVisible();
   await expect(page.getByText("Regular bill · Savings")).toBeVisible();
   await page.getByRole("button", { name: /^Safe to spend: / }).click();
   await expect(page.getByRole("dialog").getByText("− €100.00")).toBeVisible();
+  await expect(page.getByText("About €38.25 a day until 1 Jul.")).toBeVisible();
 });
 
 test("with no pay known, bills still due are listed and nothing shows red", async ({ page, drive }) => {
@@ -334,4 +340,26 @@ test("says how much moved to other currencies, without counting it", async ({ pa
   await expect(page.getByText("€400.00 moved to other currencies this pay period isn't counted.")).toBeVisible();
   // Safe to spend is unchanged: the exchange is neither spending nor income.
   await expect(page.getByRole("button", { name: "Safe to spend: €612.01. Show details" })).toBeVisible();
+});
+
+test("extra money is on top: it's in what's left, and changes no budget", async ({ page, drive }) => {
+  const gift = "Transfer,Current,2026-06-08 09:00:00,2026-06-08 09:00:01,Transfer from Maria,100.00,0.00,EUR,COMPLETED,0.00";
+  drive.seed({ ...account(), statements: [{ name: "june.csv", csv: `${STATEMENT_CSV}\n${gift}` }] });
+  await page.goto("/dashboard");
+  await expect(page.getByRole("button", { name: "Safe to spend: €712.01. Show details" })).toBeVisible();
+  await expect(page.getByText("Total left €1,912.01", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Needs: €150\.00 left of €1,000\.00/ })).toBeVisible();
+  await page.getByRole("button", { name: /^Safe to spend: / }).click();
+  await expect(page.getByRole("dialog")).toContainText("Extra+ €100.00");
+});
+
+test("pay entered in Settings isn't called a guess: it may never be in a statement", async ({ page, drive }) => {
+  // Paid into another bank: no salary in the export.
+  const csv = STATEMENT_CSV.split("\n").filter((l) => !l.includes("Salary")).join("\n");
+  drive.seed({ ...account({ settings: { salaryKeywords: [] } }), statements: [{ name: "june.csv", csv }] });
+  await page.goto("/dashboard");
+  await page.getByRole("button", { name: "Income: +€2,000.00. Show details" }).click();
+  const income = page.getByRole("dialog", { name: "Income this period" });
+  await expect(income).toContainText("PayFrom Settings → Basics€2,000.00");
+  await expect(income).not.toContainText(/~|yet|[Ee]xpected/);
 });

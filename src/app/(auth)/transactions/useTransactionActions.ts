@@ -7,6 +7,7 @@ import { ruleKeywordFor, ruleNameFor, withRuleFor } from "@/lib/ruleChanges";
 import { cleanDescription, plural } from "@/lib/format";
 import { refundPairNote } from "./refundPairNote";
 import { quietly } from "./quietly";
+import { MONEY_IN_CATEGORY } from "@/lib/moneyIn";
 import type { Category, Transaction } from "@/types";
 import type { NewTransaction, ChoicesSnapshot } from "@/hooks/useTransactions";
 
@@ -176,6 +177,15 @@ export function useTransactionActions({ selectedTxs, movable, bulkRule, clearSel
     }));
   };
 
+  /** Says what money in was: paid back (comes off spending) or extra (on top of pay). */
+  const handleMoneyIn = async (tx: Transaction, kind: "paid-back" | "extra") => {
+    const name = cleanDescription(tx.description);
+    const snap = snapshotChoices([tx.id]);
+    // A failed save has already been reported by the save queue, and put back.
+    try { await updateCategory(tx.id, MONEY_IN_CATEGORY[kind]); } catch { return; }
+    notifyUndo(kind === "extra" ? `${name} counts as extra` : `${name} comes off your spending`, quietly(() => restoreChoices(snap)));
+  };
+
   const handleDelete = useCallback(async (id: string) => {
     const tx = transactionsRef.current.find((t) => t.id === id);
     await deleteManualTransaction(id);
@@ -203,5 +213,5 @@ export function useTransactionActions({ selectedTxs, movable, bulkRule, clearSel
     ));
   };
 
-  return { saveNew, saveEdit, isBulkLoading, handleBulkExclude, handleBulkDefault, handleBulkCategoryChange, handleSingleCategory, handleDelete };
+  return { saveNew, saveEdit, isBulkLoading, handleBulkExclude, handleBulkDefault, handleBulkCategoryChange, handleSingleCategory, handleMoneyIn, handleDelete };
 }

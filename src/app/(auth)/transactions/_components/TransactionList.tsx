@@ -11,7 +11,7 @@ import type { SortDir, SortField } from "../listState";
 /** The list card: loading rows, the empty state, or the sortable header and rows. */
 export function TransactionList({
   isLoading, rows, total, empty, scope, place, elsewhere, onSearchAllDates, sort, onSort, showCategory, allSelected, onToggleAll,
-  selectMode, selected, today, onDelete, onEdit, onCheck, onCategory, goalOf, onGoal, onLoadMore,
+  selectMode, selected, today, onDelete, onEdit, onCheck, onCategory, moneyInOf, onMoneyIn, goalOf, onGoal, onLoadMore,
 }: {
   isLoading: boolean;
   /** The rows on screen (a page of `total`). */
@@ -42,6 +42,9 @@ export function TransactionList({
   onEdit: (id: string) => void;
   onCheck: (id: string, range?: boolean) => void;
   onCategory: (tx: Transaction) => void;
+  /** What a payment in is, and whether that can be changed; undefined for rows it doesn't apply to. */
+  moneyInOf?: (tx: Transaction) => { label: string; canChange: boolean } | undefined;
+  onMoneyIn?: (tx: Transaction) => void;
   /** A savings row's goal name (null for none); undefined for rows that can't be in a goal. */
   goalOf?: (tx: Transaction) => string | null | undefined;
   onGoal?: (tx: Transaction) => void;
@@ -121,6 +124,7 @@ export function TransactionList({
               {rows.map((tx, i) => {
                 // Only entries the user typed in can be edited or deleted, and not while ticking rows.
                 const editable = !selectMode && tx.source === "manual";
+                const moneyIn = moneyInOf?.(tx);
                 return (
                   <TransactionRow
                     key={tx.id}
@@ -133,6 +137,8 @@ export function TransactionList({
                     checked={selected.has(tx.id)}
                     onCheck={onCheck}
                     onCategory={onCategory}
+                    moneyIn={moneyIn?.label}
+                    onMoneyIn={moneyIn?.canChange ? onMoneyIn : undefined}
                     goalName={goalOf?.(tx)}
                     onGoal={onGoal}
                     showCategory={showCategory}

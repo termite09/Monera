@@ -1,6 +1,6 @@
 import { Transaction } from "@/types";
 import { SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Approx, SheetTotal } from "./SheetTotal";
+import { SheetTotal } from "./SheetTotal";
 import { formatCurrency, formatDate, cleanDescription } from "@/lib/format";
 
 interface Props {
@@ -13,33 +13,36 @@ interface Props {
   salaryTxIds: string[];
   configuredIncome: number;
   periodIncomeTxs: Transaction[];
+  /** What friends paid back beyond what was spent: part of the total. */
+  paidBackExtra?: number;
   onManage: () => void;
-  /** Opens the Settings tab where the expected pay was entered. */
+  /** Opens the Settings tab where the pay was entered. */
   onSettings: (tab: "basics" | "period") => void;
 }
 
-export function IncomeSheet({ total, salaryBasis, salaryFromStatement, salaryTxIds, configuredIncome, periodIncomeTxs, onManage, onSettings }: Props) {
-  // Refunds are income tagged to a spending category; they reduce that spending
-  // rather than adding to income, so they're not listed here.
+export function IncomeSheet({ total, salaryBasis, salaryFromStatement, salaryTxIds, configuredIncome, periodIncomeTxs, paidBackExtra = 0, onManage, onSettings }: Props) {
+  // Refunds and money paid back are tagged to a spending category; they reduce
+  // that spending rather than adding to income, so they're not listed here.
   const deposits = periodIncomeTxs.filter((t) => t.category === "Uncategorized");
   const hasRefunds = deposits.length < periodIncomeTxs.length;
   const payIds = new Set(salaryTxIds);
+  // Not for a period that ended with no statement: nothing is known about it.
+  const payEntered = total !== null && !salaryFromStatement && salaryBasis > 0;
 
   return (
     <>
       <SheetHeader className="shrink-0 mb-1">
         <SheetTitle>Income this period</SheetTitle>
       </SheetHeader>
-      {/* Until the pay shows in a statement, the total is mostly an estimate, as the card says. */}
-      <SheetTotal amount={total} estimated={salaryBasis > 0 && !salaryFromStatement} />
+      <SheetTotal amount={total} />
       <div className="flex-1 overflow-y-auto min-h-0">
-        {/* A period that ended with no statement: there's no pay still to come. */}
-        {total !== null && !salaryFromStatement && salaryBasis > 0 && (
+        {/* The pay entered in Settings: for many it goes to another bank, so it's never in a statement. */}
+        {payEntered && (
           <div className="flex items-center gap-3 py-1.5 border-b border-border mb-0.5">
             <div className="flex-1 min-w-0">
-              <p className="text-sm font-medium text-foreground">Expected pay</p>
+              <p className="text-sm font-medium text-foreground">Pay</p>
               <p className="text-xs text-muted-foreground">
-                Not in your statement yet · set in{" "}
+                From{" "}
                 <button
                   type="button"
                   onClick={() => onSettings(configuredIncome > 0 ? "period" : "basics")}
@@ -50,11 +53,11 @@ export function IncomeSheet({ total, salaryBasis, salaryFromStatement, salaryTxI
               </p>
             </div>
             <span className="text-sm font-medium text-foreground tabular-nums font-mono shrink-0">
-              <Approx />{formatCurrency(salaryBasis)}
+              {formatCurrency(salaryBasis)}
             </span>
           </div>
         )}
-        {deposits.length === 0 ? (
+        {deposits.length === 0 ? !payEntered && (
           <p className="text-sm text-muted-foreground py-2 text-center">
             {total === null ? "No statement covers this pay period." : "No money in from your statement this period yet."}
           </p>
@@ -78,13 +81,19 @@ export function IncomeSheet({ total, salaryBasis, salaryFromStatement, salaryTxI
             ))}
           </ul>
         )}
+        {paidBackExtra > 0 && (
+          <div className="flex items-center gap-3 py-1.5 border-t border-border">
+            <p className="flex-1 min-w-0 text-sm text-foreground">Paid back beyond what you spent</p>
+            <span className="text-sm font-medium text-foreground tabular-nums font-mono shrink-0">+{formatCurrency(paidBackExtra)}</span>
+          </div>
+        )}
       </div>
       <div className="shrink-0 mt-1.5 pt-1.5 border-t border-border flex items-center gap-3">
         <p className="text-xs text-muted-foreground flex-1">
           {salaryFromStatement && salaryBasis > 0
             ? "Your pay arrived, so it's used instead of the amount you entered."
             : "Transactions you've left out don't appear here."}
-          {hasRefunds && " Refunds are taken off your spending instead."}
+          {hasRefunds && " Refunds and money paid back come off your spending instead."}
         </p>
         <button type="button" onClick={onManage} className="tap-area text-xs text-primary hover:underline shrink-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring rounded">
           Manage →

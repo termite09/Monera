@@ -156,6 +156,9 @@ export function Onboarding() {
         salaryKeywords: keyword ? addOnce(s.salaryKeywords, keyword) : s.salaryKeywords,
         // A "No" is remembered, so the dashboard never counts that deposit as pay or asks again.
         notPayIds: payCandidate && payChoice === "no" ? addOnce(s.notPayIds, payCandidate.id) : s.notPayIds,
+        // A friend's share of a purchase comes off spending (see paidBackIds). Only
+        // with pay known, or pay itself could be taken for a friend's share.
+        repaymentsReduceSpending: pay > 0,
         onboarded: true,
       }));
     } catch {
@@ -298,7 +301,7 @@ export function Onboarding() {
               <>
                 <h1 ref={headingRef} tabIndex={-1} className="text-2xl font-semibold tracking-[-0.01em] text-foreground focus-visible:outline-none">How much do you get paid?</h1>
                 <p className="text-base leading-relaxed text-foreground/80">
-                  Roughly what lands each payday, after tax. Once a statement shows your pay, Monera uses that. Not sure? Leave it blank.
+                  Roughly what lands each payday, after tax. If your pay shows up in a statement, Monera uses that amount. Not sure? Leave it blank.
                 </p>
               </>
             )}

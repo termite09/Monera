@@ -1,3 +1,4 @@
+import type { ComponentProps, ReactNode } from "react";
 import { Panel } from "@/components/ui/panel";
 import { formatDate } from "@/lib/format";
 import type { useDashboardData } from "../useDashboardData";
@@ -12,10 +13,13 @@ import { WeekdaySheet } from "./WeekdaySheet";
 export type SheetKind = "income" | "expenses" | "savings" | "remaining" | "weekday" | "safe";
 
 /** The panel behind every tappable figure on the dashboard: the transactions and the sum behind it. */
-export function DrillDown({ sheet, onClose, dash, carryNote = null, configuredIncome, dayPick, expandedCat, setExpandedCat, goTo }: {
+export function DrillDown({ sheet, onClose, dash, sentence, overspend = null, carryNote = null, configuredIncome, dayPick, expandedCat, setExpandedCat, goTo }: {
   sheet: SheetKind | null;
   onClose: () => void;
   dash: ReturnType<typeof useDashboardData>;
+  /** What Safe to spend comes to (see safeSentence). */
+  sentence?: ReactNode;
+  overspend?: ComponentProps<typeof SafeToSpendSheet>["overspend"];
   /** Why nothing was carried over although it's on (see SafeToSpendSheet). */
   carryNote?: CarryNote;
   /** This period's own pay from Settings, if set. */
@@ -46,6 +50,7 @@ export function DrillDown({ sheet, onClose, dash, carryNote = null, configuredIn
           salaryTxIds={budget.salaryTxIds}
           configuredIncome={configuredIncome}
           periodIncomeTxs={periodIncomeTxs}
+          paidBackExtra={budget.paidBackExtra}
           onManage={() => goTo("/transactions")}
           onSettings={(tab) => goTo(`/settings?tab=${tab}`)}
         />
@@ -73,13 +78,12 @@ export function DrillDown({ sheet, onClose, dash, carryNote = null, configuredIn
         <RemainingSheet
           summary={summary}
           salaryUsed={budget.salaryUsed}
-          salaryFromStatement={budget.salaryFromStatement}
           additionalIncome={budget.additionalIncome}
           carriedOver={dash.carriedOver}
           onReview={() => goTo("/transactions")}
         />
       )}
-      {sheet === "safe" && <SafeToSpendSheet safeInfo={safeInfo} spend={dash.spend} incomeEstimated={budget.salaryBasis > 0 && !budget.salaryFromStatement} carryNote={carryNote} />}
+      {sheet === "safe" && <SafeToSpendSheet safeInfo={safeInfo} spend={dash.spend} extra={budget.additionalIncome} sentence={sentence} statementEnds={dash.latestImported} overspend={overspend} carryNote={carryNote} />}
       {sheet === "weekday" && dayPick && (
         <WeekdaySheet
           point={dayPick.point}

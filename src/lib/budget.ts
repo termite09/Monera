@@ -3,7 +3,7 @@ import { getPeriodRange, inRange, MS_PER_DAY, paydayIn, parseDateStr, toDateStr 
 import { newestStatementRow } from "@/lib/coverage";
 import { EARLY_PAY_DAYS, isDeclinedPay, matchesPayKeyword, periodDate } from "@/lib/earlyPay";
 import { roundMoney } from "@/lib/utils";
-import { getPeriodSpend } from "@/lib/finance";
+import { getPeriodSpend, paidBackBeyond } from "@/lib/finance";
 
 const matchesKeyword = matchesPayKeyword;
 
@@ -98,8 +98,10 @@ export function computeBudget(transactions: Transaction[], settings: Settings, p
   const salaryTxs = findSalaryTxs(payCandidates, settings.salaryKeywords, salaryBasis);
   const detectedSalary = roundMoney(salaryTxs.reduce((s, t) => s + t.amount, 0));
 
-  // Everything that isn't pay: freelance, transfers from friends, interest...
-  const additionalIncome = roundMoney(detectedIncome - detectedSalary);
+  // What friends paid back beyond what was spent is money in too.
+  const paidBackExtra = paidBackBeyond(transactions.filter((tx) => inRange(tx.date, range)));
+  // Everything that isn't pay: gifts, something sold, freelance...
+  const additionalIncome = roundMoney(detectedIncome - detectedSalary + paidBackExtra);
 
   // Pay is counted once: the real deposit when the statement has it, otherwise
   // the expected amount. Other income always adds on top.
@@ -120,10 +122,12 @@ export function computeBudget(transactions: Transaction[], settings: Settings, p
     remaining: roundMoney(income - total),
   };
 
+  // Split from pay only, so the plan stays the same when a friend sends money or
+  // something is carried over. That money is extra: in the total, in no budget.
   const budgetAllocations = {
-    needs: roundMoney((income * budgetRule.needs) / 100),
-    wants: roundMoney((income * budgetRule.wants) / 100),
-    savings: roundMoney((income * budgetRule.savings) / 100),
+    needs: roundMoney((salaryUsed * budgetRule.needs) / 100),
+    wants: roundMoney((salaryUsed * budgetRule.wants) / 100),
+    savings: roundMoney((salaryUsed * budgetRule.savings) / 100),
   };
 
   return {
@@ -135,6 +139,8 @@ export function computeBudget(transactions: Transaction[], settings: Settings, p
     incomeIsDetected: detectedIncome > 0,
     salaryBasis,
     additionalIncome,
+    /** The part of additionalIncome that friends paid back beyond what was spent. */
+    paidBackExtra,
     salaryUsed,
     salaryFromStatement,
     salaryTxIds: salaryTxs.map((t) => t.id),

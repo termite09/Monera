@@ -4,6 +4,7 @@ import { SheetTotal } from "./SheetTotal";
 import { formatCurrency, formatDate, cleanDescription } from "@/lib/format";
 import { getCategorySwatchClass } from "@/lib/categories";
 import { cn } from "@/lib/utils";
+import { isPaidBack } from "@/lib/moneyIn";
 import { ChevronRight } from "lucide-react";
 
 interface Props {
@@ -81,7 +82,7 @@ export function ExpensesSheet({ summary, total, noneLabel, uncategorizedExpense,
                           <div className="flex-1 min-w-0">
                             <p className="text-sm text-foreground wrap-break-word">{cleanDescription(tx.description)}</p>
                             <p className="text-xs text-muted-foreground">
-                              {formatDate(tx.date)}{tx.type === "income" ? " · Refund" : tx.category === "Uncategorized" && " · Uncategorized"}
+                              {formatDate(tx.date)}{tx.type === "income" ? (isPaidBack(tx) ? " · Paid back" : " · Refund") : tx.category === "Uncategorized" && " · Uncategorized"}
                             </p>
                           </div>
                           <span className="text-sm tabular-nums font-mono text-foreground shrink-0">

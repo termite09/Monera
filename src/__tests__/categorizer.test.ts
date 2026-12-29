@@ -84,7 +84,7 @@ describe("money in from other people, with no salary keywords set", () => {
 
   it("never treats pay as a repayment, judged against the pay the user expects", () => {
     const [pay, friend] = applyCategorizationRules(
-      [deposit("Payment from Employer Ltd", 2100), deposit("Transfer from a friend", 15)],
+      [deposit("Payment from Employer Ltd", 2100), deposit("Transfer from a friend", 15), { ...deposit("Bistro", 3000), type: "expense" }],
       [], {}, { repaymentsReduceSpending: true, expectedPay: 2000 }
     );
     expect(pay.category).toBe("Uncategorized");
@@ -92,7 +92,7 @@ describe("money in from other people, with no salary keywords set", () => {
   });
 
   it("works as before when no pay is expected", () => {
-    const [big] = applyCategorizationRules([deposit("Transfer from a friend", 2100)], [], {}, { repaymentsReduceSpending: true });
+    const [big] = applyCategorizationRules([deposit("Transfer from a friend", 2100), { ...deposit("Trip", 4200), type: "expense" }], [], {}, { repaymentsReduceSpending: true });
     expect(big.category).toBe("Wants");
   });
 });

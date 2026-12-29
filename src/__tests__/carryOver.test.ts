@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { carriedInto as carry, enteredByHand, type AddedByHand, type LeftOf } from "@/lib/carryOver";
+import { carriedInto as carry, carryQuestion, enteredByHand, type AddedByHand, type LeftOf } from "@/lib/carryOver";
 import { coversWhole } from "@/lib/coverage";
 import { computeSafeToSpend } from "@/lib/safeToSpend";
 import type { Settings, Transaction } from "@/types";
@@ -37,8 +37,8 @@ describe("carriedInto", () => {
   it("isn't carried where it was typed in by hand, and comes back once that entry is deleted", () => {
     const on = { on: true, from: NOW };
     const l = left({ "2026-05": -228 });
-    expect(carry(NOW, NOW, on, l, () => true)).toEqual({ amount: 0, byHand: true });
-    expect(carry(NOW, NOW, on, l, () => false)).toEqual({ amount: -228, byHand: false });
+    expect(carry(NOW, NOW, on, l, () => true)).toMatchObject({ amount: 0, byHand: true });
+    expect(carry(NOW, NOW, on, l, () => false)).toMatchObject({ amount: -228, byHand: false });
   });
   it("compares the entry with the whole amount carried, and later periods go on from what's left", () => {
     // May left −50 on top of −100 from April; the user typed −150 into June, so June's own −170 holds it.
@@ -49,8 +49,47 @@ describe("carriedInto", () => {
     expect(carriedInto("2026-06", "2026-07", on, l, byHand)).toBe(0);
     expect(carriedInto("2026-07", "2026-07", on, l, byHand)).toBe(-170);
   });
+  it("an overspend the user covered isn't taken off, and stays covered later", () => {
+    const l = left({ "2026-05": -150, "2026-06": 30 });
+    const on = { on: true, from: NOW, overspent: { [NOW]: "covered" as const } };
+    expect(carry(NOW, "2026-07", on, l, () => false)).toMatchObject({ amount: 0, over: -150 });
+    expect(carriedInto("2026-07", "2026-07", on, l)).toBe(30);
+  });
+  it("takes an overspend off until the user says they covered it", () => {
+    const l = left({ "2026-05": -150 });
+    expect(carry(NOW, NOW, { on: true, from: NOW }, l, () => false)).toMatchObject({ amount: -150, over: -150 });
+    expect(carriedInto(NOW, NOW, { on: true, from: NOW, overspent: { [NOW]: "take-off" } }, l)).toBe(-150);
+  });
+  it("money carried from before makes up for an overspend first, so there's nothing to ask", () => {
+    const l = left({ "2026-04": 200, "2026-05": -150 });
+    expect(carry(NOW, NOW, { on: true, from: "2026-05" }, l, () => false)).toMatchObject({ amount: 50, over: 0 });
+  });
+  it("says nothing was overspent when the user typed the amount in", () => {
+    expect(carry(NOW, NOW, { on: true, from: NOW }, left({ "2026-05": -150 }), () => true).over).toBe(0);
+  });
   it("crosses the new year", () => {
     expect(carriedInto("2027-01", "2027-01", { on: true, from: "2026-12" }, left({ "2026-11": -10, "2026-12": -5 }))).toBe(-15);
+  });
+});
+
+describe("carryQuestion", () => {
+  const ask = (setting: Settings["carryOver"], p: Partial<Parameters<typeof carryQuestion>[0]> = {}) =>
+    carryQuestion({ setting, lastLeft: 120, over: 0, currentKey: NOW, ...p });
+  it("asks whether to carry over until there's a real answer", () => {
+    expect(ask(undefined)).toBe("turn-on");
+    // Saved when an earlier version's popup was closed, which may not have been meant as a no.
+    expect(ask({ on: false })).toBe("turn-on");
+    expect(ask({ on: false, declined: true })).toBeNull();
+    expect(ask({ on: true, from: NOW })).toBeNull();
+  });
+  it("has nothing to ask when the last period left nothing, or isn't known", () => {
+    expect(ask(undefined, { lastLeft: 0 })).toBeNull();
+    expect(ask(undefined, { lastLeft: null })).toBeNull();
+  });
+  it("asks about an overspend once in the period it lands in", () => {
+    expect(ask({ on: true, from: NOW }, { over: -150 })).toBe("overspent");
+    expect(ask({ on: true, from: NOW, overspent: { [NOW]: "take-off" } }, { over: -150 })).toBeNull();
+    expect(ask({ on: true, from: NOW, overspent: { "2026-05": "covered" } }, { over: -150 })).toBe("overspent");
   });
 });
 

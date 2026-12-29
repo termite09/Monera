@@ -1,5 +1,6 @@
 import { Category, CategoryRule, Transaction } from "@/types";
 import { pairRefunds } from "@/lib/refunds";
+import { paidBackIds } from "@/lib/paidBack";
 import { isDeclinedPay, matchesPayKeyword } from "@/lib/earlyPay";
 import { matchingKey } from "@/lib/format";
 import { keywordPattern } from "@/lib/transfers";
@@ -7,7 +8,7 @@ import { keywordPattern } from "@/lib/transfers";
 export interface CategorizeOptions {
   /** Money moved to savings or investments ("To EUR Savings…", "To investment account"): counted as Savings. */
   savingsKeywords?: string[];
-  /** Money in from other people reduces Wants spending instead of counting as income. */
+  /** Money in from other people that looks like their share of a purchase (see paidBackIds) comes off Wants instead of counting as income. */
   repaymentsReduceSpending?: boolean;
   /** Descriptions identifying pay, which always stays income. */
   salaryKeywords?: string[];
@@ -57,7 +58,8 @@ function overrideFor(tx: Transaction, overrides: Record<string, Category>): Cate
  *  - a refund takes the category of the purchase it pays back (the latest
  *    purchase of the same amount before it), so it nets against that spending
  *    instead of counting as income;
- *  - money in from other people reduces Wants, when the user has said so;
+ *  - money in from other people that looks like their share of a purchase
+ *    comes off Wants, when the user has said so;
  *  - other income stays Uncategorized (salary must never pollute a spending
  *    category) and other spending falls back to Wants.
  */
@@ -72,6 +74,8 @@ export function applyCategorizationRules(
   const savings = keywordPattern(options.savingsKeywords ?? []);
   const notPay = new Set(options.notPayIds ?? []);
 
+  // Money in from people, to be told apart once spending is known.
+  const fromPeople: Transaction[] = [];
   const firstPass = transactions.map((tx): Transaction => {
     const override = overrideFor(tx, overrides);
     if (override) return { ...tx, category: override, categorySource: "override" };
@@ -88,8 +92,10 @@ export function applyCategorizationRules(
     let category: Category;
     if (tx.type === "expense") category = tx.savingsMove || !!savings?.test(description) ? "Savings" : "Wants";
     else if (tx.refund) category = "Uncategorized"; // settled below, once purchases are known
-    else if (options.repaymentsReduceSpending && tx.source === "statement" && !isPayLike(tx, options, notPay)) category = "Wants";
-    else category = "Uncategorized";
+    else {
+      category = "Uncategorized";
+      if (options.repaymentsReduceSpending && tx.source === "statement" && !isPayLike(tx, options, notPay)) fromPeople.push(tx);
+    }
     return { ...tx, category, categorySource: "auto" };
   });
 
@@ -99,7 +105,9 @@ export function applyCategorizationRules(
   // A left-out refund doesn't count, so it mustn't use up a purchase a counted refund needs.
   const pending = firstPass.filter((tx) => tx.refund && !tx.excluded && tx.categorySource === "auto" && tx.category === "Uncategorized");
   const paired = pairRefunds(pending, purchases);
+  const paidBack = fromPeople.length ? paidBackIds(fromPeople, purchases) : new Set<string>();
   return firstPass.map((tx) => {
+    if (tx.categorySource === "auto" && !tx.refund && tx.type === "income" && paidBack.has(tx.id)) return { ...tx, category: "Wants" };
     if (!tx.refund || tx.categorySource !== "auto" || tx.category !== "Uncategorized") return tx;
     return { ...tx, category: paired.get(tx.id)?.category ?? "Wants" };
   });

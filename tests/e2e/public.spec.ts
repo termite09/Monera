@@ -59,13 +59,13 @@ signedInTest("the landing page's example says what the app says for the same acc
   await expect(hero).toBeVisible();
   const amounts = async (text: string) => text.match(/€[\d,]+\.\d{2}/g) ?? [];
   const app = await amounts(await hero.innerText());
-  expect(app).toHaveLength(3); // what's safe, per day, kept for savings
+  expect(app).toHaveLength(4); // what's safe, for bills, to save, and all that's left
 
   await context.clearCookies();
   await page.goto("/");
   const example = page.getByRole("figure", { name: "An example of what Monera shows" });
   await expect(example).toBeVisible();
-  expect((await amounts(await example.innerText())).slice(0, 3)).toEqual(app);
+  expect((await amounts(await example.innerText())).slice(0, 4)).toEqual(app);
 });
 
 test("the comparison table can be scrolled from the keyboard on a phone", async ({ page }) => {

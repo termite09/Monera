@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { useAppData } from "@/contexts/AppDataContext";
 import { computeBudget } from "@/lib/budget";
-import { carriedInto, enteredByHand } from "@/lib/carryOver";
+import { carriedInto, carryQuestion, enteredByHand } from "@/lib/carryOver";
 import { coversWhole } from "@/lib/coverage";
 import { addMonths, getPeriodKey, getPeriodRange } from "@/lib/periods";
 
@@ -31,12 +31,19 @@ export function useCarryOver() {
     const lastLeft = leftOf(lastKey);
     const addedByHand = (key: string, amount: number) => enteredByHand(transactions, getPeriodRange(key, paydayOfMonth), amount);
     const into = (key: string) => carriedInto(key, currentKey, settings.carryOver, leftOf, addedByHand);
+    const now = into(currentKey);
     return {
+      /** What to ask on the dashboard, if anything (see carryQuestion). */
+      question: carryQuestion({ setting: settings.carryOver, lastLeft, over: now.over, currentKey }),
+      /** The overspend this period starts with (below zero), whether or not it's taken off; 0 for none. */
+      over: now.over,
+      /** The user said they covered it from somewhere else. */
+      covered: now.over < 0 && now.amount === 0,
       lastRange: getPeriodRange(lastKey, paydayOfMonth),
       /** What the last pay period left, or null when it isn't fully known. */
       lastLeft,
       /** The user already typed the last period's amount into this one, so it isn't carried over too. */
-      byHand: settings.carryOver?.on ? into(currentKey).byHand : lastLeft !== null && addedByHand(currentKey, lastLeft),
+      byHand: settings.carryOver?.on ? now.byHand : lastLeft !== null && addedByHand(currentKey, lastLeft),
       /** The running period: the first to carry into, if switched on now. */
       currentKey,
       /** What a period starts with (0 when off). */

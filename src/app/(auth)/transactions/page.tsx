@@ -14,6 +14,7 @@ import { BulkActionBar } from "./_components/BulkActionBar";
 import { TransactionList } from "./_components/TransactionList";
 import { ListSummary } from "./_components/ListSummary";
 import { CategorySheet } from "./_components/CategorySheet";
+import { MoneyInSheet } from "./_components/MoneyInSheet";
 import { GoalSheet } from "./_components/GoalSheet";
 import { useGoals } from "@/components/goals/useGoals";
 import { goalIdOf, matchesGoalName } from "@/lib/goals";
@@ -21,9 +22,11 @@ import { sortRows, downloadCsv, firstSortDir, inList, initialFilters, listTotals
 import { useListShortcuts } from "./useListShortcuts";
 import { ruleOptionFor, useTransactionActions } from "./useTransactionActions";
 import { getPeriodRange, inRange } from "@/lib/periods";
-import { periodDate } from "@/lib/earlyPay";
+import { periodDate, type PayRule } from "@/lib/earlyPay";
+import { canChooseMoneyIn, isPaidBack, moneyInKind, MONEY_IN_LABEL } from "@/lib/moneyIn";
+import { expectedPayOf } from "@/lib/pipeline";
 import { ruleKeywordFor, ruleNameFor, ruleReach } from "@/lib/ruleChanges";
-import { formatSpanThisYear, cleanDescription } from "@/lib/format";
+import { cleanDescription, formatCurrency, formatSpanThisYear, senderName } from "@/lib/format";
 import { useRowSelection } from "./useRowSelection";
 import { roundMoney } from "@/lib/utils";
 import { Transaction } from "@/types";
@@ -204,9 +207,21 @@ export default function TransactionsPage() {
     [sheetOpen, transactions, rules, sheetRule, singleCatTx, movable]
   );
 
-  const { saveNew, saveEdit, isBulkLoading, handleBulkExclude, handleBulkDefault, handleBulkCategoryChange, handleSingleCategory, handleDelete } = useTransactionActions({
+  const { saveNew, saveEdit, isBulkLoading, handleBulkExclude, handleBulkDefault, handleBulkCategoryChange, handleSingleCategory, handleMoneyIn, handleDelete } = useTransactionActions({
     selectedTxs, movable, bulkRule, clearSelection, refocusList, transactionsRef, setSelectCatSheet, setSingleCatTx,
   });
+
+  // Money in: what each payment is, and the one whose kind is being chosen.
+  const [moneyInTx, setMoneyInTx] = useState<Transaction | null>(null);
+  const { salaryKeywords, notPayIds, defaultIncome, monthlyBudgets } = settings;
+  const payRule = useMemo<PayRule>(
+    () => ({ salaryKeywords, notPayIds, expectedPay: expectedPayOf({ defaultIncome, monthlyBudgets }) }),
+    [salaryKeywords, notPayIds, defaultIncome, monthlyBudgets]
+  );
+  const moneyInOf = useCallback((tx: Transaction) => {
+    if (tx.type !== "income" || tx.refund || tx.savingsMove || tx.category === "Savings") return undefined;
+    return { label: MONEY_IN_LABEL[moneyInKind(tx, payRule)], canChange: canChooseMoneyIn(tx, payRule) };
+  }, [payRule]);
 
   // Savings goals: the goal each savings row is in, and the one transfer whose goal is being chosen.
   const { goals, links, progress: goalProgress, createGoal, linkGoal } = useGoals();
@@ -287,6 +302,7 @@ export default function TransactionsPage() {
           total={summaryTotal}
           refunded={refunded}
           showRefund={showRefund}
+          paidBack={showRefund && filtered.some((t) => !t.excluded && isPaidBack(t))}
           canExport={filtered.length > 0}
           onExport={exportCsv}
           onSearchAllDates={searching && canSearchAllDates ? searchAllDates : undefined}
@@ -307,7 +323,7 @@ export default function TransactionsPage() {
           onSearchAllDates={canSearchAllDates ? searchAllDates : undefined}
           sort={sort}
           onSort={handleSort}
-          showCategory={listType !== "income"}
+          showCategory
           allSelected={allSelected}
           onToggleAll={() => setSelected(allSelected ? new Set() : new Set(filtered.map((t) => t.id)))}
           selectMode={selectMode}
@@ -317,6 +333,8 @@ export default function TransactionsPage() {
           onEdit={handleEdit}
           onCheck={toggleSelect}
           onCategory={setSingleCatTx}
+          moneyInOf={moneyInOf}
+          onMoneyIn={setMoneyInTx}
           goalOf={goalOf}
           onGoal={setGoalTx}
           onLoadMore={() => setPage((p) => p + 1)}
@@ -354,6 +372,14 @@ export default function TransactionsPage() {
         key={singleCatTx?.id ?? "bulk"}
         onPick={(cat, alsoRule) => (singleCatTx ? handleSingleCategory(singleCatTx, cat, alsoRule) : handleBulkCategoryChange(cat, alsoRule))}
         onClose={() => { setSelectCatSheet(false); setSingleCatTx(null); }}
+      />
+
+      <MoneyInSheet
+        open={!!moneyInTx}
+        title={moneyInTx ? `What was the ${formatCurrency(moneyInTx.amount)} from ${senderName(moneyInTx.description)}?` : "What was this?"}
+        current={moneyInTx ? moneyInKind(moneyInTx, payRule) : null}
+        onPick={(kind) => { if (moneyInTx && moneyInKind(moneyInTx, payRule) !== kind) handleMoneyIn(moneyInTx, kind); setMoneyInTx(null); }}
+        onClose={() => setMoneyInTx(null)}
       />
 
       <GoalSheet

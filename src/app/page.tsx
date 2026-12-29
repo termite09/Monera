@@ -7,6 +7,7 @@ import { GITHUB_URL } from "@/config/constants";
 import { Button } from "@/components/ui/button";
 import { SiteFooter } from "./_components/SiteFooter";
 import { LogoMark } from "@/components/LogoMark";
+import { SafeBar } from "@/app/(auth)/dashboard/_components/SafeBar";
 
 
 // Single source of truth for the FAQ — rendered on the page AND emitted as
@@ -49,8 +50,8 @@ const MONTH = [
 // The landing's dashboard picture: the part of the capture below the hero's own
 // figures (Budget progress, Upcoming bills, Spending by day), with no sidebar.
 // Crop boxes in the source image's pixels.
-const DESKTOP_SHOT = { w: 2528, h: 2000, crop: { x: 472, y: 586, w: 2002, h: 1304 } };
-const MOBILE_SHOT = { w: 780, h: 1688, crop: { x: 0, y: 800, w: 780, h: 530 } };
+const DESKTOP_SHOT = { w: 2528, h: 2000, crop: { x: 472, y: 594, w: 2002, h: 1304 } };
+const MOBILE_SHOT = { w: 780, h: 1688, crop: { x: 0, y: 746, w: 780, h: 530 } };
 
 /**
  * Shows one region of a screenshot, scaled to the container's width: the light
@@ -92,11 +93,10 @@ function PaydayCard() {
       <div className="bg-card border border-border rounded-xl p-6 sm:p-8 flex flex-col gap-2">
         <span className="text-sm font-semibold text-foreground">Safe to spend</span>
         <span className="font-mono text-5xl sm:text-6xl font-medium text-foreground tracking-tight leading-none">€712.13</span>
-        <span className="text-base text-muted-foreground text-pretty">
-          About <span className="font-mono font-semibold text-foreground">€79.12</span>{" "}a day for the next 9 days, until payday on 24&nbsp;June.{" "}
-          <span className="font-mono font-semibold text-foreground">€270.00</span> kept for savings.
+        <SafeBar safe={712.13} bills={129} toSave={270} />
+        <span className="text-base text-muted-foreground">
+          Total left <span className="font-mono font-medium text-foreground">€1,111.13</span>
         </span>
-        <span className="mt-2 text-sm text-muted-foreground">Statement up to 14 Jun</span>
       </div>
       <div className="grid grid-cols-3 gap-3" aria-hidden>
         {[["Income", "+€2,100.00"], ["Spent", "€838.87"], ["Saved", "€150.00"]].map(([label, value]) => (

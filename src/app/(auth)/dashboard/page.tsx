@@ -21,10 +21,11 @@ import { parseDateStr, toDateStr } from "@/lib/periods";
 import { formatCurrency, formatLongDate, formatShortDate, plural } from "@/lib/format";
 import { addOnce, cn, roundMoney } from "@/lib/utils";
 import { useCarryOver } from "@/hooks/useCarryOver";
+import { withOverspendAnswer } from "@/lib/carryOver";
 import { CarryOverPrompt } from "./_components/CarryOverPrompt";
 import { useDashboardData } from "./useDashboardData";
 import { DrillDown, type SheetKind } from "./_sheets/DrillDown";
-import { heroCard, heroNote } from "./_components/heroCard";
+import { heroCard, heroNote, safeSentence } from "./_components/heroCard";
 import { MissingStatementNotice, NoStatementCard, NoTransactionsYet, PayPrompt } from "./_components/Notices";
 import { SpendingByDayCard, type DayPick } from "./_components/SpendingByDayCard";
 
@@ -129,7 +130,7 @@ export default function DashboardPage() {
   const payUnknown = safeInfo.reason === "no-income";
 
   const hero = heroCard({
-    safeInfo, summary, timing, paydayLabel, note, spend, toSave, carriedOver: dash.carriedOver,
+    safeInfo, summary, timing, note, spend, carriedOver: dash.carriedOver,
     billsTotal: roundMoney(upcoming.reduce((s, b) => s + b.amount, 0)),
     onSafe: () => setSheet("safe"),
     onLeft: () => setSheet("remaining"),
@@ -137,9 +138,7 @@ export default function DashboardPage() {
   });
 
   const summaryCards = [
-    // Until the pay shows up in a statement, the figure is mostly what the user
-    // told us to expect: marked "~", with no "+" that would read as money received.
-    { label: "Income", amount: figures.income, ...(budget.salaryBasis > 0 && !budget.salaryFromStatement ? { sign: "", estimated: true } : { sign: "+" }), onClick: () => setSheet("income") },
+    { label: "Income", amount: figures.income, sign: "+", onClick: () => setSheet("income") },
     // No statement for this period, or it hasn't started: nothing spent or saved is known.
     { label: "Spent", amount: figures.spent, onClick: () => setSheet("expenses") },
     { label: "Saved", amount: figures.saved, onClick: () => setSheet("savings") },
@@ -341,7 +340,8 @@ export default function DashboardPage() {
             firstImported={dash.firstImported}
             latestImported={latestImported}
             noStatement={noStatement}
-            statementNoted={note !== null}
+            // Safe to spend's details say how far the statement goes, so the chart needn't.
+            statementNoted={timing === "current" || note !== null}
             onDayClick={handleDayClick}
           />
           </>
@@ -354,6 +354,14 @@ export default function DashboardPage() {
         sheet={sheet}
         onClose={closeSheet}
         dash={dash}
+        sentence={safeSentence({ safeInfo, spend, toSave, paydayLabel: formatShortDate(toDateStr(payday)) })}
+        overspend={carry.over < 0 && timing === "current" ? {
+          over: carry.over,
+          covered: carry.covered,
+          onChange: (covered) => {
+            updateSettings((s) => ({ ...s, carryOver: withOverspendAnswer(s.carryOver, carry.currentKey, covered ? "covered" : "take-off") })).catch(() => {});
+          },
+        } : null}
         carryNote={carry.lastMissing ? "missing" : settings.carryOver?.on && carry.byHand ? "by-hand" : null}
         configuredIncome={settings.monthlyBudgets[periodKey]?.income ?? 0}
         dayPick={dayPick}

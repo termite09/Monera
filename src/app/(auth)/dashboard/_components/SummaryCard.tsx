@@ -24,8 +24,6 @@ interface SummaryCardProps {
   onClick?: () => void;
   /** What tapping does, for screen readers. */
   action?: string;
-  /** The figure is partly an estimate (pay expected, not yet in a statement): shown with "~", spoken "about". */
-  estimated?: boolean;
 }
 
 /**
@@ -52,7 +50,6 @@ export function SummaryCard({
   className,
   onClick,
   action = "Show details",
-  estimated = false,
 }: SummaryCardProps) {
   const shouldReduceMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
   // A money figure shows its real value straight away; it never counts up from
@@ -82,9 +79,8 @@ export function SummaryCard({
   const hero = variant === "hero";
   // The full figure for screen readers — the visible one may be moving.
   const prefix = amount !== null && amount < 0 ? "−" : sign;
-  const approx = estimated && amount !== null ? "~" : "";
-  const shown = amount === null ? "—" : `${approx}${prefix}${formatCurrency(Math.abs(amount))}`;
-  const spoken = amount === null ? label : `${label}: ${estimated ? "about " : ""}${prefix}${formatCurrency(Math.abs(amount))}`;
+  const shown = amount === null ? "—" : `${prefix}${formatCurrency(Math.abs(amount))}`;
+  const spoken = amount === null ? label : `${label}: ${prefix}${formatCurrency(Math.abs(amount))}`;
   // The hero's sentence and note are read after its name, not hidden by it.
   const describedId = useId();
   // Nothing to open (e.g. a period that hasn't started): a plain tile, not a dead button.
@@ -102,7 +98,7 @@ export function SummaryCard({
           onClick && "hover:bg-secondary/40 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
           // Supporting tiles sit in a row of three on phones and stack as compact
           // label-and-figure rows beside the hero on wider screens.
-          hero ? "p-5 gap-1.5 md:px-6" : "p-3 gap-1.5 sm:p-4 md:flex-row md:items-center md:gap-3 md:px-5 md:py-3"
+          hero ? "p-5 gap-1.5 md:px-6 md:justify-center" : "p-3 gap-1.5 sm:p-4 md:flex-row md:items-center md:gap-3 md:px-5 md:py-3"
         )}
       >
         {/* In the phone row of three, the label steps back so the figure leads. */}
@@ -114,11 +110,11 @@ export function SummaryCard({
           aria-hidden
           className={cn(
             "font-mono tabular-nums font-medium leading-tight",
-            hero ? "text-3xl sm:text-4xl tracking-[-0.01em]" : tileFontSize(shown),
+            hero ? "text-4xl sm:text-5xl tracking-[-0.01em]" : tileFontSize(shown),
             negative ? "text-destructive" : "text-foreground"
           )}
         >
-          {amount === null ? "—" : <>{approx}{prefix}{formatCurrency(Math.abs(displayed))}</>}
+          {amount === null ? "—" : <>{prefix}{formatCurrency(Math.abs(displayed))}</>}
         </span>
         {hero && (sentence || note) && (
           <span id={describedId} className="flex flex-col gap-1.5">

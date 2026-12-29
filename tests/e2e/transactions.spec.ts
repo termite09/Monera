@@ -3,7 +3,7 @@ import { test, expect, type Page } from "./support/fixtures";
 import { account, manualTransaction, revolutCsv, STATEMENT_CSV } from "./support/data";
 
 // The list's figure line: "Spent €187.99 · 4 transactions · …".
-const summary = (page: Page) => page.locator("p").filter({ hasText: /^(Spent|Received|Saved|In minus out) \S+( after \S+ in refunds)? · \d+ transactions?/ });
+const summary = (page: Page) => page.locator("p").filter({ hasText: /^(Spent|Received|Saved|In minus out) \S+( after \S+ (in refunds|paid back))? · \d+ transactions?/ });
 
 async function open(page: Page) {
   await page.goto("/transactions");
@@ -54,7 +54,7 @@ test.describe("transactions list", () => {
     await page.getByRole("radio", { name: "All" }).click();
     await expect(summary(page)).toHaveText("In minus out €1,812.01 · 5 transactions · 1 upcoming, not counted yet");
     // Pay says what it is in the category column.
-    await expect(page.getByRole("row").filter({ hasText: "Salary ACME Ltd" })).toContainText("Income");
+    await expect(page.getByRole("row").filter({ hasText: "Salary ACME Ltd" })).toContainText("Pay");
 
     await page.getByRole("radio", { name: "Savings" }).click();
     // Nothing to sum: no "0 transactions · Saved €0.00", just the empty list.
@@ -595,5 +595,59 @@ test.describe("refunds", () => {
     await page.getByRole("checkbox", { name: "Select Gadget Store, +€150.00" }).click();
     await page.getByRole("region", { name: "Selected transactions" }).getByRole("button", { name: "Move to…" }).click();
     await expect(page.getByRole("dialog", { name: "Move 1 to…" })).toBeVisible();
+  });
+});
+
+test.describe("money from friends", () => {
+  // A €40 dinner, with €10 and €20 sent back.
+  const dinner = revolutCsv([
+    ["Card Payment", "2026-06-13", "Trattoria Roma", -40],
+    ["Transfer", "2026-06-14", "Transfer from Nikos", 10],
+    ["Transfer", "2026-06-14", "Transfer from Maria", 20],
+  ]).split("\n").slice(1).join("\n");
+  const seed = (on: boolean) => ({ ...account({ settings: { repaymentsReduceSpending: on } }), statements: [{ name: "june.csv", csv: `${STATEMENT_CSV}\n${dinner}` }] });
+  const row = (page: Page, name: string) => page.getByRole("row").filter({ hasText: name });
+
+  test("a shared dinner costs only your part, and a gift can be told apart", async ({ page, drive }) => {
+    drive.seed(seed(true));
+    await page.goto("/transactions");
+    // 187.99 + 40 − 10 − 20.
+    await expect(summary(page)).toContainText("Spent €197.99");
+    await expect(summary(page)).toContainText("after €30.00 paid back");
+    await row(page, "Transfer from Maria").getByRole("button", { name: "Transfer from Maria counts as: Paid back. Change" }).filter({ visible: true }).click();
+    const sheet = page.getByRole("dialog", { name: "What was the €20.00 from Maria?" });
+    await sheet.getByRole("button", { name: /^Extra/ }).click();
+    await expect(page.getByText("Transfer from Maria counts as extra")).toBeVisible();
+    await expect(summary(page)).toContainText("Spent €217.99");
+    await page.getByRole("radio", { name: "Income" }).click();
+    await expect(row(page, "Transfer from Maria")).toContainText("Extra");
+    // Pay isn't up for choosing.
+    await expect(row(page, "Salary ACME Ltd").getByRole("button")).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Undo" }).click();
+    await page.getByRole("radio", { name: "Spending" }).click();
+    await expect(summary(page)).toContainText("Spent €197.99");
+    await expect.poll(() => drive.appFile("categoryOverrides")).toEqual({});
+  });
+
+  test("a gift isn't taken for paid back: nothing that big was bought", async ({ page, drive }) => {
+    const gift = revolutCsv([["Transfer", "2026-06-14", "Transfer from Nikos", 150]]).split("\n")[1];
+    drive.seed({ ...seed(true), statements: [{ name: "june.csv", csv: `${STATEMENT_CSV}\n${dinner}\n${gift}` }] });
+    await page.goto("/dashboard");
+    // The two shares of the dinner still come off; the €150 is on top.
+    await expect(page.getByRole("button", { name: "Spent: €197.99. Show details" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Income: +€2,150.00. Show details" })).toBeVisible();
+  });
+
+  test("with the setting off it's extra, and one payment can still be marked paid back", async ({ page, drive }) => {
+    drive.seed(seed(false));
+    await page.goto("/transactions");
+    await expect(summary(page)).toContainText("Spent €227.99");
+    await page.getByRole("radio", { name: "Income" }).click();
+    await row(page, "Transfer from Nikos").getByRole("button", { name: /counts as: Extra/ }).filter({ visible: true }).click();
+    await page.getByRole("dialog").getByRole("button", { name: /^Paid back/ }).click();
+    await expect(page.getByText("Transfer from Nikos comes off your spending")).toBeVisible();
+    await page.goto("/dashboard");
+    await expect(page.getByRole("button", { name: "Spent: €217.99. Show details" })).toBeVisible();
   });
 });

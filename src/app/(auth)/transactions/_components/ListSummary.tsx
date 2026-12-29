@@ -2,7 +2,7 @@ import { Download } from "lucide-react";
 import { formatCurrency, plural } from "@/lib/format";
 
 /** The list's count and total (with refunds shown, so it adds up) and the export button. */
-export function ListSummary({ count, upcoming = 0, label, total, refunded, showRefund, canExport, onExport, onSearchAllDates }: {
+export function ListSummary({ count, upcoming = 0, label, total, refunded, showRefund, paidBack = false, canExport, onExport, onSearchAllDates }: {
   count: number;
   /** Rows listed but not happened yet (bills still to come): shown, not counted. */
   upcoming?: number;
@@ -11,6 +11,8 @@ export function ListSummary({ count, upcoming = 0, label, total, refunded, showR
   total: number;
   refunded: number;
   showRefund: boolean;
+  /** Some of it was paid back by people, not refunded by a shop. */
+  paidBack?: boolean;
   canExport: boolean;
   onExport: () => void;
   /** While a search shows results for some dates only: widens it to every date. */
@@ -25,7 +27,7 @@ export function ListSummary({ count, upcoming = 0, label, total, refunded, showR
         <span className="text-base font-semibold text-foreground">
           {label} <span className="tabular-nums">{formatCurrency(total)}</span>
         </span>
-        {showRefund && <> after <span className="tabular-nums">{formatCurrency(refunded)}</span> in refunds</>}
+        {showRefund && <> after <span className="tabular-nums">{formatCurrency(refunded)}</span> {paidBack ? "paid back" : "in refunds"}</>}
         {" · "}{plural(count, "transaction")}
         {upcoming > 0 && ` · ${upcoming} upcoming, not counted yet`}
       </p>

@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactElement, ReactNode } from "react";
-import { heroCard, heroNote } from "@/app/(auth)/dashboard/_components/heroCard";
+import { heroCard, heroNote, safeSentence } from "@/app/(auth)/dashboard/_components/heroCard";
 import type { SafeToSpend } from "@/lib/safeToSpend";
 import { spendable } from "@/app/(auth)/dashboard/figures";
 import type { PeriodSummary } from "@/types";
@@ -18,22 +18,50 @@ const hero = (s: Partial<SafeToSpend>, extra: Extra = {}) => {
   const toSave = extra.toSave ?? 0;
   // The page's own figures: the headline leaves what's still to save out.
   const base = info.applicable ? info.safe : 2100 - (extra.billsTotal ?? 0);
-  return heroCard({
-    safeInfo: info, summary: summary(extra.remaining ?? 0, extra.summary), timing: extra.timing ?? "current", paydayLabel: "Wednesday 24 June", note: null,
-    spend: spendable(base, toSave), toSave, billsTotal: extra.billsTotal, carriedOver: extra.carriedOver, onSafe: noop, onLeft: noop,
+  const spend = spendable(base, toSave);
+  const card = heroCard({
+    safeInfo: { ...info, carriedOver: extra.carriedOver ?? 0 }, summary: summary(extra.remaining ?? 0, extra.summary), timing: extra.timing ?? "current", note: null,
+    spend, billsTotal: extra.billsTotal, carriedOver: extra.carriedOver, onSafe: noop, onLeft: noop,
   });
+  // Said in the details, not on the card.
+  const details = info.applicable ? safeSentence({ safeInfo: { ...info, carriedOver: extra.carriedOver ?? 0 }, spend, toSave, paydayLabel: "Wednesday 24 June" }) : null;
+  return { ...card, onCard: card.sentence, sentence: details ?? card.sentence };
 };
+
+describe("the Safe to spend card keeps to the figure", () => {
+  it("shows where all that's left goes, then the total", () => {
+    const h = hero({ safe: 982.13, billsDue: 129 }, { toSave: 270 });
+    expect(h.onCard).toBeNull();
+    expect(text(h.note)).toBe("SafeBills€129.00To save€270.00Total left €1,111.13");
+  });
+  it("leaves out a part there's none of, and the bar when everything is safe", () => {
+    expect(text(hero({ safe: 500, billsDue: 100 }).note)).toBe("SafeBills€100.00Total left €600.00");
+    expect(text(hero({ safe: 500 }).note)).toBe("Total left €500.00");
+  });
+  it("shows only what's needed when nothing is left to spend", () => {
+    expect(text(hero({ safe: 100, billsDue: 50 }, { toSave: 270 }).note)).toBe("Bills€50.00To save€100.00Total left €150.00");
+  });
+  it("has no bar when bills come to more than is left", () => {
+    expect(text(hero({ safe: -100, billsDue: 800 }).note)).toBe("Total left €700.00");
+  });
+  it("leaves extra money and an overspend carried in to the details", () => {
+    expect(text(hero({ safe: 900 }, { carriedOver: -228 }).note)).toBe("Total left €900.00");
+  });
+  it("shows a total below zero with its sign", () => {
+    expect(text(hero({ safe: -100 }).note)).toBe("Total left −€100.00");
+  });
+});
 
 describe("heroCard sentence", () => {
   it("spreads Safe to spend over the days left", () => {
     const h = hero({ safe: 982.13 });
     expect(h.amount).toBe(982.13);
-    expect(text(h.sentence)).toBe("About €109.12 a day for the next 9 days, until payday on Wednesday 24 June.");
+    expect(text(h.sentence)).toBe("About €109.12 a day until Wednesday 24 June.");
   });
   it("leaves what's still to save out of the headline, and per day is the headline divided by the days", () => {
     const h = hero({ safe: 982.13 }, { toSave: 270 });
     expect(h.amount).toBe(712.13);
-    expect(text(h.sentence)).toBe("About €79.12 a day for the next 9 days, until payday on Wednesday 24 June. €270.00 kept for savings.");
+    expect(text(h.sentence)).toBe("About €79.12 a day until Wednesday 24 June.");
   });
   it("when everything left is for savings, shows €0 and the real shortfall", () => {
     const h = hero({ safe: 100 }, { toSave: 270 });
@@ -42,10 +70,10 @@ describe("heroCard sentence", () => {
     expect(text(h.sentence)).toBe("Nothing to spend before payday on Wednesday 24 June: the €100.00 left is kept for savings, €170.00 short of your goal.");
     expect(text(hero({ safe: 270 }, { toSave: 270 }).sentence)).toBe("Nothing to spend before payday on Wednesday 24 June: the €270.00 left is kept for savings.");
   });
-  it("on the last day says payday is tomorrow, and what's kept for savings", () => {
+  it("on the last day says payday is tomorrow", () => {
     const h = hero({ safe: 300, daysLeft: 1 }, { toSave: 270 });
     expect(h.amount).toBe(30);
-    expect(text(h.sentence)).toBe("Payday is tomorrow, Wednesday 24 June. €270.00 kept for savings.");
+    expect(text(h.sentence)).toBe("Payday is tomorrow, Wednesday 24 June.");
     expect(text(hero({ safe: 50, daysLeft: 1 }).sentence)).toBe("Payday is tomorrow, Wednesday 24 June.");
   });
   it("tells over-after-bills apart from overspending", () => {
@@ -76,7 +104,7 @@ describe("heroCard sentence", () => {
     expect(text(h.sentence)).toBe("Add your pay in Settings to see what's safe to spend before payday.");
     // The tile opens Settings.
     const onAddPay = () => {};
-    const linked = heroCard({ safeInfo: safeInfo({ applicable: false, reason: "no-income" }), summary: summary(0), timing: "current", paydayLabel: "x", note: null, spend: { amount: 0, forSavings: 0 }, onSafe: noop, onLeft: noop, onAddPay });
+    const linked = heroCard({ safeInfo: safeInfo({ applicable: false, reason: "no-income" }), summary: summary(0), timing: "current", note: null, spend: { amount: 0, forSavings: 0 }, onSafe: noop, onLeft: noop, onAddPay });
     expect(linked.onClick).toBe(onAddPay);
     expect(linked.action).toBe("Add your pay");
   });
@@ -85,8 +113,8 @@ describe("heroCard sentence", () => {
     expect(h.label).toBe("Planned to spend");
     expect(h.amount).toBe(880);
     expect(h.onClick).toBeUndefined();
-    expect(text(h.sentence)).toBe("Your expected pay, minus €800.00 in bills and €420.00 kept for savings.");
-    expect(text(hero({ applicable: false, reason: "not-current-period" }, { timing: "future" }).sentence)).toBe("Your expected pay.");
+    expect(text(h.sentence)).toBe("Your pay, minus €800.00 in bills and €420.00 kept for savings.");
+    expect(text(hero({ applicable: false, reason: "not-current-period" }, { timing: "future" }).sentence)).toBe("Your pay.");
   });
   it("shows a dash before a period starts when no pay is expected", () => {
     const h = hero({ applicable: false, reason: "not-current-period" }, { timing: "future", summary: { income: 0 } });
@@ -97,8 +125,8 @@ describe("heroCard sentence", () => {
 
 describe("heroNote", () => {
   const JUNE = { from: "2026-06-01", to: "2026-06-30" };
-  it("says how current the running period's statement is", () => {
-    expect(text(heroNote({ timing: "current", range: JUNE, latestImported: "2026-06-14", partial: { from: "2026-06-01", to: "2026-06-14" }, stale: false }))).toBe("Statement up to 14 Jun");
+  it("says nothing while the running period's statement is current", () => {
+    expect(text(heroNote({ timing: "current", range: JUNE, latestImported: "2026-06-14", partial: { from: "2026-06-01", to: "2026-06-14" }, stale: false }))).toBeNull();
   });
   it("warns when the statement is old", () => {
     expect(text(heroNote({ timing: "current", range: JUNE, latestImported: "2026-06-05", partial: null, stale: true }))).toBe("Spending after 5 Jun isn't counted yet: add a newer statement.");
@@ -119,9 +147,10 @@ describe("heroNote", () => {
 
 describe("heroCard with an amount carried over", () => {
   it("says on its own line what's included", () => {
-    expect(text(hero({ safe: 900 }, { carriedOver: -228 }).note)).toBe("Includes −€228.00 carried over from last period.");
-    expect(text(hero({ safe: 900 }, { carriedOver: 120 }).note)).toBe("Includes €120.00 carried over from last period.");
-    expect(hero({ safe: 900 }).note).toBeNull();
+    const past = (carriedOver: number) => hero({ applicable: false, reason: "not-current-period" }, { timing: "past", remaining: 500, carriedOver });
+    expect(text(past(-228).note)).toBe("Includes −€228.00 carried over from last period.");
+    expect(text(past(120).note)).toBe("Includes €120.00 carried over from last period.");
+    expect(past(0).note).toBeNull();
   });
   it("blames the last period only when it alone puts this one below zero", () => {
     expect(text(hero({ safe: -100 }, { carriedOver: -228 }).sentence)).toBe("Last pay period's overspend takes you €100.00 past your pay before payday on Wednesday 24 June.");

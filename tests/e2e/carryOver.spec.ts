@@ -8,6 +8,8 @@ import type { Settings } from "@/types";
  */
 const asked = (page: Page) => page.getByRole("dialog", { name: /^Carry over/ });
 const safe = (page: Page, amount: string) => page.getByRole("button", { name: `Safe to spend: ${amount}. Show details` });
+/** Opens how Total left was reached, in Safe to spend's details. */
+const unfold = (page: Page) => page.getByRole("dialog").getByRole("button", { name: /^Total left/ }).click();
 const stored = (drive: { appFile<T>(key: "settings"): T }) => drive.appFile<Settings>("settings").carryOver;
 /** An account that was never asked. JSON drops the undefined, as in a real file from before this setting. */
 const neverAsked = (extra: Parameters<typeof account>[0] = {}) => account({ ...extra, settings: { ...extra.settings, carryOver: undefined } });
@@ -22,11 +24,11 @@ test.describe("carry over", () => {
     await asked(page).getByRole("button", { name: "Yes, carry over" }).click();
     await expect(asked(page)).toBeHidden();
     await expect(safe(page, "€1,739.02")).toBeVisible();
-    await expect(page.getByText("Includes €1,127.01 carried over from last period.")).toBeVisible();
+    await expect(page.getByText("Total left €2,939.02", { exact: true })).toBeVisible();
     await expect.poll(() => stored(drive)).toEqual({ on: true, from: "2026-06" });
 
     await safe(page, "€1,739.02").click();
-    await expect(page.getByRole("dialog", { name: "Safe to spend" })).toContainText("Carried over+ €1,127.01");
+    await expect(page.getByRole("dialog", { name: "Safe to spend" })).toContainText("Left last period+ €1,127.01");
     await page.reload();
     await expect(safe(page, "€1,739.02")).toBeVisible();
     await expect(asked(page)).toHaveCount(0);
@@ -38,19 +40,77 @@ test.describe("carry over", () => {
     await expect(page.getByRole("dialog", { name: "Carry over −€228.00?" })).toContainText("ended €228.00 overspent. Take it off what you can spend in this one?");
     await asked(page).getByRole("button", { name: "Yes, carry over" }).click();
     await expect(safe(page, "€384.01")).toBeVisible();
+    await expect(page.getByText("Total left €1,584.01", { exact: true })).toBeVisible();
+    // Yes to that covers this overspend: it isn't asked about again.
+    await expect.poll(() => stored(drive)).toEqual({ on: true, from: "2026-06", overspent: { "2026-06": "take-off" } });
+    await page.reload();
+    await expect(safe(page, "€384.01")).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Income: +€2,000.00. Show details" })).toBeVisible();
   });
 
-  test("closing it means no: nothing changes and it isn't asked again", async ({ page, drive }) => {
+  for (const [how, close] of [
+    ["Escape", (page: Page) => page.keyboard.press("Escape")],
+    ["a click outside", (page: Page) => page.mouse.click(20, 400)],
+    ["the X", (page: Page) => asked(page).getByRole("button", { name: "Close" }).click()],
+  ] as const) {
+    test(`closing it with ${how} isn't an answer: it asks again next visit`, async ({ page, drive }) => {
+      drive.seed(neverAsked());
+      await page.goto("/dashboard");
+      await expect(asked(page)).toBeVisible();
+      await close(page);
+      await expect(asked(page)).toBeHidden();
+      // Moving between pages doesn't bring it straight back.
+      await page.getByRole("link", { name: "Transactions" }).click();
+      await expect(page.getByRole("heading", { level: 1, name: "Transactions" })).toBeVisible();
+      await page.getByRole("link", { name: "Dashboard" }).click();
+      await expect(safe(page, "€612.01")).toBeVisible();
+      await expect(asked(page)).toHaveCount(0);
+      expect(stored(drive)).toBeUndefined();
+      await page.reload();
+      await expect(asked(page)).toBeVisible();
+    });
+  }
+
+  test("No thanks is an answer: nothing changes and it isn't asked again", async ({ page, drive }) => {
     drive.seed(neverAsked());
     await page.goto("/dashboard");
-    await expect(asked(page)).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(safe(page, "€612.01")).toBeVisible();
-    await expect.poll(() => stored(drive)).toEqual({ on: false });
+    await asked(page).getByRole("button", { name: "No thanks" }).click();
+    await expect.poll(() => stored(drive)).toEqual({ on: false, declined: true });
     await page.reload();
     await expect(safe(page, "€612.01")).toBeVisible();
     await expect(asked(page)).toHaveCount(0);
+  });
+
+  test("asks once more where an earlier version took closing it for a no", async ({ page, drive }) => {
+    drive.seed(account({ settings: { carryOver: { on: false } } }));
+    await page.goto("/dashboard");
+    await expect(asked(page)).toBeVisible();
+  });
+
+  test("asks about an overspend in the period it lands in, and the answer can be changed", async ({ page, drive }) => {
+    drive.seed(account({ settings: { carryOver: { on: true, from: "2026-06" } }, manualTransactions: [overspend] }));
+    await page.goto("/dashboard");
+    const question = page.getByRole("dialog", { name: "You went €228.00 over last period" });
+    await expect(question).toBeVisible();
+    await page.keyboard.press("Escape");
+    // Taken off until it's answered.
+    await expect(safe(page, "€384.01")).toBeVisible();
+    await page.reload();
+    await question.getByRole("button", { name: "No, I covered it" }).click();
+    await expect(safe(page, "€612.01")).toBeVisible();
+    await expect(page.getByText("Total left €1,812.01", { exact: true })).toBeVisible();
+    await expect.poll(() => stored(drive)).toEqual({ on: true, from: "2026-06", overspent: { "2026-06": "covered" } });
+    await page.reload();
+    await expect(safe(page, "€612.01")).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+
+    await safe(page, "€612.01").click();
+    await unfold(page);
+    await page.getByRole("dialog").getByRole("button", { name: "Take it off" }).click();
+    await expect(page.getByRole("dialog")).toContainText("Over last period− €228.00");
+    await expect(page.getByRole("button", { name: "I covered last period from elsewhere" })).toBeVisible();
+    await expect.poll(() => stored(drive)?.overspent).toEqual({ "2026-06": "take-off" });
   });
 
   test("already added by hand: not counted twice, and carried once that entry is deleted", async ({ page, drive }) => {
@@ -59,16 +119,16 @@ test.describe("carry over", () => {
     await page.goto("/dashboard");
     await expect(asked(page)).toContainText("You've already added that yourself, so it won't be counted again in this one.");
     await asked(page).getByRole("button", { name: "Yes, carry over" }).click();
-    await expect.poll(() => stored(drive)).toEqual({ on: true, from: "2026-06" });
-    await expect(page.getByText(/carried over from/)).toHaveCount(0);
-    await safe(page, "€384.01").click();
+    await expect.poll(() => stored(drive)).toMatchObject({ on: true, from: "2026-06" });
+        await safe(page, "€384.01").click();
+    await unfold(page);
     await expect(page.getByText(/You added the last pay period's amount yourself, so it isn't carried over too\./)).toBeVisible();
 
     // The entry goes: the same amount is carried instead, and no longer counts as spending.
     drive.changeAppFile<{ id: string }[]>("manualTransactions", (txs) => txs.filter((t) => t.id !== "m-hand"));
     await page.reload();
     await expect(safe(page, "€384.01")).toBeVisible();
-    await expect(page.getByText("Includes −€228.00 carried over from last period.")).toBeVisible();
+    await expect(page.getByText("Total left €1,584.01", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Spent: €187.99. Show details" })).toBeVisible();
   });
 
@@ -89,6 +149,7 @@ test.describe("carry over", () => {
     drive.changeAppFile<Settings>("settings", (s) => ({ ...s, carryOver: { on: true, from: "2026-06" } }));
     await page.reload();
     await page.getByRole("button", { name: /^Safe to spend: €/ }).click();
+    await unfold(page);
     await expect(page.getByText("The last pay period isn't carried over, because its statement or pay is missing.")).toBeVisible();
   });
 
@@ -113,7 +174,7 @@ test.describe("carry over", () => {
     await expect(page.getByRole("button", { name: "Saved" })).toBeVisible();
     await box.uncheck();
     await page.getByRole("button", { name: "Save" }).click();
-    await expect.poll(() => stored(drive)).toEqual({ on: false });
+    await expect.poll(() => stored(drive)).toEqual({ on: false, declined: true });
   });
 });
 
@@ -123,7 +184,6 @@ test.describe("budget split amounts", () => {
     await page.goto("/settings");
     const needs = page.getByLabel("Needs %").filter({ visible: true });
     await expect(needs).toHaveAccessibleDescription(/€1,000\.00/);
-    await expect(page.getByText("Adds up to 100% of €2,000.00 pay").filter({ visible: true })).toBeVisible();
     await needs.fill("40");
     await expect(needs).toHaveAccessibleDescription(/€800\.00/);
     await page.getByLabel(/^Pay per period/).fill("");

@@ -29,7 +29,8 @@ export function Panel({ open, onClose, title, children, className, desktopClassN
         style={safeBottom}
       >
         {title && (
-          <SheetHeader className="mb-4">
+          // Clear of the close button in the corner.
+          <SheetHeader className="mb-4 pr-8">
             <SheetTitle>{title}</SheetTitle>
           </SheetHeader>
         )}

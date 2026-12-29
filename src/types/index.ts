@@ -110,8 +110,12 @@ export interface Settings {
   /**
    * Starting each pay period with what was left, or overspent, in the last one.
    * Missing: not asked yet. `from` is the first pay period that gets an amount.
+   * Off counts as an answer only with `declined`: an earlier version saved a
+   * plain "off" when its question was just closed. `overspent` holds the
+   * answer for each period an overspend landed in: taken off, or covered from
+   * somewhere else (savings, another account).
    */
-  carryOver?: { on: boolean; from?: string };
+  carryOver?: { on: boolean; from?: string; declined?: boolean; overspent?: Record<string, "take-off" | "covered"> };
   /** Schema version — incremented when new default fields are added. */
   settingsVersion?: number;
 }

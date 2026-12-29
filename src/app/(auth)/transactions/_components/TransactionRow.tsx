@@ -21,6 +21,10 @@ interface TransactionRowProps {
   onCheck?: (id: string, range?: boolean) => void;
   /** Opens the "Move to…" choice for this one transaction. */
   onCategory?: (tx: Transaction) => void;
+  /** What money in is ("Paid back"), shown in place of a category; absent for refunds and savings. */
+  moneyIn?: string;
+  /** Opens the choice of what money in was; absent where there's nothing to choose (pay). */
+  onMoneyIn?: (tx: Transaction) => void;
   showCategory?: boolean;
   /**
    * False on later rows of the same day (when sorted by date): the date is then
@@ -52,6 +56,8 @@ export const TransactionRow = memo(function TransactionRow({
   checked = false,
   onCheck,
   onCategory,
+  moneyIn,
+  onMoneyIn,
   showCategory = true,
   showDate = true,
   endsDay = false,
@@ -74,8 +80,21 @@ export const TransactionRow = memo(function TransactionRow({
 
   const stop = (e: React.MouseEvent) => e.stopPropagation();
   const name = cleanDescription(tx.description);
-  // Money in shows a category only when it's money back for a purchase (read-only: it follows the purchase).
-  const category = isIncome ? (tx.category !== "Uncategorized" ? <CategoryLabel tx={tx} /> : <span className="text-xs text-muted-foreground">Income</span>) : onCategory && !excluded && !selectMode ? (
+  // Money in says what it is. A refund shows a category instead (read-only: it follows its purchase).
+  const category = isIncome ? (
+    !moneyIn ? <CategoryLabel tx={tx} />
+    : onMoneyIn && !excluded && !selectMode ? (
+      <button
+        type="button"
+        onClick={(e) => { stop(e); onMoneyIn(tx); }}
+        aria-label={`${name} counts as: ${moneyIn}. Change`}
+        className="tap-area -mx-1 -my-0.5 px-1 py-0.5 rounded-md hover:bg-secondary transition-colors inline-flex items-center gap-0.5 text-xs font-medium text-foreground whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        {moneyIn}
+        <ChevronDown size={11} className="text-muted-foreground" aria-hidden />
+      </button>
+    ) : <span className="text-xs text-muted-foreground">{moneyIn}</span>
+  ) : onCategory && !excluded && !selectMode ? (
     <button
       type="button"
       onClick={(e) => { stop(e); onCategory(tx); }}

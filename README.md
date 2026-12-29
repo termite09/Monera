@@ -30,8 +30,8 @@ Export a statement from Revolut, drop it in, and see where your pay went — cou
 |---|---|
 | **Your data, your Drive** | Everything lives in a `Monera/` folder you own. The `drive.file` permission means Monera can only see files it created. |
 | **Payday-aware budgets** | Periods run payday to payday (e.g. the 24th), not by calendar month. Change pay or the Needs / Wants / Savings split for any single period. Pay that lands up to 5 days early (a weekend, a bank holiday) counts for the period it's for. |
-| **Safe to spend** | What you can still spend before payday: your pay, minus what you've spent, saved and the bills still due. |
-| **Carry over** | Optional: each pay period starts with what was left, or overspent, in the last one. It has its own line in Safe to spend and isn't counted as income or spending. |
+| **Safe to spend** | What you can still spend before payday: your pay, minus what you've spent, saved and the bills still due. A bar shows where all that's left goes: safe, bills, savings. |
+| **Carry over** | Optional: each pay period starts with what was left in the last one. After a period you went over, Monera asks whether to take it off or you covered it from somewhere else. It isn't counted as income or spending. |
 | **Budget circles** | One ring per category. Spent money is a solid arc and bills still to pay are ticks, so a month that's mostly rent-to-come never looks overspent. |
 | **Upcoming bills** | Everything due before payday: your regular bills on their dates, plus estimates from detected subscriptions. |
 | **Tap any number** | Every figure opens the transactions and the sum behind it, as a side panel on desktop or a bottom sheet on phones. |
@@ -46,7 +46,7 @@ Export a statement from Revolut, drop it in, and see where your pay went — cou
 | **Regular bills** | Rent, insurance or savings paid from another account count once their date arrives, and can be left out of a single period. |
 | **Savings goals** | Make goals with an optional target, and add savings transfers to them: one at a time, or every transfer with the same name, past and future. Money taken back out comes off. Only money in Savings counts, so nothing counts twice. |
 | **Savings vaults** | Money moved into any Revolut vault counts as Savings, and money taken back out isn't counted as income. |
-| **Money back from friends** | Optional: when someone pays you their share of a bill, it comes off your spending instead of counting as income. |
+| **Money back from friends** | When someone pays you their share of a bill, it comes off your spending (on from the start for new accounts). Monera takes a payment for their share when you bought something at least that big in the week before. Anything else is extra, and one tap changes either: extra is added on top, and your budgets, split from your pay only, don't change. |
 | **One currency** | Totals are only ever added up in your main currency; anything in another currency is left out, and the dashboard says how much. |
 | **Clear when things go wrong** | Every page says why loading failed (offline, sign-in expired, Drive trouble) and offers the one action that fixes it. |
 | **Accessible** | Full keyboard use with visible focus, screen-reader labels, AA contrast, 44px tap targets, and no movement with reduced motion on. |
@@ -138,7 +138,7 @@ src/
 │   │   │   └── _components/     # Rows, add/edit form, filter bar, bulk action bar
 │   │   ├── settings/
 │   │   │   ├── page.tsx         # Settings tabs
-│   │   │   └── _components/     # Basics, period, bills and rules forms
+│   │   │   └── _components/     # Basics, period, bills and rules forms, statement words, app things
 │   │   └── upload/              # CSV / XLSX import
 │   ├── login/                   # Sign-in screen
 │   └── api/auth/                # NextAuth route handler
@@ -164,6 +164,8 @@ src/
 │   ├── dedup/                   # One payment across overlapping exports; leave-outs
 │   ├── transfers.ts             # Your own transfers and vault mirrors, left out
 │   ├── goals.ts                 # Savings goals: what's in each, across pay periods
+│   ├── paidBack.ts              # Which payments from people are their share of a purchase
+│   ├── moneyIn.ts               # What money in is: pay, paid back or extra
 │   ├── carryOver.ts             # What each pay period starts with from the last one
 │   ├── refunds.ts               # Which purchase a refund pays back
 │   ├── ruleChanges.ts           # Saving a rules edit onto Drive's latest copy

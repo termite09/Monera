@@ -102,6 +102,8 @@ test.describe("first run", () => {
       defaultBudgetRule: { needs: 50, wants: 30, savings: 20 },
     });
     expect(settings.salaryKeywords).toContain("salary acme ltd");
+    // New users start with friends' money coming off spending.
+    expect(settings).toMatchObject({ repaymentsReduceSpending: true });
     expect(drive.statements().map((s) => s.name)).toEqual(["revolut.csv"]);
   });
 

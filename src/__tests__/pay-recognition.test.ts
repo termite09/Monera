@@ -45,7 +45,8 @@ describe("a deposit the user said isn't pay", () => {
     const rules = [{ keyword: "main bank", category: "Needs" as const }];
     const [ruled] = applyCategorizationRules([topUp()], rules, {}, { expectedPay: 2000, notPayIds: ["topup"] });
     expect(ruled.category).toBe("Needs");
-    const [repaid] = applyCategorizationRules([topUp()], [], {}, { expectedPay: 2000, repaymentsReduceSpending: true, notPayIds: ["topup"] });
+    const trip = tx({ id: "trip", amount: 3000, date: "2026-05-21", description: "Trip", type: "expense" });
+    const [repaid] = applyCategorizationRules([topUp(), trip], [], {}, { expectedPay: 2000, repaymentsReduceSpending: true, notPayIds: ["topup"] });
     expect(repaid.category).toBe("Wants");
     // Not declined: still kept as pay.
     const [pay] = applyCategorizationRules([topUp()], [], {}, { expectedPay: 2000, repaymentsReduceSpending: true });

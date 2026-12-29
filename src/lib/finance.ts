@@ -1,6 +1,7 @@
 import { Transaction, Category } from "@/types";
 import { getPeriodRange, inRange } from "@/lib/periods";
 import { roundMoney } from "@/lib/utils";
+import { isPaidBack } from "@/lib/moneyIn";
 
 export interface PeriodSpend {
   byCategory: Record<Category, number>;
@@ -34,6 +35,26 @@ export function netExpenseByCategory(transactions: Transaction[]): Record<Catego
     // Income never erases real uncategorized spending (salary lands here).
     Uncategorized: roundMoney(spent.Uncategorized),
   };
+}
+
+/**
+ * Money people paid back beyond what was spent in its category. Spending never
+ * goes below zero, so without this the rest would vanish from the totals; it
+ * counts as extra money in instead. A shop's refund alone never does.
+ */
+export function paidBackBeyond(transactions: Transaction[]): number {
+  let extra = 0;
+  for (const cat of ["Needs", "Wants"] as const) {
+    let over = 0;
+    let paidBack = 0;
+    for (const t of transactions) {
+      if (t.excluded || t.category !== cat) continue;
+      over += t.type === "income" ? t.amount : -t.amount;
+      if (isPaidBack(t)) paidBack += t.amount;
+    }
+    extra += Math.max(0, Math.min(over, paidBack));
+  }
+  return roundMoney(extra);
 }
 
 function sumCategories(b: Record<Category, number>): number {

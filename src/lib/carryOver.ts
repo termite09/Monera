@@ -24,19 +24,56 @@ export type AddedByHand = (periodKey: string, amount: number) => boolean;
  * Where the user typed the amount in themselves, it isn't carried too (`byHand`):
  * their entry already counts, and reaches later periods through what that one
  * leaves. Checked every time, so deleting the entry brings the amount back.
+ *
+ * An overspend (`over`, below zero) is taken off unless the user said they
+ * covered it from somewhere else. Until they answer it's taken off, so there's
+ * never more to spend on screen than there may be.
  */
 export function carriedInto(
   periodKey: string, currentKey: string, setting: Settings["carryOver"], leftOf: LeftOf, addedByHand: AddedByHand
-): { amount: number; byHand: boolean } {
+): { amount: number; byHand: boolean; over: number } {
   let amount = 0;
   let byHand = false;
-  if (!setting?.on || !setting.from || periodKey > currentKey) return { amount, byHand };
+  let over = 0;
+  if (!setting?.on || !setting.from || periodKey > currentKey) return { amount, byHand, over };
   for (let key = setting.from; key <= periodKey; key = addMonths(key, 1)) {
     amount = roundMoney(amount + (leftOf(addMonths(key, -1)) ?? 0));
     byHand = addedByHand(key, amount);
     if (byHand) amount = 0;
+    over = Math.min(0, amount);
+    if (over < 0 && setting.overspent?.[key] === "covered") amount = 0;
   }
-  return { amount, byHand };
+  return { amount, byHand, over };
+}
+
+/**
+ * What to ask on the dashboard: whether to carry over at all, or, in a period
+ * that starts with an overspend, whether to take it off. Null when there's
+ * nothing to ask or it's been answered; closing a question isn't an answer.
+ */
+export function carryQuestion({ setting, lastLeft, over, currentKey }: {
+  setting: Settings["carryOver"];
+  /** What the last pay period left, or null when it isn't fully known. */
+  lastLeft: number | null;
+  /** The overspend this period starts with (see carriedInto). */
+  over: number;
+  currentKey: string;
+}): "turn-on" | "overspent" | null {
+  if (setting?.on) return over < 0 && !setting.overspent?.[currentKey] ? "overspent" : null;
+  return !setting?.declined && lastLeft ? "turn-on" : null;
+}
+
+type CarrySetting = NonNullable<Settings["carryOver"]>;
+
+/** The setting switched on from a pay period, or off for good (null). Answers about overspends are kept. */
+export function carrySetting(now: Settings["carryOver"], from: string | null): CarrySetting {
+  const answers = now?.overspent ? { overspent: now.overspent } : {};
+  return from ? { on: true, from, ...answers } : { on: false, declined: true, ...answers };
+}
+
+/** The setting with the answer for the overspend a pay period starts with. */
+export function withOverspendAnswer(now: Settings["carryOver"], periodKey: string, answer: "take-off" | "covered"): CarrySetting {
+  return { ...(now ?? { on: false }), overspent: { ...now?.overspent, [periodKey]: answer } };
 }
 
 /**
