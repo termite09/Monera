@@ -70,7 +70,8 @@ export default function PrivacyPage() {
             any third party.
           </li>
           <li>
-            <span className="font-semibold">Name</span>: shown only to you, in the app. It is
+            <span className="font-semibold">Name</span>: shown only to you, in the app, and used in your
+            browser to tell money you send yourself from another bank apart from pay. It is
             never stored on Monera servers or shared.
           </li>
           <li>

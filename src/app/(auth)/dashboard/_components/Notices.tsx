@@ -2,7 +2,7 @@ import Link from "next/link";
 import { AlertCircle, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { cleanDescription, formatDateRange, formatShortDate } from "@/lib/format";
+import { formatDateRange, formatShortDate, senderName } from "@/lib/format";
 import type { Transaction } from "@/types";
 import { money } from "./money";
 import { RevolutExportHelp } from "@/components/onboarding/RevolutExportHelp";
@@ -76,7 +76,7 @@ export function PayPrompt({ tx, replacesEntered = true, onConfirm, onDecline }: 
       <div className="flex-1 min-w-0">
         <h2 id="pay-heading" className="text-base font-semibold text-foreground">Is this your pay?</h2>
         <p className="text-sm text-foreground/80 mt-0.5">
-          We found {money(tx.amount)} from {cleanDescription(tx.description)} on {formatShortDate(tx.date)}
+          We found {money(tx.amount)} from {senderName(tx.description)} on {formatShortDate(tx.date)}
           {replacesEntered ? <>, and we&apos;re counting it as your pay instead of the amount you entered.</> : <>. Say yes to count it as your pay and see what&apos;s safe to spend.</>}
         </p>
       </div>

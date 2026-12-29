@@ -6,7 +6,7 @@ import { readFile, writeFile } from "@/lib/google/drive";
 import { fileChange, updateAppFiles } from "@/lib/google/appFiles";
 import { packJson, unpackJson } from "@/lib/google/packedJson";
 import { parseCSV } from "@/lib/parser";
-import { filterInternalTransfers } from "@/lib/transfers";
+import { filterInternalTransfers, withoutOwnBankTransfers, withoutTypedIn } from "@/lib/transfers";
 import { mergeTransactions, nextExcludedIds } from "@/lib/dedup";
 import { DriveAuthError } from "@/lib/errors";
 import { currencyCode } from "@/lib/format";
@@ -83,7 +83,9 @@ interface TxData {
 //      balances taken by settlement time (existing ids unchanged).
 // v11: same entries, stored gzip-compressed (see packJson); a v10 file's
 //      entries simply miss once and are parsed again.
-const CACHE_VERSION = "v11";
+// v12: payments from another bank (top-ups named "Payment from …") are read
+//      (existing ids unchanged).
+const CACHE_VERSION = "v12";
 
 /**
  * A cached entry, if it has the shape this version expects. The cache only
@@ -197,7 +199,9 @@ export function useTransactions(
   /** Settings were read from Drive (not the defaults): needed to move old bill choices. */
   settingsLoaded: boolean,
   /** "YYYY-MM-DD", from useToday: the app's one clock. */
-  today: string
+  today: string,
+  /** The user's name as Google has it, to tell their own money sent from another bank from pay. */
+  ownName?: string | null
 ) {
   // Keyed by every file id too: if one changes (an app file was trashed and
   // made again), the data reloads instead of showing the old file's copy.
@@ -258,10 +262,13 @@ export function useTransactions(
   );
 
   // Drop internal money movements (self-transfers, savings-vault mirrors) using
-  // the user's configured keywords before categorizing.
+  // the user's configured keywords before categorizing. Money they sent
+  // themselves from another bank, or already typed in, isn't counted either.
   const transactions = useMemo(
-    () => (data ? applyUserChanges(filterInternalTransfers(data.rawTxs, { selfTransferKeywords, savingsVaultKeywords })) : []),
-    [data, applyUserChanges, selfTransferKeywords, savingsVaultKeywords]
+    () => (data
+      ? applyUserChanges(filterInternalTransfers(withoutTypedIn(withoutOwnBankTransfers(data.rawTxs, ownName)), { selfTransferKeywords, savingsVaultKeywords }))
+      : []),
+    [data, applyUserChanges, selfTransferKeywords, savingsVaultKeywords, ownName]
   );
 
   // Every row Monera already has, before transfers or leave-outs are taken out:

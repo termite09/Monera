@@ -28,7 +28,9 @@ const MONTHS = new Set([
 ]);
 
 /** Words in many deposits' descriptions that say nothing about who paid. */
-const GENERIC_WORDS = new Set(["transfer", "from", "payment", "sepa", "incoming", "received", "credit", "bank", "the", "and", "for", "ref", "reference"]);
+const GENERIC_WORDS = new Set(["transfer", "from", "payment", "sepa", "incoming", "received", "credit", "bank", "the", "and", "for", "ref", "reference",
+  // The same, as Revolut words them in the other languages Monera reads.
+  "pagamento", "pago", "płatność", "transferencia", "trasferimento", "bonifico", "przelew"]);
 
 /**
  * A deposit matching one of the user's pay keywords (case-insensitive): the

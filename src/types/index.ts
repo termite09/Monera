@@ -30,6 +30,8 @@ export interface Transaction {
   refund?: boolean;
   /** Money moved into or back out of a savings vault, recognised by its mirror row (which is dropped). Out of the vault, it is money in, in Savings. */
   savingsMove?: boolean;
+  /** Money sent in from an account at another bank (a Revolut top-up named "Payment from …"): pay, or the user's own money. */
+  fromBank?: boolean;
   /** Ids this transaction had in other exports, so changes made under them still apply. */
   aliases?: string[];
   /**
@@ -160,6 +162,8 @@ export interface ParsedCSV {
   coverage?: StatementCoverage[];
   /** Money exchanged out of a currency (Revolut "Exchange" rows): not a transaction, but worth saying. */
   exchanges?: CurrencyExchange[];
+  /** A Revolut export in a language Monera can't read: nothing was read from it. */
+  otherLanguage?: boolean;
 }
 
 /** Money moved out of `currency` into another one, as an amount above zero. */

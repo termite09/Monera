@@ -1,5 +1,6 @@
 import { Transaction, ParsedCSV } from "@/types";
 import { parseRevolutCSV, isRevolutHeader } from "./revolut";
+import { isOtherLanguage, toEnglish } from "./translate";
 import { detectDateOrder, parseStatementDate } from "./dates";
 import { splitCsvLine, csvLines, parseMoney, isAccountingNegative } from "./csv";
 import { occurrenceId } from "@/lib/utils";
@@ -124,11 +125,19 @@ function parseGenericCSV(lines: string[]): ParsedCSV {
 }
 
 /**
- * Entry point: routes to the Revolut parser for Revolut exports, otherwise
+ * Entry point: routes to the Revolut parser for Revolut exports (put into
+ * English first when they're in another language Monera knows), otherwise
  * falls back to the generic column-detecting parser.
  */
 export function parseCSV(content: string): ParsedCSV {
   const lines = csvLines(content);
   if (lines.length < 2) return { transactions: [], errors: ["Empty or invalid CSV file"] };
-  return isRevolutHeader(splitCsvLine(lines[0])) ? parseRevolutCSV(content) : parseGenericCSV(lines);
+  if (isRevolutHeader(splitCsvLine(lines[0]))) return parseRevolutCSV(content);
+  const english = toEnglish(lines);
+  if (english) {
+    const parsed = parseRevolutCSV(english.lines.join("\n"));
+    return { ...parsed, errors: [...english.errors, ...parsed.errors] };
+  }
+  const parsed = parseGenericCSV(lines);
+  return parsed.transactions.length === 0 && isOtherLanguage(lines) ? { ...parsed, otherLanguage: true } : parsed;
 }

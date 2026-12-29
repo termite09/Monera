@@ -1,5 +1,13 @@
 import { test, expect, alerts } from "./support/fixtures";
+import type { Page } from "./support/fixtures";
 import { STATEMENT_CSV } from "./support/data";
+
+/** From the pay step, past "Which of these are Needs?" with nothing ticked, to the split. */
+async function continueToSplit(page: Page) {
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByRole("heading", { name: "Which of these are Needs?" })).toBeVisible();
+  await page.getByRole("button", { name: "Continue" }).click();
+}
 
 type StoredSettings = {
   onboarded: boolean;
@@ -24,8 +32,8 @@ test.describe("first run", () => {
     await expect(page.getByRole("navigation", { name: "Main" })).toBeHidden();
   });
 
-  test("walks through payday, a first statement, its pay and the split", async ({ page, drive }) => {
-    await expect(page.getByText("Step 1 of 4")).toBeVisible();
+  test("walks through payday, a first statement, its pay, the Needs and the split", async ({ page, drive }) => {
+    await expect(page.getByText("Step 1 of 5")).toBeVisible();
     const next = page.getByRole("button", { name: "Continue" });
     await expect(next).toBeDisabled();
     await page.getByLabel("Day of the month").fill("40");
@@ -51,6 +59,20 @@ test.describe("first run", () => {
     await page.getByLabel("Yes, that's my pay").check();
     await next.click();
 
+    // The places most was spent, biggest first, none ticked.
+    await expect(page.getByRole("heading", { name: "Which of these are Needs?" })).toBeVisible();
+    await expect(page.getByText("Step 4 of 5")).toBeVisible();
+    await expect(page.getByRole("checkbox")).toHaveCount(4);
+    await expect(page.getByRole("checkbox", { checked: true })).toHaveCount(0);
+    await expect(page.getByRole("checkbox").first()).toHaveAccessibleName("Zara €100.00");
+    await page.getByRole("checkbox", { name: "Lidl €90.00" }).check();
+    // Nothing is saved until setup finishes, and the tick survives going back.
+    expect(drive.appFile("categoryRules")).toEqual([]);
+    await next.click();
+    await page.getByRole("button", { name: "Back" }).click();
+    await expect(page.getByRole("checkbox", { name: "Lidl €90.00" })).toBeChecked();
+    await next.click();
+
     await expect(page.getByRole("heading", { name: "How would you like to split your pay?" })).toBeVisible();
     await expect(page.getByText("Adds up to 100% of your €2,000.00 pay")).toBeVisible();
     await expect(page.getByText("€1,000.00")).toBeVisible(); // 50% Needs
@@ -65,6 +87,9 @@ test.describe("first run", () => {
     await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
     // Pay was confirmed during setup, so the dashboard doesn't ask again.
     await expect(page.getByRole("heading", { name: "Is this your pay?" })).toBeHidden();
+    // The first dashboard already has the two budgets right: groceries in Needs, the rest in Wants.
+    await expect(page.getByRole("button", { name: /^Needs: .*€950\.00 left/ })).toBeVisible();
+    expect(drive.appFile<{ rules: object[] }>("categoryRules").rules).toEqual([{ keyword: "lidl", category: "Needs", spendingOnly: true }]);
     // Tours wait for the next visit, so the first look isn't covered.
     await expect(page.getByRole("dialog")).toBeHidden();
 
@@ -87,7 +112,7 @@ test.describe("first run", () => {
     await page.getByRole("button", { name: "Add to Monera" }).click();
     await page.getByLabel("No, I'll enter my pay").check();
     await page.getByLabel("Pay per period").fill("2400");
-    await page.getByRole("button", { name: "Continue" }).click();
+    await continueToSplit(page);
     await expect(page.getByText("Adds up to 100% of your €2,400.00 pay")).toBeVisible();
     await page.getByRole("button", { name: "Go to my dashboard" }).click();
     await expect(page.getByRole("button", { name: /^Safe to spend: / })).toBeVisible();
@@ -106,7 +131,7 @@ test.describe("first run", () => {
     await page.getByRole("button", { name: "Add to Monera" }).click();
     await page.getByLabel("No, I'll enter my pay").check();
     await page.getByLabel("Pay per period").fill("2400");
-    await page.getByRole("button", { name: "Continue" }).click();
+    await continueToSplit(page);
     await page.getByRole("button", { name: "Go to my dashboard" }).click();
     const income = page.getByRole("button", { name: /^Income/ });
     await expect(income).toBeVisible();
@@ -125,7 +150,7 @@ test.describe("first run", () => {
     const confirmed = page.getByRole("status").filter({ hasText: "Payday changed to the 1st." });
     await expect(confirmed).toBeVisible();
     await expect(confirmed).toBeFocused();
-    await page.getByRole("button", { name: "Continue" }).click();
+    await continueToSplit(page);
     await page.getByRole("button", { name: "Go to my dashboard" }).click();
     await expect.poll(() => drive.appFile<StoredSettings>("settings").paydayOfMonth).toBe(1);
   });
@@ -164,7 +189,7 @@ test.describe("first run", () => {
     await page.locator('input[type="file"]').setInputFiles({ name: "may.csv", mimeType: "text/csv", buffer: Buffer.from(mayOnly) });
     await page.getByRole("button", { name: "Add to Monera" }).click();
     await page.getByLabel("Yes, that's my pay").check();
-    await page.getByRole("button", { name: "Continue" }).click();
+    await continueToSplit(page);
     await page.getByRole("button", { name: "Go to my dashboard" }).click();
     await expect(page.getByText("Past pay period · ended Sunday 31 May")).toBeVisible();
   });
@@ -200,10 +225,25 @@ test.describe("first run", () => {
     // No statement, so pay is asked for directly.
     await expect(page.getByRole("heading", { name: "How much do you get paid?" })).toBeVisible();
     await page.getByRole("button", { name: "Continue" }).click();
+    // And nothing to sort, so that step is left out.
+    await expect(page.getByRole("heading", { name: "How would you like to split your pay?" })).toBeVisible();
+    await expect(page.getByText("Step 4 of 4")).toBeVisible();
     await page.getByRole("button", { name: "Go to my dashboard" }).click();
     // The dashboard says what a statement unlocks and how to get one.
     await expect(page.getByRole("heading", { name: "Add your first statement" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Add your statement" })).toBeVisible();
     await expect(page.getByText("How do I export from Revolut?")).toBeVisible();
   });
+});
+
+test("setup finds pay sent to Revolut from another bank", async ({ page }) => {
+  // Revolut calls it a top-up, named "Payment from …".
+  const csv = STATEMENT_CSV.replaceAll(/Transfer,Current,(.*?),Salary ACME Ltd/g, "Topup,Current,$1,Payment from ACME Ltd");
+  await page.goto("/dashboard");
+  await page.getByLabel("Day of the month").fill("1");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.locator('input[type="file"]').setInputFiles({ name: "revolut.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
+  await page.getByRole("button", { name: "Add to Monera" }).click();
+  await expect(page.getByRole("heading", { name: "Is this your pay?" })).toBeVisible();
+  await expect(page.getByText("We found €2,000.00 from ACME Ltd on 1 Jun.")).toBeVisible();
 });

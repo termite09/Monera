@@ -170,6 +170,14 @@ export function cleanDescription(description: string): string {
   return softenCapitals(description.replace(/•/g, "").replace(/\s+/g, " ").trim());
 }
 
+/** How Revolut words money sent by someone, in the languages Monera reads. */
+const SENT_BY = /^(?:(?:payment|transfer) from|pagamento da|pago de|transferencia de|płatność od)\s+(?=\S)/i;
+
+/** Who sent money, for "€2,000.00 from Acme Ltd": the name as shown, without "Payment from". */
+export function senderName(description: string): string {
+  return cleanDescription(cleanDescription(description).replace(SENT_BY, ""));
+}
+
 /**
  * The capitals step cleanDescription had on 8 Dec 2026, frozen here for
  * matchingKey only. It changes nothing but letter case, so after lower-casing

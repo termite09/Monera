@@ -35,10 +35,11 @@ Export a statement from Revolut, drop it in, and see where your pay went — cou
 | **Budget circles** | One ring per category. Spent money is a solid arc and bills still to pay are ticks, so a month that's mostly rent-to-come never looks overspent. |
 | **Upcoming bills** | Everything due before payday: your regular bills on their dates, plus estimates from detected subscriptions. |
 | **Tap any number** | Every figure opens the transactions and the sum behind it, as a side panel on desktop or a bottom sheet on phones. |
-| **Import CSV or Excel** | Drop in a Revolut `.csv` or `.xlsx` export. Excel is converted in your browser. Fees count, refunds come off what they refund, pending payments are marked, and declined or reverted ones are skipped. |
+| **Import CSV or Excel** | Drop in a Revolut `.csv` or `.xlsx` export. Excel is converted in your browser. Fees count, refunds come off what they refund, pending payments are marked, and declined or reverted ones are skipped. Exports in Spanish, Italian and Polish are read too. |
+| **Pay from any bank** | A salary sent straight to Revolut is found and offered as your pay. Money you send yourself from another bank isn't counted as income. |
 | **Duplicate-safe imports** | Upload overlapping exports as often as you like: each payment counts once, even if Revolut renamed the shop or the amount settled differently. |
 | **Missing statements** | The Statements page says what your statements cover, and names any days your balance changed that no statement covers. A removed statement goes to your Google Drive bin, so it can be restored. |
-| **Categories that learn** | Keyword rules sort transactions. Move one, and similar ones follow, with a one-tap Undo. |
+| **Categories that learn** | Setup asks which of your top places are Needs. After that, keyword rules sort transactions: move one, and similar ones follow, with a one-tap Undo. |
 | **Transaction list** | Separate Spending, Savings, Income and All lists, with search, sort, filters, custom dates, CSV export and bulk edits. Every change can be undone. |
 | **Insights** | Where your money went this period compared with the last, your bills and detected subscriptions, and each pay period across the year. |
 | **Spending by day** | Which weekdays cost you most, over the period, the week or the year. |
@@ -130,7 +131,7 @@ src/
 │   │   │   └── _sheets/         # Drill-down sheets (income, expenses, savings…)
 │   │   ├── insights/
 │   │   │   ├── page.tsx         # Insights — tab switcher and shared data
-│   │   │   ├── _tabs/           # Merchants, Subscriptions, Year
+│   │   │   ├── _tabs/           # Merchants, Bills & subs, Year, Goals
 │   │   │   └── _components/     # Year chart, hidden-items list
 │   │   ├── transactions/
 │   │   │   ├── page.tsx         # Transaction list — sort, filter, bulk actions
@@ -141,7 +142,7 @@ src/
 │   │   └── upload/              # CSV / XLSX import
 │   ├── login/                   # Sign-in screen
 │   └── api/auth/                # NextAuth route handler
-├── components/                  # Shared only: ui/ (primitives), layout/, onboarding/
+├── components/                  # Shared only: ui/ (primitives), layout/, onboarding/, statements/, goals/
 ├── contexts/                    # AppDataContext — the one place pages get data from
 ├── hooks/                       # useDrive, useTransactions, useSettings, useRules, useWriteQueue …
 ├── lib/
@@ -162,9 +163,11 @@ src/
 │   ├── categorizer/             # Keyword rules, savings moves, refunds and friends' repayments
 │   ├── dedup/                   # One payment across overlapping exports; leave-outs
 │   ├── transfers.ts             # Your own transfers and vault mirrors, left out
+│   ├── goals.ts                 # Savings goals: what's in each, across pay periods
+│   ├── carryOver.ts             # What each pay period starts with from the last one
 │   ├── refunds.ts               # Which purchase a refund pays back
 │   ├── ruleChanges.ts           # Saving a rules edit onto Drive's latest copy
-│   ├── parser/                  # CSV / XLSX parsing, amounts and dates
+│   ├── parser/                  # CSV / XLSX parsing, amounts and dates; exports in other languages
 │   ├── spreadsheet.ts           # XLSX → CSV conversion
 │   └── google/                  # Drive API wrappers and folder helpers
 └── types/                       # Shared TypeScript types

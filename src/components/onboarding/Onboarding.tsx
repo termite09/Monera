@@ -11,9 +11,11 @@ import { readStatement, saveStatement, statementErrorMessage, type StatementPrev
 import { StatementCheck, STATEMENT_ACCEPT } from "@/components/statements/StatementCheck";
 import { addedMessage, countNewRows } from "@/components/statements/newRows";
 import { useBlockFileDrop } from "@/components/statements/useBlockFileDrop";
-import { cleanDescription, formatCurrency, formatShortDate, getDisplayCurrency, ordinal, plural } from "@/lib/format";
+import { formatCurrency, formatShortDate, getDisplayCurrency, ordinal, plural, senderName } from "@/lib/format";
 import { addOnce, cn } from "@/lib/utils";
 import { findPayCandidate, suggestedPayday } from "@/lib/budget";
+import { needsChoices, needsRules } from "@/lib/needsChoices";
+import { NeedsStep } from "@/components/onboarding/NeedsStep";
 import { RevolutExportHelp } from "@/components/onboarding/RevolutExportHelp";
 import { BUDGET_SPLIT_ROWS } from "@/config/constants";
 import { getCategorySwatchClass } from "@/lib/categories";
@@ -21,12 +23,13 @@ import { markOnboardedThisSession } from "@/components/onboarding/AppTour";
 
 // The statement comes straight after payday: it's what makes Monera useful, and
 // it lets the pay step show the deposit it found instead of asking from scratch.
-const STEPS = ["payday", "statement", "pay", "split"] as const;
+// Then what's a Need, so the first dashboard has the budgets right.
+const STEPS = ["payday", "statement", "pay", "needs", "split"] as const;
 type Step = (typeof STEPS)[number];
 
 
 export function Onboarding() {
-  const { accessToken, structure, settings, transactions, knownRows, currency, otherCurrency, updateSettings, refetch } = useAppData();
+  const { accessToken, structure, settings, transactions, rules, knownRows, currency, otherCurrency, updateSettings, updateRules, refetch } = useAppData();
 
   const [step, setStep] = useState<Step>("payday");
   // Each new step's heading takes focus, so keyboard and screen-reader users hear
@@ -56,7 +59,19 @@ export function Onboarding() {
   const [finishing, setFinishing] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const index = STEPS.indexOf(step);
+  // The places to sort into Needs, and those ticked so far (saved when setup finishes).
+  const needs = useMemo(() => needsChoices(transactions, rules), [transactions, rules]);
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
+  const toggleNeed = (keyword: string) =>
+    setTicked((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(keyword)) next.add(keyword);
+      return next;
+    });
+  // Nothing to sort without a statement, so that step is left out once one was skipped.
+  const beforePay = step === "payday" || step === "statement";
+  const steps = STEPS.filter((s) => s !== "needs" || s === step || beforePay || needs.length > 0 || ticked.size > 0);
+  const index = steps.indexOf(step);
   const uploaded = uploadState === "done" || transactions.length > 0;
   const splitTotal = split.needs + split.wants + split.savings;
   const splitValid = splitTotal === 100;
@@ -124,9 +139,12 @@ export function Onboarding() {
     const day = Math.min(31, Math.max(1, paydayNum || 1));
     try {
       // Persist payday, standing pay, budget split, and mark onboarding complete
-      // in one write. Tours wait until the next visit so the first look at the
+      // in one write (what's a Need goes in the rules file, just before). Tours wait until the next visit so the first look at the
       // dashboard isn't covered by a sheet.
       markOnboardedThisSession();
+      // Before setup is marked done: if this fails, setup stays open to try again.
+      const sorted = needsRules(rules, needs, ticked);
+      if (sorted !== rules) await updateRules(sorted, rules);
       // A confirmed deposit is saved as a pay keyword, exactly as "Is this your
       // pay?" on the dashboard does, so that question isn't asked again.
       const keyword = confirmedPay && payCandidate ? payKeywordFor(payCandidate.description) : null;
@@ -152,12 +170,12 @@ export function Onboarding() {
     step === "pay" ? !payCandidate || payChoice !== null :
     step === "split" ? splitValid :
     true;
-  const isLast = index === STEPS.length - 1;
+  const isLast = index === steps.length - 1;
 
   const next = () => {
     if (!canContinue) return;
     if (isLast) finish();
-    else setStep(STEPS[index + 1]);
+    else setStep(steps[index + 1]);
   };
 
   return (
@@ -169,19 +187,19 @@ export function Onboarding() {
     >
       <div className="flex items-center justify-between">
         <span className="text-sm font-medium text-foreground">Setting up Monera</span>
-        <span className="text-sm text-muted-foreground">Step {index + 1} of {STEPS.length}</span>
+        <span className="text-sm text-muted-foreground">Step {index + 1} of {steps.length}</span>
       </div>
       <div
         role="progressbar"
         aria-label="Setup progress"
         aria-valuemin={1}
-        aria-valuemax={STEPS.length}
+        aria-valuemax={steps.length}
         aria-valuenow={index + 1}
-        aria-valuetext={`Step ${index + 1} of ${STEPS.length}`}
-        className="mt-3 grid grid-cols-4 gap-1"
+        aria-valuetext={`Step ${index + 1} of ${steps.length}`}
+        className="mt-3 flex gap-1"
       >
-        {STEPS.map((s, i) => (
-          <span key={s} className={cn("h-1 rounded-full transition-colors", i <= index ? "bg-primary" : "bg-border")} />
+        {steps.map((s, i) => (
+          <span key={s} className={cn("h-1 flex-1 rounded-full transition-colors", i <= index ? "bg-primary" : "bg-border")} />
         ))}
       </div>
 
@@ -231,7 +249,7 @@ export function Onboarding() {
                 <h1 ref={headingRef} tabIndex={-1} className="text-2xl font-semibold tracking-[-0.01em] text-foreground focus-visible:outline-none">Is this your pay?</h1>
                 <p className="text-base leading-relaxed text-foreground/80">
                   We found <span className="font-medium text-foreground font-mono tabular-nums">{formatCurrency(payCandidate.amount)}</span> from{" "}
-                  {cleanDescription(payCandidate.description)} on {formatShortDate(payCandidate.date)}.
+                  {senderName(payCandidate.description)} on {formatShortDate(payCandidate.date)}.
                 </p>
                 <fieldset className="mt-4 flex flex-col gap-2">
                   <legend className="sr-only">Is this your pay?</legend>
@@ -304,6 +322,8 @@ export function Onboarding() {
             )}
           </section>
         )}
+
+        {step === "needs" && <NeedsStep headingRef={headingRef} choices={needs} ticked={ticked} onToggle={toggleNeed} />}
 
         {step === "split" && (
           <section className="flex flex-col gap-2">
@@ -430,7 +450,7 @@ export function Onboarding() {
         <div className="mt-auto md:mt-0 pt-8">
           <div className={cn("grid gap-2", index > 0 ? "grid-cols-[1fr_2fr]" : "grid-cols-1")}>
             {index > 0 && (
-              <Button type="button" variant="outline" className="h-12" disabled={busy || finishing} onClick={() => setStep(STEPS[index - 1])}>
+              <Button type="button" variant="outline" className="h-12" disabled={busy || finishing} onClick={() => setStep(steps[index - 1])}>
                 Back
               </Button>
             )}

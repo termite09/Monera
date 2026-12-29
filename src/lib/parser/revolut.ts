@@ -5,7 +5,8 @@ import { occurrenceId } from "@/lib/utils";
 
 // Only these transaction types are imported, plus every kind of refund ("Card
 // Refund", "Rev Payment Refund"…). ATM is cash taken out, which is spending.
-// Everything else (Topup, Interest, Exchange…)
+// A top-up counts only when it's a payment from someone's bank (see
+// isBankPayment). Everything else (Interest, Exchange…)
 // is ignored. Normalized by uppercasing and stripping spaces/underscores so
 // both "Card payment" and "CARD_PAYMENT" match.
 const ALLOWED_TYPES = new Set([
@@ -21,6 +22,17 @@ const ALLOWED_TYPES = new Set([
 // a pending copy from an earlier export. Everything else (COMPLETED, PENDING)
 // is imported since settlement can take days and we don't want to wait on it.
 const EXCLUDED_STATES = new Set(["DECLINED", "FAILED", "REVERTED"]);
+
+/**
+ * Money sent to Revolut from an account at another bank: a "Topup" named
+ * "Payment from …". A salary paid straight into Revolut arrives like this. A
+ * top-up from a card or phone wallet ("Top-up by *1234") is the user moving
+ * their own money, so it stays out. Named by who sent it, never guessed: a
+ * top-up worded any other way is left out as before. The other languages are
+ * those translate.ts reads.
+ */
+const BANK_PAYMENT = /^(?:payment from|pagamento da|pago de|płatność od)\s/i;
+export const isBankPayment = (description: string) => BANK_PAYMENT.test(description.trim());
 
 const cents = (n: number) => Math.round(n * 100) / 100;
 
@@ -53,6 +65,8 @@ interface Row {
   amount: number;
   currency: string;
   cancelled: boolean;
+  /** Sent in from an account at another bank (see isBankPayment). */
+  fromBank: boolean;
 }
 
 export function parseRevolutCSV(csvContent: string): ParsedCSV {
@@ -123,7 +137,9 @@ export function parseRevolutCSV(csvContent: string): ParsedCSV {
       const listed = parseMoney(field(amountIdx));
       if (date && listed < 0) exchanges.push({ started, date, amount: cents(-listed), currency: field(currencyIdx) || "EUR" });
     }
-    if (!ALLOWED_TYPES.has(type) && !type.endsWith("REFUND")) continue;
+    const description = field(descIdx) || "Unknown";
+    const fromBank = type === "TOPUP" && isBankPayment(description);
+    if (!ALLOWED_TYPES.has(type) && !type.endsWith("REFUND") && !fromBank) continue;
     // Declined, failed or reverted: never happened, but kept to cancel a pending
     // copy of the same payment imported from an earlier export.
     const cancelled = EXCLUDED_STATES.has(state);
@@ -150,7 +166,7 @@ export function parseRevolutCSV(csvContent: string): ParsedCSV {
 
     rows.push({
       i, state, type, product, started, date,
-      description: field(descIdx) || "Unknown", listed, amount, currency: field(currencyIdx) || "EUR", cancelled,
+      description, listed, amount, currency: field(currencyIdx) || "EUR", cancelled, fromBank,
     });
   }
 
@@ -214,13 +230,16 @@ export function parseRevolutCSV(csvContent: string): ParsedCSV {
       ...(r.state === "PENDING" && { pending: true }),
       ...(r.type.endsWith("REFUND") && r.amount > 0 && { refund: true }),
       ...((savingsMoves.has(r) || withdrawal) && { savingsMove: true }),
+      ...(r.fromBank && { fromBank: true }),
     });
   };
 
-  for (const r of rows) if (!dropped.has(r) && !withdrawals.has(r)) add(r);
-  // Money back out of a vault was once dropped, so it gets its ids and match
-  // keys last: no row that had an id before can lose it to one of these.
+  for (const r of rows) if (!dropped.has(r) && !withdrawals.has(r) && !r.fromBank) add(r);
+  // Money back out of a vault was once dropped, and payments from another bank
+  // after it, so they get their ids and match keys last, in that order: no row
+  // that had an id before can lose it to one of these.
   for (const r of rows) if (withdrawals.has(r)) add(r);
+  for (const r of rows) if (r.fromBank) add(r);
 
   return { transactions, errors, cancelled, coverage: [...coverage.values()], exchanges };
 }

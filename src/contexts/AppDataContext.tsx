@@ -98,7 +98,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const { rules, updateRules, rulesLoaded, rulesFailed, refetchRules, needsReauth: rulesRefused } = useRules(accessToken, structure);
   // One clock for the whole app: every screen reads `today` from here.
   const today = useToday();
-  const tx = useTransactions(accessToken, structure, rules, settings, settingsLoaded, today);
+  const tx = useTransactions(accessToken, structure, rules, settings, settingsLoaded, today, session?.user?.name);
 
   // Show amounts in the currency the user's statements are actually in (a GBP
   // account shows £), falling back to the settings default. Set during render —

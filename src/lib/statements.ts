@@ -39,6 +39,9 @@ export async function readStatement(file: File): Promise<StatementPreview> {
     throw new StatementError("We couldn't read this file. Try exporting it from Revolut again.");
   }
   const { transactions, errors } = parsed;
+  if (parsed.otherLanguage) {
+    throw new StatementError("This Revolut statement is in a language Monera can't read yet. Set the Revolut app to English, export it again and add that file.");
+  }
   if (transactions.length === 0) {
     throw new StatementError("We couldn't find any transactions in this file. Is it a statement export from your bank?");
   }

@@ -1,6 +1,7 @@
 import * as XLSX from "xlsx";
 import { test, expect, alerts, type Page } from "./support/fixtures";
 import { account, revolutCsv, STATEMENT_CSV } from "./support/data";
+import { TEST_USER } from "./support/session";
 
 const NEW_STATEMENT = revolutCsv([
   ["Card Payment", "2026-06-14", "Cafe Nero", -4.5],
@@ -143,4 +144,36 @@ test("shows the newest 5 statements, and 5 more each time", async ({ page, drive
   await page.getByRole("button", { name: "Load more (2 remaining)" }).click();
   await expect(page.getByTitle("old-1.csv")).toBeVisible();
   await expect(page.getByRole("button", { name: /Load more/ })).toBeHidden();
+});
+
+test("reads an export in another language like the English one", async ({ page, drive }) => {
+  drive.seed(account());
+  await page.goto("/upload");
+  const spanish = [
+    "Tipo,Producto,Fecha de inicio,Fecha de finalización,Descripción,Importe,Comisión,Divisa,State,Saldo",
+    "Pago con tarjeta,Actual,2026-06-14 09:00:00,2026-06-14 09:05:00,Mercadona,-20.00,0.00,EUR,COMPLETADO,0.00",
+    // Already there from the English export, under the same start time.
+    "Pago con tarjeta,Actual,2026-06-12 09:00:00,2026-06-12 09:05:00,Zara,-100.00,0.00,EUR,COMPLETADO,0.00",
+  ].join("\n");
+  await chooseFile(page, csvFile("junio.csv", spanish));
+  await expect(page.getByText("Found 2 transactions, 12 Jun – 14 Jun 2026. 1 new")).toBeVisible();
+});
+
+test("says what to do with an export in a language it can't read", async ({ page, drive }) => {
+  drive.seed(account());
+  await page.goto("/upload");
+  const dutch = "Soort,Rekening,Begonnen op,Voltooid op,Omschrijving,Bedrag,Kosten,Munt,Staat,Stand\nKaartbetaling,Huidig,2026-06-14 09:00:00,2026-06-14 09:05:00,Winkel,-20.00,0.00,EUR,VOLTOOID,0.00";
+  await chooseFile(page, csvFile("juni.csv", dutch));
+  await expect(page.getByText("Set the Revolut app to English, export it again and add that file.")).toBeVisible();
+});
+
+test("money sent from another bank counts as income, but not the user's own", async ({ page, drive }) => {
+  const csv = [
+    STATEMENT_CSV,
+    "Topup,Current,2026-06-13 10:00:00,2026-06-13 10:00:01,Payment from Freelance Client,300.00,0.00,EUR,COMPLETED,0.00",
+    `Topup,Current,2026-06-13 11:00:00,2026-06-13 11:00:01,Payment from ${TEST_USER.name.toUpperCase()},700.00,0.00,EUR,COMPLETED,0.00`,
+  ].join("\n");
+  drive.seed({ ...account(), statements: [{ name: "june.csv", csv }] });
+  await page.goto("/dashboard");
+  await expect(page.getByRole("button", { name: /^Income: .*€2,300\.00/ })).toBeVisible();
 });
