@@ -4,7 +4,6 @@ import { useRef } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { addMonths, getPeriodKey } from "@/lib/periods";
-import { cn } from "@/lib/utils";
 import { getPeriodLabel } from "@/lib/format";
 import { useAppData } from "@/contexts/AppDataContext";
 import { LogoMark } from "@/components/LogoMark";
@@ -41,6 +40,9 @@ export function Header({ periodKey, onPeriodChange, paydayOfMonth = 1, isLoading
   const currentKey = getPeriodKey(today, paydayOfMonth);
   // On another pay period, with the switcher showing: a way straight back.
   const away = showPeriod && !yearNav && !navLabel && periodReady && !!periodKey && periodKey !== currentKey;
+  // It goes away once pressed: focus moves to the arrow beside it. (Unsaved edits
+  // may ask first; then the question has focus.)
+  const goToCurrent = () => { previousRef.current?.focus(); onPeriodChange?.(currentKey); };
   return (
     <header
       className="sticky top-0 z-20 bg-background/80 backdrop-blur-sm border-b border-border"
@@ -55,8 +57,7 @@ export function Header({ periodKey, onPeriodChange, paydayOfMonth = 1, isLoading
       <div className="max-w-2xl mx-auto px-4 h-14 flex items-center justify-between gap-2 lg:max-w-none lg:px-6">
         <span className="flex items-center gap-1.5 text-base font-semibold text-foreground lg:hidden font-serif">
           <LogoMark size={22} />
-          {/* On phones the name makes room for Today. */}
-          <span className={cn(away && "max-sm:sr-only")}>Monera</span>
+          Monera
         </span>
 
         <div className="flex items-center gap-1 ml-auto lg:ml-0">
@@ -85,13 +86,22 @@ export function Header({ periodKey, onPeriodChange, paydayOfMonth = 1, isLoading
               <Button ref={previousRef} variant="ghost" size="icon" onClick={() => periodKey && onPeriodChange?.(addMonths(periodKey, -1))} className="size-11 sm:size-9 text-muted-foreground" aria-label="Previous pay period">
                 <ChevronLeft size={16} aria-hidden />
               </Button>
-              <span className={cn("text-sm font-medium text-foreground min-w-35 text-center", away && "max-sm:min-w-28 max-sm:text-balance")} aria-live="polite">
-                {!periodReady ? (
-                  <span className="inline-block h-4 w-28 align-middle rounded bg-secondary motion-safe:animate-pulse" aria-hidden />
-                ) : (
-                  periodKey && getPeriodLabel(periodKey, paydayOfMonth, today)
+              <div className="relative min-w-35 min-h-11 flex flex-col items-center justify-center">
+                <span className="text-sm font-medium text-foreground text-center max-sm:leading-tight max-sm:text-balance" aria-live="polite">
+                  {!periodReady ? (
+                    <span className="inline-block h-4 w-28 align-middle rounded bg-secondary motion-safe:animate-pulse" aria-hidden />
+                  ) : (
+                    periodKey && getPeriodLabel(periodKey, paydayOfMonth, today)
+                  )}
+                </span>
+                {away && (
+                  // Phones have no room for a button beside the logo: it goes under the
+                  // dates, and tapping anywhere on them works.
+                  <button type="button" onClick={goToCurrent} aria-label="Back to today: go to the current pay period" className="sm:hidden text-xs leading-tight font-medium text-primary rounded-sm after:absolute after:inset-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                    Back to today
+                  </button>
                 )}
-              </span>
+              </div>
               <Button variant="ghost" size="icon" onClick={() => periodKey && onPeriodChange?.(addMonths(periodKey, 1))} className="size-11 sm:size-9 text-muted-foreground" aria-label="Next pay period">
                 <ChevronRight size={16} aria-hidden />
               </Button>
@@ -100,10 +110,8 @@ export function Header({ periodKey, onPeriodChange, paydayOfMonth = 1, isLoading
                 <Button
                   variant="outline"
                   size="sm"
-                  // It goes away once pressed: focus moves to the arrow beside it. (Unsaved
-                  // edits may ask first; then the question has focus.)
-                  onClick={() => { previousRef.current?.focus(); onPeriodChange?.(currentKey); }}
-                  className="order-first lg:order-last lg:ml-1 h-11 sm:h-9 px-3"
+                  onClick={goToCurrent}
+                  className="max-sm:hidden order-first lg:order-last lg:ml-1 h-9 px-3"
                   aria-label="Today: go to the current pay period"
                 >
                   Today

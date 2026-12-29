@@ -71,7 +71,7 @@ test.describe("on a phone", () => {
     await expect(page.getByRole("region", { name: "Selected transactions" })).toBeInViewport();
   });
 
-  test("Today fits the period bar on a small phone without moving the arrows", async ({ page, drive }) => {
+  test("the way back to today fits a small phone, with the full logo and the arrows staying put", async ({ page, drive }) => {
     await page.setViewportSize({ width: 360, height: 740 });
     // Payday on the 24th: the longest labels, with both years in them.
     drive.clear(); // replaces the account set up before each test
@@ -83,8 +83,13 @@ test.describe("on a phone", () => {
     const before = await right();
     for (let i = 0; i < 5; i++) await page.getByRole("button", { name: "Previous pay period" }).click();
     await expect(page.getByText("24 Dec 2025 – 23 Jan 2026")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Today: go to the current pay period" })).toBeVisible();
+    const back = page.getByRole("button", { name: "Back to today: go to the current pay period" });
+    await expect(back).toBeVisible();
+    await expect(page.locator("header").getByText("Monera")).toBeInViewport({ ratio: 1 });
     expect(await right()).toBe(before);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+    await back.click();
+    await expect(page.getByRole("button", { name: /^Safe to spend: / })).toBeVisible();
+    await expect(back).toHaveCount(0);
   });
 });
