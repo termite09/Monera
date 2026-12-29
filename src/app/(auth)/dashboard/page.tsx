@@ -61,7 +61,7 @@ export default function DashboardPage() {
   const carry = useCarryOver();
   // Only the running period takes anything over: a past one keeps its own figures.
   const carrying = carry.on && periodKey === getPeriodKey(today, paydayOfMonth);
-  const dash = useDashboardData({ transactions, bills, coverage, facts, settings, periodKey, today, carriedOver: carrying ? carry.totals.carried : 0 });
+  const dash = useDashboardData({ transactions, bills, coverage, facts, settings, periodKey, today, carriedOver: carrying ? carry.total : 0 });
   const { range, budget, safeInfo, latestImported, periodGaps, timing, noStatement, partial, upcoming, dueBy, toSave, spend, figures, payday } = dash;
   const { summary, budgetAllocations, budgetRule: split, uncategorizedExpense, unconfirmedSalaryTx } = budget;
 
@@ -160,7 +160,7 @@ export default function DashboardPage() {
     Savings: { spent: donutSpent.Savings, allocated: payUnknown ? 0 : budgetAllocations.savings },
   };
   const circlesCarry = carrying && safeInfo.applicable && !noStatement;
-  const circles = circlesCarry ? circlesWithCarried(ownCircles, carry.totals) : ownCircles;
+  const circles = circlesCarry ? circlesWithCarried(ownCircles, carry.total) : ownCircles;
   const donuts = DONUTS.map(({ category, info }) => {
     const when = dueDates[category];
     const figures = {
@@ -313,10 +313,10 @@ export default function DashboardPage() {
                   upcoming={timing === "future"}
                   sizeFor={donutSize}
                   info={info}
-                  action={circlesCarry ? "Show month by month" : undefined}
+                  action={circlesCarry && category !== "Needs" ? "Show month by month" : undefined}
                   onClick={() => {
-                    // The figures are several months', so the months are what's behind them.
-                    if (circlesCarry) return setSheet("months");
+                    // The months list what each left, which is on Wants, and saved.
+                    if (circlesCarry && category !== "Needs") return setSheet("months");
                     if (category !== "Savings") setExpandedCat(category);
                     setSheet(category === "Savings" ? "savings" : "expenses");
                   }}

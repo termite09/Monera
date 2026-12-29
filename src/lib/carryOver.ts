@@ -14,7 +14,6 @@ import { roundMoney } from "@/lib/utils";
 /** One past pay period's part in what's carried over. */
 export interface CarriedPeriod {
   periodKey: string;
-  needs: { spent: number; budget: number };
   savings: { saved: number; target: number };
   /** What came in minus what went out, as "Left this period" says; below zero when overspent. */
   carried: number;
@@ -24,7 +23,6 @@ export interface CarriedPeriod {
 export function carriedPeriod(periodKey: string, { summary, budgetAllocations }: Pick<Budget, "summary" | "budgetAllocations">): CarriedPeriod {
   return {
     periodKey,
-    needs: { spent: summary.needs, budget: budgetAllocations.needs },
     savings: { saved: summary.savings, target: budgetAllocations.savings },
     carried: summary.remaining,
   };
@@ -35,18 +33,9 @@ export function savedPercent({ savings }: Pick<CarriedPeriod, "savings">): numbe
   return savings.target > 0 ? Math.round((savings.saved / savings.target) * 100) : null;
 }
 
-export interface CarriedTotals {
-  /** Added to Safe to spend: every period's part together. */
-  carried: number;
-  needs: { spent: number; budget: number };
-}
-
-export function carriedTotals(periods: CarriedPeriod[]): CarriedTotals {
-  const sum = (of: (p: CarriedPeriod) => number) => roundMoney(periods.reduce((s, p) => s + of(p), 0));
-  return {
-    carried: sum((p) => p.carried),
-    needs: { spent: sum((p) => p.needs.spent), budget: sum((p) => p.needs.budget) },
-  };
+/** Added to Safe to spend: every period's part together. */
+export function carriedTotal(periods: CarriedPeriod[]): number {
+  return roundMoney(periods.reduce((s, p) => s + p.carried, 0));
 }
 
 /** The pay periods from `from` up to the one before `currentKey`, newest first. */
@@ -60,14 +49,11 @@ export function periodsBefore(currentKey: string, from: string): string[] {
 /**
  * The circles' figures while carrying over. The money carried goes on the Wants
  * budget, the flexible one, so what's left there moves with Safe to spend. Needs
- * is its total since the month picked. Savings stays this period's own.
+ * and Savings stay this period's own: past ones are already in what's carried,
+ * and adding them again would count them twice.
  */
-export function circlesWithCarried<T extends Record<"Needs" | "Wants" | "Savings", { spent: number; allocated: number }>>(now: T, past: CarriedTotals): T {
-  return {
-    ...now,
-    Needs: { ...now.Needs, spent: roundMoney(now.Needs.spent + past.needs.spent), allocated: roundMoney(now.Needs.allocated + past.needs.budget) },
-    Wants: { ...now.Wants, allocated: roundMoney(now.Wants.allocated + past.carried) },
-  };
+export function circlesWithCarried<T extends Record<"Wants", { spent: number; allocated: number }>>(now: T, carried: number): T {
+  return { ...now, Wants: { ...now.Wants, allocated: roundMoney(now.Wants.allocated + carried) } };
 }
 
 /** The setting ticked or unticked, or from another month; the month is kept while it's off. */

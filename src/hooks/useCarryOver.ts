@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { useAppData } from "@/contexts/AppDataContext";
 import { computeBudget } from "@/lib/budget";
-import { carriedPeriod, carriedTotals, periodsBefore, type CarriedPeriod } from "@/lib/carryOver";
+import { carriedPeriod, carriedTotal, periodsBefore, type CarriedPeriod } from "@/lib/carryOver";
 import { coversWhole } from "@/lib/coverage";
 import { addMonths, getPeriodKey, getPeriodRange } from "@/lib/periods";
 
@@ -40,7 +40,8 @@ export function useCarryOver() {
       periods,
       /** Periods since `from` left out because their statement or pay is missing. */
       skipped: periodsBefore(currentKey, from).length - periods.length,
-      totals: carriedTotals(periods),
+      /** What they carry over together. */
+      total: carriedTotal(periods),
     };
   }, [known, currentKey, settings.carriedOver]);
 }

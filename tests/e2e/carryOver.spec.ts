@@ -23,10 +23,10 @@ test.describe("carry over", () => {
     await expect(since(page)).toHaveCount(0);
 
     await box(page).check();
-    // It starts from last month, and Savings stays this month's own.
+    // It starts from last month, and Needs and Savings stay this month's own.
     await expect(since(page)).toHaveValue("2026-05");
     await expect(safe(page, "€1,739.02")).toBeVisible();
-    await expect(circle(page, /^Needs: €890\.00 spent of €2,000\.00 since the month picked/)).toBeVisible();
+    await expect(circle(page, /^Needs: €150\.00 left of €1,000\.00/)).toBeVisible();
     await expect(circle(page, /^Wants: €1,589\.02 left of €1,727\.01/)).toBeVisible();
     await expect(circle(page, /^Savings: €0\.00 saved of a €400\.00 target, €400\.00 still to save/)).toBeVisible();
     // This month's own figures don't change.
@@ -57,9 +57,13 @@ test.describe("carry over", () => {
     await expect(rows.first()).toHaveText("May 2026Left+€1,127.01Saved€0.000% of €400.00 target");
     await expect(rows.last()).toContainText("April 2026Left+€1,187.01");
     await page.keyboard.press("Escape");
-    // The circles are these months' too, so they open them.
+    // Wants and Savings open the months, which list both; Needs opens its transactions.
     await circle(page, /^Savings: /).click();
     await expect(months).toBeVisible();
+    await page.keyboard.press("Escape");
+    await circle(page, /^Needs: .*Show transactions/).click();
+    await expect(months).toHaveCount(0);
+    await expect(page.getByRole("dialog")).toContainText("Lidl");
   });
 
   test("overspending comes off, in red, and can leave no Wants budget at all", async ({ page, drive }) => {

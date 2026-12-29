@@ -27,7 +27,7 @@ export function MonthsSheet({ carry, paydayOfMonth, today }: { carry: CarryOver;
       </SheetHeader>
       <div className="shrink-0 mb-3 flex items-baseline justify-between gap-3 text-base font-semibold">
         <span>Carried over in all</span>
-        <Carried amount={carry.totals.carried} />
+        <Carried amount={carry.total} />
       </div>
       <div className="flex-1 overflow-y-auto min-h-0">
         <ul className="divide-y divide-border border-y border-border">

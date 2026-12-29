@@ -22,7 +22,7 @@ interface BudgetDonutProps {
   due?: number;
   /** When what's still due falls, e.g. "11 Dec" or "by 15 Dec", for the line under the ring. */
   dueWhen?: string;
-  /** Past months are carried over: Needs shows all that was spent, and a budget past overspending used up is over, not unset. */
+  /** Past months are carried over: a Wants budget past overspending used up is over, not unset. */
   carrying?: boolean;
   onClick?: () => void;
   /** What tapping opens, for screen readers. */
@@ -94,25 +94,22 @@ export function donutCenter({ category, spent, allocated, expected = false, past
   const remaining = Math.max(0, allocated - committed);
   // Savings not reached yet, but transfers still due before payday make up the rest.
   const covered = isSavings && status === null && allocated > 0 && !expected && !past && due > 0 && remaining === 0;
-  const allSpent = carrying && category === "Needs" && !unset;
   const display = covered ? "Covered"
-    : allSpent ? centerAmount(spent)
     : !unset
     ? centerAmount(expected ? allocated : status === "over" ? committed - allocated : status === "met" ? spent : remaining)
     : "—";
   const caption = unset || covered ? null
-    : allSpent ? "spent"
     : expected ? "budget"
     : status === "over" ? (overOnlyFromBills ? "over after bills" : "over budget")
     : isSavings ? (status === "met" ? "saved" : past ? "short" : "to save")
     : "left";
-  return { committed, status, overOnlyFromBills, remaining, covered, display, caption, unset, allSpent };
+  return { committed, status, overOnlyFromBills, remaining, covered, display, caption, unset };
 }
 
 export function BudgetDonut({ category, spent, allocated, info, expected = false, upcoming = false, past = false, due = 0, dueWhen, carrying = false, onClick, action = "Show transactions", sizeFor }: BudgetDonutProps) {
   const router = useRouter();
   const isSavings = category === "Savings";
-  const { committed, status, remaining, covered, display, caption, unset, allSpent } = donutCenter({ category, spent, allocated, expected, past, due, carrying });
+  const { committed, status, remaining, covered, display, caption, unset } = donutCenter({ category, spent, allocated, expected, past, due, carrying });
   // The swatch always keeps the category's colour, so it matches the legend
   // everywhere else; only the overflow arc and the centre figure turn red.
   const color = getCategoryColor(category);
@@ -149,8 +146,6 @@ export function BudgetDonut({ category, spent, allocated, info, expected = false
     ? `${category}: no budget set`
     : expected
       ? `${category}: ${formatCurrency(allocated)} budget${upcoming ? "" : ", no statement yet"}`
-    : allSpent
-      ? `${category}: ${formatCurrency(spent)} spent of ${formatCurrency(allocated)} since the month picked`
     : status === "over" && allocated <= 0
       ? `${category}: ${formatCurrency(committed - allocated)} over, counting past months`
     : status === "over"
@@ -207,17 +202,17 @@ export function BudgetDonut({ category, spent, allocated, info, expected = false
             "font-medium leading-none text-center",
             covered ? "font-sans" : "font-mono tabular-nums",
             amountFontSize(sizeFor ?? display),
-            status === "over" && !allSpent ? "text-destructive" : allocated > 0 ? "text-foreground" : "text-muted-foreground"
+            status === "over" ? "text-destructive" : allocated > 0 ? "text-foreground" : "text-muted-foreground"
           )}>
             {display}
           </span>
           {caption && <span className="text-xs text-muted-foreground leading-none mt-1">{caption}</span>}
           {/* Over budget: what the budget was. A phone's ring is too small for a third
               line, so there it sits under the ring instead. */}
-          {(status === "over" || allSpent) && allocated > 0 && <span className="hidden sm:block text-xs text-muted-foreground leading-none"><span className="font-mono tabular-nums">{centerAmount(allocated)}</span> budget</span>}
+          {status === "over" && allocated > 0 && <span className="hidden sm:block text-xs text-muted-foreground leading-none"><span className="font-mono tabular-nums">{centerAmount(allocated)}</span> budget</span>}
         </span>
       </button>
-      {(status === "over" || allSpent) && allocated > 0 && (
+      {status === "over" && allocated > 0 && (
         <p className="sm:hidden text-xs text-muted-foreground leading-tight text-center -mt-0.5" aria-hidden>
           <span className="font-mono tabular-nums">{centerAmount(allocated)}</span> budget
         </p>

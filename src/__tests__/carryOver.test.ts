@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { carriedPeriod, carriedTotals, carryingOver, circlesWithCarried, periodsBefore, savedPercent } from "@/lib/carryOver";
+import { carriedPeriod, carriedTotal, carryingOver, circlesWithCarried, periodsBefore, savedPercent } from "@/lib/carryOver";
 import { coversWhole } from "@/lib/coverage";
 import { computeSafeToSpend } from "@/lib/safeToSpend";
 import { spendable } from "@/app/(auth)/dashboard/figures";
@@ -35,16 +35,15 @@ describe("what a past period carries over", () => {
 });
 
 describe("the months together", () => {
-  const totals = carriedTotals([NOV, OCT]);
   it("adds them up, to the cent", () => {
-    expect(totals).toEqual({ carried: -3, needs: { spent: 1944, budget: 2000 } });
-    expect(carriedTotals([{ ...OCT, carried: -0.1 }, { ...NOV, carried: 0.3 }]).carried).toBe(0.2);
-    expect(carriedTotals([]).carried).toBe(0);
+    expect(carriedTotal([NOV, OCT])).toBe(-3);
+    expect(carriedTotal([{ ...OCT, carried: -0.1 }, { ...NOV, carried: 0.3 }])).toBe(0.2);
+    expect(carriedTotal([])).toBe(0);
   });
-  it("puts the money on Wants, totals Needs, and leaves Savings to this period", () => {
+  it("puts the money on Wants only, so it counts once: Needs and Savings stay this period's", () => {
     const now = { Needs: { spent: 50, allocated: 1000 }, Wants: { spent: 138, allocated: 600 }, Savings: { spent: 10, allocated: 400 } };
-    expect(circlesWithCarried(now, totals)).toEqual({
-      Needs: { spent: 1994, allocated: 3000 }, Wants: { spent: 138, allocated: 597 }, Savings: { spent: 10, allocated: 400 },
+    expect(circlesWithCarried(now, carriedTotal([NOV, OCT]))).toEqual({
+      Needs: { spent: 50, allocated: 1000 }, Wants: { spent: 138, allocated: 597 }, Savings: { spent: 10, allocated: 400 },
     });
   });
   it("lists the periods from the month picked, newest first, across the new year", () => {
@@ -76,8 +75,10 @@ describe("circles while carrying over", () => {
     // Without carrying over, no budget is just no budget.
     expect(donutCenter({ category: "Wants", spent: 147, allocated: 0 }).status).toBeNull();
   });
-  it("Needs says what was spent in all, of its total budget", () => {
-    expect(donutCenter({ category: "Needs", spent: 1994, allocated: 3000, carrying: true })).toMatchObject({ display: "€1,994.00", caption: "spent" });
+  it("Needs reads the same ticked or not", () => {
+    const needs = { category: "Needs" as const, spent: 800, allocated: 1000, due: 50 };
+    expect(donutCenter({ ...needs, carrying: true })).toEqual(donutCenter(needs));
+    expect(donutCenter({ ...needs, carrying: true })).toMatchObject({ display: "€150.00", caption: "left" });
   });
 });
 
