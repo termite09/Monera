@@ -18,10 +18,10 @@ const hero = (s: Partial<SafeToSpend>, extra: Extra = {}) => {
   const toSave = extra.toSave ?? 0;
   // The page's own figures: the headline leaves what's still to save out.
   const base = info.applicable ? info.safe : 2100 - (extra.billsTotal ?? 0);
-  const spend = spendable(base, toSave);
+  const spend = spendable(base, toSave, info.applicable ? extra.carriedOver ?? 0 : 0);
   const card = heroCard({
     safeInfo: { ...info, carriedOver: extra.carriedOver ?? 0 }, summary: summary(extra.remaining ?? 0, extra.summary), timing: extra.timing ?? "current", note: null,
-    spend, billsTotal: extra.billsTotal, carriedOver: extra.carriedOver, onSafe: noop, onLeft: noop,
+    spend, billsTotal: extra.billsTotal, onSafe: noop, onLeft: noop,
   });
   // Said in the details, not on the card.
   const details = info.applicable ? safeSentence({ safeInfo: { ...info, carriedOver: extra.carriedOver ?? 0 }, spend, toSave, paydayLabel: "Wednesday 24 June" }) : null;
@@ -145,23 +145,14 @@ describe("heroNote", () => {
   });
 });
 
-describe("heroCard with an amount carried over", () => {
-  it("says on its own line what's included", () => {
-    const past = (carriedOver: number) => hero({ applicable: false, reason: "not-current-period" }, { timing: "past", remaining: 500, carriedOver });
-    expect(text(past(-228).note)).toBe("Includes −€228.00 carried over from last period.");
-    expect(text(past(120).note)).toBe("Includes €120.00 carried over from last period.");
-    expect(past(0).note).toBeNull();
-  });
-  it("blames the last period only when it alone puts this one below zero", () => {
-    expect(text(hero({ safe: -100 }, { carriedOver: -228 }).sentence)).toBe("Last pay period's overspend takes you €100.00 past your pay before payday on Wednesday 24 June.");
+describe("heroCard while carrying past months over", () => {
+  it("blames past months only when they alone put this one below zero", () => {
+    expect(text(hero({ safe: -100 }, { carriedOver: -228 }).sentence)).toBe("You overspent €228.00 in past months, more than this one has left.");
     expect(text(hero({ safe: -300 }, { carriedOver: -228 }).sentence)).toBe("You've spent €300.00 more than is safe before payday on Wednesday 24 June.");
   });
-  it("counts it in what a past period left", () => {
-    const past = (remaining: number, carriedOver: number) => hero({ applicable: false, reason: "not-current-period" }, { timing: "past", remaining, carriedOver });
-    expect(past(100, -228)).toMatchObject({ amount: -128, negative: true });
-    expect(text(past(100, -228).sentence)).toBe("The last pay period's overspend was more than this one had left.");
-    expect(past(-50, 80)).toMatchObject({ amount: 30, negative: false });
-    expect(text(past(-50, 80).sentence)).toBe("What was carried over covered the €50.00 you went over.");
-    expect(text(past(-50, -20).sentence)).toBe("You spent €50.00 more than came in.");
+  it("still keeps the savings apart when past overspending takes the figure below zero", () => {
+    // 500 left without it: 400 to save, 100 to spend. With −300 carried over: −200.
+    const h = hero({ safe: 200 }, { toSave: 400, carriedOver: -300 });
+    expect(h).toMatchObject({ amount: -200, negative: true });
   });
 });

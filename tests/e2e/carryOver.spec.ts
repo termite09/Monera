@@ -3,178 +3,132 @@ import { account, manualTransaction } from "./support/data";
 import type { Settings } from "@/types";
 
 /*
- * May (the last pay period) ended with €1,127.01 left: 2000 − 72.99 − 800 rent.
- * June's Safe to spend is €612.01 without it.
+ * Past pay periods with a whole statement: April and May (March starts on the 5th).
+ *   April    2000 − 800 rent − 12.99          = 1,187.01 left
+ *   May      2000 − 800 rent − 40 − 32.99     = 1,127.01 left
+ * Nothing was saved in either, of a €400 target. June's Safe to spend is €612.01.
  */
-const asked = (page: Page) => page.getByRole("dialog", { name: /^Carry over/ });
 const safe = (page: Page, amount: string) => page.getByRole("button", { name: `Safe to spend: ${amount}. Show details` });
-/** Opens how Total left was reached, in Safe to spend's details. */
-const unfold = (page: Page) => page.getByRole("dialog").getByRole("button", { name: /^Total left/ }).click();
-const stored = (drive: { appFile<T>(key: "settings"): T }) => drive.appFile<Settings>("settings").carryOver;
-/** An account that was never asked. JSON drops the undefined, as in a real file from before this setting. */
-const neverAsked = (extra: Parameters<typeof account>[0] = {}) => account({ ...extra, settings: { ...extra.settings, carryOver: undefined } });
-/** Spent on 20 May: takes May to −€228.00. */
-const overspend = manualTransaction({ id: "m-over", date: "2026-05-20", description: "Car repair", amount: 1355.01, category: "Needs" });
+const box = (page: Page) => page.getByRole("checkbox", { name: "Carry over" });
+const since = (page: Page) => page.getByRole("combobox", { name: "Carry over since" });
+const circle = (page: Page, name: RegExp) => page.getByRole("button", { name });
+const stored = (drive: { appFile<T>(key: "settings"): T }) => drive.appFile<Settings>("settings").carriedOver;
 
 test.describe("carry over", () => {
-  test("asks once; yes adds what was left, on its own line and in the sum", async ({ page, drive }) => {
-    drive.seed(neverAsked());
+  test("ticking adds past months to Safe to spend and the circles; unticking puts everything back", async ({ page, drive }) => {
+    drive.seed(account());
     await page.goto("/dashboard");
-    await expect(asked(page)).toContainText("Your last pay period, 1 May – 31 May, ended with €1,127.01 left.");
-    await asked(page).getByRole("button", { name: "Yes, carry over" }).click();
-    await expect(asked(page)).toBeHidden();
+    await expect(safe(page, "€612.01")).toBeVisible();
+    await expect(box(page)).not.toBeChecked();
+    await expect(since(page)).toHaveCount(0);
+
+    await box(page).check();
+    // It starts from last month, and Savings stays this month's own.
+    await expect(since(page)).toHaveValue("2026-05");
     await expect(safe(page, "€1,739.02")).toBeVisible();
-    await expect(page.getByText("Total left €2,939.02", { exact: true })).toBeVisible();
-    await expect.poll(() => stored(drive)).toEqual({ on: true, from: "2026-06" });
-
-    await safe(page, "€1,739.02").click();
-    await expect(page.getByRole("dialog", { name: "Safe to spend" })).toContainText("Left last period+ €1,127.01");
-    await page.reload();
-    await expect(safe(page, "€1,739.02")).toBeVisible();
-    await expect(asked(page)).toHaveCount(0);
-  });
-
-  test("an overspend comes off, and the income stays the same", async ({ page, drive }) => {
-    drive.seed(neverAsked({ manualTransactions: [overspend] }));
-    await page.goto("/dashboard");
-    await expect(page.getByRole("dialog", { name: "Carry over −€228.00?" })).toContainText("ended €228.00 overspent. Take it off what you can spend in this one?");
-    await asked(page).getByRole("button", { name: "Yes, carry over" }).click();
-    await expect(safe(page, "€384.01")).toBeVisible();
-    await expect(page.getByText("Total left €1,584.01", { exact: true })).toBeVisible();
-    // Yes to that covers this overspend: it isn't asked about again.
-    await expect.poll(() => stored(drive)).toEqual({ on: true, from: "2026-06", overspent: { "2026-06": "take-off" } });
-    await page.reload();
-    await expect(safe(page, "€384.01")).toBeVisible();
-    await expect(page.getByRole("dialog")).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Income: +€2,000.00. Show details" })).toBeVisible();
-  });
-
-  for (const [how, close] of [
-    ["Escape", (page: Page) => page.keyboard.press("Escape")],
-    ["a click outside", (page: Page) => page.mouse.click(20, 400)],
-    ["the X", (page: Page) => asked(page).getByRole("button", { name: "Close" }).click()],
-  ] as const) {
-    test(`closing it with ${how} isn't an answer: it asks again next visit`, async ({ page, drive }) => {
-      drive.seed(neverAsked());
-      await page.goto("/dashboard");
-      await expect(asked(page)).toBeVisible();
-      await close(page);
-      await expect(asked(page)).toBeHidden();
-      // Moving between pages doesn't bring it straight back.
-      await page.getByRole("link", { name: "Transactions" }).click();
-      await expect(page.getByRole("heading", { level: 1, name: "Transactions" })).toBeVisible();
-      await page.getByRole("link", { name: "Dashboard" }).click();
-      await expect(safe(page, "€612.01")).toBeVisible();
-      await expect(asked(page)).toHaveCount(0);
-      expect(stored(drive)).toBeUndefined();
-      await page.reload();
-      await expect(asked(page)).toBeVisible();
-    });
-  }
-
-  test("No thanks is an answer: nothing changes and it isn't asked again", async ({ page, drive }) => {
-    drive.seed(neverAsked());
-    await page.goto("/dashboard");
-    await asked(page).getByRole("button", { name: "No thanks" }).click();
-    await expect.poll(() => stored(drive)).toEqual({ on: false, declined: true });
-    await page.reload();
-    await expect(safe(page, "€612.01")).toBeVisible();
-    await expect(asked(page)).toHaveCount(0);
-  });
-
-  test("asks once more where an earlier version took closing it for a no", async ({ page, drive }) => {
-    drive.seed(account({ settings: { carryOver: { on: false } } }));
-    await page.goto("/dashboard");
-    await expect(asked(page)).toBeVisible();
-  });
-
-  test("asks about an overspend in the period it lands in, and the answer can be changed", async ({ page, drive }) => {
-    drive.seed(account({ settings: { carryOver: { on: true, from: "2026-06" } }, manualTransactions: [overspend] }));
-    await page.goto("/dashboard");
-    const question = page.getByRole("dialog", { name: "You went €228.00 over last period" });
-    await expect(question).toBeVisible();
-    await page.keyboard.press("Escape");
-    // Taken off until it's answered.
-    await expect(safe(page, "€384.01")).toBeVisible();
-    await page.reload();
-    await question.getByRole("button", { name: "No, I covered it" }).click();
-    await expect(safe(page, "€612.01")).toBeVisible();
-    await expect(page.getByText("Total left €1,812.01", { exact: true })).toBeVisible();
-    await expect.poll(() => stored(drive)).toEqual({ on: true, from: "2026-06", overspent: { "2026-06": "covered" } });
-    await page.reload();
-    await expect(safe(page, "€612.01")).toBeVisible();
-    await expect(page.getByRole("dialog")).toHaveCount(0);
-
-    await safe(page, "€612.01").click();
-    await unfold(page);
-    await page.getByRole("dialog").getByRole("button", { name: "Take it off" }).click();
-    await expect(page.getByRole("dialog")).toContainText("Over last period− €228.00");
-    await expect(page.getByRole("button", { name: "I covered last period from elsewhere" })).toBeVisible();
-    await expect.poll(() => stored(drive)?.overspent).toEqual({ "2026-06": "take-off" });
-  });
-
-  test("already added by hand: not counted twice, and carried once that entry is deleted", async ({ page, drive }) => {
-    const byHand = manualTransaction({ id: "m-hand", date: "2026-06-01", description: "From last month", amount: 228, category: "Needs" });
-    drive.seed(neverAsked({ manualTransactions: [overspend, byHand] }));
-    await page.goto("/dashboard");
-    await expect(asked(page)).toContainText("You've already added that yourself, so it won't be counted again in this one.");
-    await asked(page).getByRole("button", { name: "Yes, carry over" }).click();
-    await expect.poll(() => stored(drive)).toMatchObject({ on: true, from: "2026-06" });
-        await safe(page, "€384.01").click();
-    await unfold(page);
-    await expect(page.getByText(/You added the last pay period's amount yourself, so it isn't carried over too\./)).toBeVisible();
-
-    // The entry goes: the same amount is carried instead, and no longer counts as spending.
-    drive.changeAppFile<{ id: string }[]>("manualTransactions", (txs) => txs.filter((t) => t.id !== "m-hand"));
-    await page.reload();
-    await expect(safe(page, "€384.01")).toBeVisible();
-    await expect(page.getByText("Total left €1,584.01", { exact: true })).toBeVisible();
+    await expect(circle(page, /^Needs: €890\.00 spent of €2,000\.00 since the month picked/)).toBeVisible();
+    await expect(circle(page, /^Wants: €1,589\.02 left of €1,727\.01/)).toBeVisible();
+    await expect(circle(page, /^Savings: €0\.00 saved of a €400\.00 target, €400\.00 still to save/)).toBeVisible();
+    // This month's own figures don't change.
     await expect(page.getByRole("button", { name: "Spent: €187.99. Show details" })).toBeVisible();
+    await expect.poll(() => stored(drive)).toEqual({ on: true, from: "2026-05" });
+
+    await since(page).selectOption("2026-04");
+    await expect(safe(page, "€2,926.03")).toBeVisible();
+    await page.reload();
+    await expect(safe(page, "€2,926.03")).toBeVisible();
+
+    await box(page).uncheck();
+    await expect(safe(page, "€612.01")).toBeVisible();
+    await expect(circle(page, /^Needs: €150\.00 left of €1,000\.00/)).toBeVisible();
+    await expect(circle(page, /^Wants: €462\.01 left of €600\.00/)).toBeVisible();
+    // The month picked is remembered for next time.
+    await expect.poll(() => stored(drive)).toEqual({ on: false, from: "2026-04" });
   });
 
-  test("waits for the dashboard's tour", async ({ page, drive }) => {
-    drive.seed(neverAsked({ settings: { tourPages: {} } }));
+  test("month by month says what each carried over and saved", async ({ page, drive }) => {
+    drive.seed(account({ settings: { carriedOver: { on: true, from: "2026-04" } } }));
     await page.goto("/dashboard");
-    await expect(page.getByRole("dialog", { name: "What you can spend" })).toBeVisible();
-    await expect(asked(page)).toHaveCount(0);
+    await page.getByRole("button", { name: "Month by month", exact: true }).click();
+    const months = page.getByRole("dialog", { name: "Month by month" });
+    await expect(months).toContainText("Carried over in all+€2,314.02");
+    const rows = months.getByRole("listitem");
+    await expect(rows).toHaveCount(2);
+    await expect(rows.first()).toHaveText("May 2026Left+€1,127.01Saved€0.000% of €400.00 target");
+    await expect(rows.last()).toContainText("April 2026Left+€1,187.01");
+    await page.keyboard.press("Escape");
+    // The circles are these months' too, so they open them.
+    await circle(page, /^Savings: /).click();
+    await expect(months).toBeVisible();
   });
 
-  test("isn't asked while the last period's statement is incomplete, and then adds nothing", async ({ page, drive }) => {
-    const csv = account().statements[0].csv.split("\n").filter((l) => !/2026-0[34]-|2026-05-01/.test(l)).join("\n");
-    drive.seed({ ...neverAsked(), statements: [{ name: "june.csv", csv }] });
+  test("overspending comes off, in red, and can leave no Wants budget at all", async ({ page, drive }) => {
+    const spree = manualTransaction({ id: "m-over", date: "2026-05-20", description: "Trip", amount: 2000, category: "Wants" });
+    drive.seed(account({ settings: { carriedOver: { on: true, from: "2026-05" } }, manualTransactions: [spree] }));
+    await page.goto("/dashboard");
+    // 612.01 + 1,127.01 − 2000.
+    await expect(page.getByRole("button", { name: "Safe to spend: −€260.98. Show details" })).toBeVisible();
+    await expect(circle(page, /^Wants: €410\.98 over, counting past months/)).toBeVisible();
+    await page.getByRole("button", { name: /^Safe to spend: / }).click();
+    await expect(page.getByText("You overspent €872.99 in past months, more than this one has left.")).toBeVisible();
+    await page.getByRole("dialog").getByRole("button", { name: /^Total left/ }).click();
+    await expect(page.getByRole("dialog")).toContainText("Overspent in past months− €872.99");
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Month by month", exact: true }).click();
+    await expect(page.getByRole("dialog").getByRole("listitem")).toContainText("Overspent−€872.99");
+  });
+
+  test("the latest months come first, with older ones a tap away", async ({ page, drive }) => {
+    const H = "Type,Product,Started Date,Completed Date,Description,Amount,Fee,Currency,State,Balance";
+    const months = ["2025-08", "2025-09", "2025-10", "2025-11", "2025-12", "2026-01", "2026-02", "2026-03", "2026-04", "2026-05", "2026-06"];
+    const csv = [H, ...months.map((m) => `Transfer,Current,${m}-01 09:00:00,${m}-01 09:05:00,Salary ACME Ltd,2000.00,0.00,EUR,COMPLETED,0.00`)].join("\n");
+    drive.seed({ ...account({ settings: { carriedOver: { on: true, from: "2025-08" } } }), statements: [{ name: "year.csv", csv }] });
+    await page.goto("/dashboard");
+    await page.getByRole("button", { name: "Month by month", exact: true }).click();
+    const sheet = page.getByRole("dialog", { name: "Month by month" });
+    await expect(sheet.getByRole("listitem")).toHaveCount(6);
+    await expect(sheet.getByRole("listitem").first()).toContainText("May 2026");
+    await sheet.getByRole("button", { name: "Load more (4 remaining)" }).click();
+    await expect(sheet.getByRole("listitem")).toHaveCount(10);
+    await expect(sheet.getByRole("listitem").last()).toContainText("August 2025");
+  });
+
+  test("a month without a whole statement can't be picked, and one skipped is said", async ({ page, drive }) => {
+    drive.seed(account({ settings: { carriedOver: { on: true, from: "2026-03" } } }));
+    await page.goto("/dashboard");
+    await page.getByRole("button", { name: "Month by month", exact: true }).click();
+    await expect(page.getByRole("dialog").getByRole("listitem")).toHaveCount(2);
+    await expect(page.getByRole("dialog")).toContainText("1 month not counted: a statement or pay is missing.");
+  });
+
+  test("isn't offered with no past month to carry, nor on a past period, which keeps its own figures", async ({ page, drive }) => {
+    const csv = account().statements[0].csv.split("\n").filter((l) => !/2026-0[345]-/.test(l)).join("\n");
+    drive.seed({ ...account(), statements: [{ name: "june.csv", csv }] });
     await page.goto("/dashboard");
     await expect(page.getByRole("button", { name: /^Safe to spend: €/ })).toBeVisible();
-    await expect(asked(page)).toHaveCount(0);
+    await expect(box(page)).toHaveCount(0);
 
-    drive.changeAppFile<Settings>("settings", (s) => ({ ...s, carryOver: { on: true, from: "2026-06" } }));
+    drive.clear();
+    drive.seed(account({ settings: { carriedOver: { on: true, from: "2026-04" } } }));
     await page.reload();
-    await page.getByRole("button", { name: /^Safe to spend: €/ }).click();
-    await unfold(page);
-    await expect(page.getByText("The last pay period isn't carried over, because its statement or pay is missing.")).toBeVisible();
-  });
-
-  test("a past period's Left includes what it started with", async ({ page, drive }) => {
-    drive.seed(account({ settings: { carryOver: { on: true, from: "2026-05" } } }));
-    await page.goto("/dashboard");
+    await expect(box(page)).toBeChecked();
     await page.getByRole("button", { name: "Previous pay period" }).click();
-    // April: 2000 − 12.99 − 800 = 1,187.01, on top of May's own 1,127.01.
-    await page.getByRole("button", { name: "Left this period: €2,314.02. Show details" }).click();
-    await expect(page.getByRole("dialog", { name: "Left this period" })).toContainText("Carried over+ €1,187.01");
+    await expect(page.getByRole("button", { name: "Left this period: €1,127.01. Show details" })).toBeVisible();
+    await expect(box(page)).toHaveCount(0);
+    await expect(circle(page, /^Wants: €567\.01 left of €600\.00/)).toBeVisible();
   });
 
-  test("can be switched on and off in Basics", async ({ page, drive }) => {
-    drive.seed(account());
+  test("says what it does, and nobody starts with it on: the old setting and its questions are gone", async ({ page, drive }) => {
+    drive.seed(account({ settings: { carryOver: { on: true, from: "2026-05" } } as never }));
+    await page.goto("/dashboard");
+    await expect(safe(page, "€612.01")).toBeVisible();
+    await expect(box(page)).not.toBeChecked();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.getByRole("button", { name: "More info" }).first().click();
+    await expect(page.getByRole("tooltip")).toContainText("Adds the money you had left in past months, or takes off what you overspent");
     await page.goto("/settings");
-    const box = page.getByRole("checkbox", { name: "Carry over to the next pay period" });
-    await expect(box).toBeEnabled();
-    await expect(box).not.toBeChecked();
-    await box.check();
-    await page.getByRole("button", { name: "Save" }).click();
-    await expect.poll(() => stored(drive)).toEqual({ on: true, from: "2026-06" });
-    await expect(page.getByRole("button", { name: "Saved" })).toBeVisible();
-    await box.uncheck();
-    await page.getByRole("button", { name: "Save" }).click();
-    await expect.poll(() => stored(drive)).toEqual({ on: false, declined: true });
+    await expect(page.getByRole("checkbox", { name: /Money from friends/ })).toBeVisible();
+    await expect(page.getByRole("checkbox", { name: /Carry over/ })).toHaveCount(0);
   });
 });
 

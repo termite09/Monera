@@ -8,10 +8,6 @@ import { useSaveStatus } from "@/hooks/useSaveStatus";
 import type { Settings } from "@/types";
 import { cn } from "@/lib/utils";
 import type { SettingsChange } from "@/hooks/useSettings";
-import { useCarryOver } from "@/hooks/useCarryOver";
-import { carrySetting } from "@/lib/carryOver";
-import { useAppData } from "@/contexts/AppDataContext";
-import { getPeriodKey } from "@/lib/periods";
 import { Field } from "./Field";
 import { SaveButton } from "./SaveButton";
 import { sayNotSaved } from "./saveFailed";
@@ -30,12 +26,11 @@ function baseOf(settings: Settings) {
     income: incomeText(settings.defaultIncome),
     split: toSplitDraft(settings.defaultBudgetRule),
     repayments: settings.repaymentsReduceSpending ?? false,
-    carryOn: settings.carryOver?.on ?? false,
   };
 }
 
 /**
- * Basics: payday, standing pay, budget split, and what carries over or is paid back.
+ * Basics: payday, standing pay, budget split, and whether friends pay back spending.
  * When the saved settings change (a save, another device) while nothing is
  * being edited, it shows the new values, so it's never stale.
  */
@@ -49,9 +44,6 @@ export function DefaultsForm({ settings, updateSettings, onDirtyChange }: {
   const [split, setSplit] = useState(base.split);
   const [defaultIncome, setDefaultIncome] = useState(base.income);
   const [repayments, setRepayments] = useState(base.repayments);
-  const [carryOn, setCarryOn] = useState(base.carryOn);
-  const { ready, today } = useAppData();
-  const carry = useCarryOver();
   const { status, run } = useSaveStatus();
 
   const paydayValue = parseInt(payday, 10);
@@ -71,7 +63,6 @@ export function DefaultsForm({ settings, updateSettings, onDirtyChange }: {
     income: defaultIncome !== base.income,
     split: !sameSplit(split, base.split),
     repayments: repayments !== base.repayments,
-    carryOn: carryOn !== base.carryOn,
   };
   const dirty = Object.values(changed).some(Boolean);
 
@@ -84,17 +75,14 @@ export function DefaultsForm({ settings, updateSettings, onDirtyChange }: {
     setDefaultIncome(live.income);
     setSplit(live.split);
     setRepayments(live.repayments);
-    setCarryOn(live.carryOn);
   }
   const canSave = dirty && total === 100 && paydayValid && incomeValid && !friendsBlocked;
 
   const handleSave = () => {
     if (!canSave) return;
-    // Periods are named by the month they start in, so a payday changed in the same save counts.
-    const carryFrom = getPeriodKey(today, paydayNum);
     let saved: Settings | null = null;
     // What was sent: a field typed into while the save was on its way keeps what was typed.
-    const sent = { payday, defaultIncome, split, repayments, carryOn };
+    const sent = { payday, defaultIncome, split, repayments };
     const keepTyped = <T,>(was: T, done: T) => (now: T) => (now === was ? done : now);
     run(() =>
       // Only what was changed here is written, onto Drive's latest copy: a change
@@ -105,7 +93,6 @@ export function DefaultsForm({ settings, updateSettings, onDirtyChange }: {
         ...(changed.income && { defaultIncome: Math.max(0, parseMoney(defaultIncome) || 0) }),
         ...(changed.split && { defaultBudgetRule: fromSplitDraft(split) }),
         ...(changed.repayments && { repaymentsReduceSpending: repayments }),
-        ...(changed.carryOn && { carryOver: carrySetting(s.carryOver, carryOn ? carryFrom : null) }),
       })).then(() => {
         // Show what was saved (it can include changes made elsewhere); nothing is unsaved now.
         const done = baseOf(saved ?? settings);
@@ -113,7 +100,6 @@ export function DefaultsForm({ settings, updateSettings, onDirtyChange }: {
         setDefaultIncome(keepTyped(sent.defaultIncome, done.income));
         setSplit(keepTyped(sent.split, done.split));
         setRepayments(keepTyped(sent.repayments, done.repayments));
-        setCarryOn(keepTyped(sent.carryOn, done.carryOn));
         setBase(done);
         notifySaved("Basics saved");
       }, (err) => {
@@ -166,11 +152,6 @@ export function DefaultsForm({ settings, updateSettings, onDirtyChange }: {
 
       <Card className="overflow-hidden">
         <CardContent className="p-0 divide-y divide-border">
-          <Toggle id="carry" label="Carry over to the next pay period" checked={carryOn} onChange={setCarryOn}
-            // Until the statements are in, it can't tell whether the amount was already added by hand.
-            disabled={!ready}
-            note={carryOn && carry.byHand ? "You've already added the last one's amount yourself, so it isn't counted again." : null}
-          />
           {/* Needs pay to be recognisable, or pay would be taken for a friend's share. Already on, it can always be switched off. */}
           <Toggle id="repayments" label="Money from friends pays back my spending" checked={repayments} onChange={setRepayments}
             disabled={!payKnown && !repayments}

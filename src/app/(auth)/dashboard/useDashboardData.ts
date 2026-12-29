@@ -23,7 +23,7 @@ export function useDashboardData({ transactions, bills, coverage, facts, setting
   periodKey: string;
   /** "YYYY-MM-DD" */
   today: string;
-  /** What this period starts with from the last one (0 when carrying over is off). */
+  /** What past periods carry over into this one (0 when the box is unticked). */
   carriedOver?: number;
 }) {
   const { paydayOfMonth } = settings;
@@ -123,7 +123,6 @@ export function useDashboardData({ transactions, bills, coverage, facts, setting
     chartTxs,
     chartLeaveOut,
     budget,
-    carriedOver,
     safeInfo,
     periodExpenseTxs: expenses,
     periodIncomeTxs: income,
@@ -138,7 +137,7 @@ export function useDashboardData({ transactions, bills, coverage, facts, setting
     dueBy,
     toSave,
     /** The headline: what can be spent, with what's still to save left out. */
-    spend: spendable(safeInfo.applicable ? safeInfo.safe : roundMoney(budget.summary.income - dueBy.Needs - dueBy.Wants - dueBy.Savings), toSave),
+    spend: spendable(safeInfo.applicable ? safeInfo.safe : roundMoney(budget.summary.income - dueBy.Needs - dueBy.Wants - dueBy.Savings), toSave, safeInfo.applicable ? carriedOver : 0),
     figures: cardFigures({ timing, noStatement, summary: budget.summary }),
     payday: nextPayday(periodKey, paydayOfMonth),
   };

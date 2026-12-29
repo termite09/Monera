@@ -50,8 +50,8 @@ const MONTH = [
 // The landing's dashboard picture: the part of the capture below the hero's own
 // figures (Budget progress, Upcoming bills, Spending by day), with no sidebar.
 // Crop boxes in the source image's pixels.
-const DESKTOP_SHOT = { w: 2528, h: 2000, crop: { x: 472, y: 594, w: 2002, h: 1304 } };
-const MOBILE_SHOT = { w: 780, h: 1688, crop: { x: 0, y: 746, w: 780, h: 530 } };
+const DESKTOP_SHOT = { w: 2528, h: 2000, crop: { x: 472, y: 700, w: 2002, h: 1304 } };
+const MOBILE_SHOT = { w: 780, h: 1688, crop: { x: 0, y: 852, w: 780, h: 530 } };
 
 /**
  * Shows one region of a screenshot, scaled to the container's width: the light

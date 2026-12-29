@@ -31,7 +31,7 @@ Export a statement from Revolut, drop it in, and see where your pay went — cou
 | **Your data, your Drive** | Everything lives in a `Monera/` folder you own. The `drive.file` permission means Monera can only see files it created. |
 | **Payday-aware budgets** | Periods run payday to payday (e.g. the 24th), not by calendar month. Change pay or the Needs / Wants / Savings split for any single period. Pay that lands up to 5 days early (a weekend, a bank holiday) counts for the period it's for. |
 | **Safe to spend** | What you can still spend before payday: your pay, minus what you've spent, saved and the bills still due. A bar shows where all that's left goes: safe, bills, savings. |
-| **Carry over** | Optional: each pay period starts with what was left in the last one. After a period you went over, Monera asks whether to take it off or you covered it from somewhere else. It isn't counted as income or spending. |
+| **Carry over** | Tick a box on Safe to spend to add the money you really had left, or overspent, since a month you pick: what came in, minus what you spent and saved. A month-by-month list shows what each carried over and saved. Untick it and everything is back to this period. |
 | **Budget circles** | One ring per category. Spent money is a solid arc and bills still to pay are ticks, so a month that's mostly rent-to-come never looks overspent. |
 | **Upcoming bills** | Everything due before payday: your regular bills on their dates, plus estimates from detected subscriptions. |
 | **Tap any number** | Every figure opens the transactions and the sum behind it, as a side panel on desktop or a bottom sheet on phones. |
@@ -166,7 +166,7 @@ src/
 │   ├── goals.ts                 # Savings goals: what's in each, across pay periods
 │   ├── paidBack.ts              # Which payments from people are their share of a purchase
 │   ├── moneyIn.ts               # What money in is: pay, paid back or extra
-│   ├── carryOver.ts             # What each pay period starts with from the last one
+│   ├── carryOver.ts             # What past pay periods left or overspent, added while the box is ticked
 │   ├── refunds.ts               # Which purchase a refund pays back
 │   ├── ruleChanges.ts           # Saving a rules edit onto Drive's latest copy
 │   ├── parser/                  # CSV / XLSX parsing, amounts and dates; exports in other languages

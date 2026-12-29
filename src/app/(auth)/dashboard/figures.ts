@@ -62,9 +62,14 @@ export function dueDatesByCategory(items: UpcomingBill[]): Partial<Record<Bucket
  * kept apart, so spending the headline still saves what was planned, and the
  * per-day figure is simply the headline divided by the days left. Never below
  * zero because of savings; below zero only when spending or bills already went
- * past the pay.
+ * past the pay. What past months carried over (already in `safe`) changes the
+ * headline by exactly its own amount, whatever is kept for savings.
  */
-export function spendable(safe: number, toSave: number): { amount: number; forSavings: number } {
+export function spendable(safe: number, toSave: number, carried = 0): { amount: number; forSavings: number } {
+  if (carried !== 0) {
+    const without = spendable(Math.round((safe - carried) * 100) / 100, toSave);
+    return { ...without, amount: Math.round((without.amount + carried) * 100) / 100 };
+  }
   if (safe <= 0) return { amount: safe, forSavings: 0 };
   const forSavings = Math.min(toSave, safe);
   return { amount: Math.round((safe - forSavings) * 100) / 100, forSavings };

@@ -1,4 +1,5 @@
-import type { ComponentProps, ReactNode } from "react";
+import type { ReactNode } from "react";
+import type { CarryOver } from "@/hooks/useCarryOver";
 import { Panel } from "@/components/ui/panel";
 import { formatDate } from "@/lib/format";
 import type { useDashboardData } from "../useDashboardData";
@@ -7,21 +8,22 @@ import { IncomeSheet } from "./IncomeSheet";
 import { ExpensesSheet } from "./ExpensesSheet";
 import { SavingsSheet } from "./SavingsSheet";
 import { RemainingSheet } from "./RemainingSheet";
-import { SafeToSpendSheet, type CarryNote } from "./SafeToSpendSheet";
+import { MonthsSheet } from "./MonthsSheet";
+import { SafeToSpendSheet } from "./SafeToSpendSheet";
 import { WeekdaySheet } from "./WeekdaySheet";
 
-export type SheetKind = "income" | "expenses" | "savings" | "remaining" | "weekday" | "safe";
+export type SheetKind = "income" | "expenses" | "savings" | "remaining" | "weekday" | "safe" | "months";
 
 /** The panel behind every tappable figure on the dashboard: the transactions and the sum behind it. */
-export function DrillDown({ sheet, onClose, dash, sentence, overspend = null, carryNote = null, configuredIncome, dayPick, expandedCat, setExpandedCat, goTo }: {
+export function DrillDown({ sheet, onClose, dash, sentence, carry, paydayOfMonth, today, configuredIncome, dayPick, expandedCat, setExpandedCat, goTo }: {
   sheet: SheetKind | null;
   onClose: () => void;
   dash: ReturnType<typeof useDashboardData>;
   /** What Safe to spend comes to (see safeSentence). */
   sentence?: ReactNode;
-  overspend?: ComponentProps<typeof SafeToSpendSheet>["overspend"];
-  /** Why nothing was carried over although it's on (see SafeToSpendSheet). */
-  carryNote?: CarryNote;
+  carry: CarryOver;
+  paydayOfMonth: number;
+  today: string;
   /** This period's own pay from Settings, if set. */
   configuredIncome: number;
   dayPick: DayPick | null;
@@ -79,11 +81,11 @@ export function DrillDown({ sheet, onClose, dash, sentence, overspend = null, ca
           summary={summary}
           salaryUsed={budget.salaryUsed}
           additionalIncome={budget.additionalIncome}
-          carriedOver={dash.carriedOver}
           onReview={() => goTo("/transactions")}
         />
       )}
-      {sheet === "safe" && <SafeToSpendSheet safeInfo={safeInfo} spend={dash.spend} extra={budget.additionalIncome} sentence={sentence} statementEnds={dash.latestImported} overspend={overspend} carryNote={carryNote} />}
+      {sheet === "safe" && <SafeToSpendSheet safeInfo={safeInfo} spend={dash.spend} extra={budget.additionalIncome} sentence={sentence} statementEnds={dash.latestImported} />}
+      {sheet === "months" && <MonthsSheet carry={carry} paydayOfMonth={paydayOfMonth} today={today} />}
       {sheet === "weekday" && dayPick && (
         <WeekdaySheet
           point={dayPick.point}

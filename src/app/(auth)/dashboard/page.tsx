@@ -17,12 +17,12 @@ import { UpcomingChargesCard } from "./_components/UpcomingChargesCard";
 import { useAppData } from "@/contexts/AppDataContext";
 import { notifySaved } from "@/lib/notify";
 import { payKeywordFor } from "@/lib/earlyPay";
-import { parseDateStr, toDateStr } from "@/lib/periods";
+import { getPeriodKey, parseDateStr, toDateStr } from "@/lib/periods";
 import { formatCurrency, formatLongDate, formatShortDate, plural } from "@/lib/format";
 import { addOnce, cn, roundMoney } from "@/lib/utils";
 import { useCarryOver } from "@/hooks/useCarryOver";
-import { withOverspendAnswer } from "@/lib/carryOver";
-import { CarryOverPrompt } from "./_components/CarryOverPrompt";
+import { carryingOver, circlesWithCarried } from "@/lib/carryOver";
+import { CarryOverRow } from "./_components/CarryOverRow";
 import { useDashboardData } from "./useDashboardData";
 import { DrillDown, type SheetKind } from "./_sheets/DrillDown";
 import { heroCard, heroNote, safeSentence } from "./_components/heroCard";
@@ -45,9 +45,9 @@ const DASHBOARD_SLIDES = [
 ];
 
 const DONUTS = [
-  { category: "Needs", allocation: "needs", info: "Essential spending — rent, groceries, bills, transport." },
-  { category: "Wants", allocation: "wants", info: "Everything optional — eating out, shopping, subscriptions." },
-  { category: "Savings", allocation: "savings", info: "Money you put aside or invest." },
+  { category: "Needs", info: "Essential spending — rent, groceries, bills, transport." },
+  { category: "Wants", info: "Everything optional — eating out, shopping, subscriptions." },
+  { category: "Savings", info: "Money you put aside or invest." },
 ] as const;
 
 
@@ -59,7 +59,9 @@ export default function DashboardPage() {
   const isLoading = dataLoading || !settingsLoaded;
   const { paydayOfMonth } = settings;
   const carry = useCarryOver();
-  const dash = useDashboardData({ transactions, bills, coverage, facts, settings, periodKey, today, carriedOver: carry.into(periodKey) });
+  // Only the running period takes anything over: a past one keeps its own figures.
+  const carrying = carry.on && periodKey === getPeriodKey(today, paydayOfMonth);
+  const dash = useDashboardData({ transactions, bills, coverage, facts, settings, periodKey, today, carriedOver: carrying ? carry.totals.carried : 0 });
   const { range, budget, safeInfo, latestImported, periodGaps, timing, noStatement, partial, upcoming, dueBy, toSave, spend, figures, payday } = dash;
   const { summary, budgetAllocations, budgetRule: split, uncategorizedExpense, unconfirmedSalaryTx } = budget;
 
@@ -130,7 +132,7 @@ export default function DashboardPage() {
   const payUnknown = safeInfo.reason === "no-income";
 
   const hero = heroCard({
-    safeInfo, summary, timing, note, spend, carriedOver: dash.carriedOver,
+    safeInfo, summary, timing, note, spend,
     billsTotal: roundMoney(upcoming.reduce((s, b) => s + b.amount, 0)),
     onSafe: () => setSheet("safe"),
     onLeft: () => setSheet("remaining"),
@@ -152,12 +154,19 @@ export default function DashboardPage() {
   };
   const expectedBudget = noStatement || timing === "future";
   const dueDates = dueDatesByCategory(upcoming);
-  const donuts = DONUTS.map(({ category, allocation, info }) => {
+  const ownCircles = {
+    Needs: { spent: donutSpent.Needs, allocated: payUnknown ? 0 : budgetAllocations.needs },
+    Wants: { spent: donutSpent.Wants, allocated: payUnknown ? 0 : budgetAllocations.wants },
+    Savings: { spent: donutSpent.Savings, allocated: payUnknown ? 0 : budgetAllocations.savings },
+  };
+  const circlesCarry = carrying && safeInfo.applicable && !noStatement;
+  const circles = circlesCarry ? circlesWithCarried(ownCircles, carry.totals) : ownCircles;
+  const donuts = DONUTS.map(({ category, info }) => {
     const when = dueDates[category];
     const figures = {
-      spent: donutSpent[category],
+      ...circles[category],
       due: dueBy[category],
-      allocated: payUnknown ? 0 : budgetAllocations[allocation],
+      carrying: circlesCarry,
       expected: expectedBudget,
       past: timing === "past",
     };
@@ -235,7 +244,15 @@ export default function DashboardPage() {
               {noStatement ? (
                 <NoStatementCard paydayLabel={paydayLabel} latestImported={latestImported} past={timing === "past"} />
               ) : (
-                <SummaryCard {...hero} variant="hero" />
+                <SummaryCard {...hero} variant="hero" footer={carry.available && timing === "current" && safeInfo.applicable && (
+                  <CarryOverRow
+                    carry={carry} paydayOfMonth={paydayOfMonth} today={today}
+                    // Shown at once and saved to Drive; a failed save says so and puts it back.
+                    onToggle={(on) => updateSettings((s) => carryingOver(s, { on, from: carry.from })).catch(() => {})}
+                    onFrom={(from) => { updateSettings((s) => carryingOver(s, { from })).catch(() => {}); }}
+                    onMonths={() => setSheet("months")}
+                  />
+                )} />
               )}
               <div className="grid grid-cols-3 gap-2 sm:gap-3 md:grid-cols-1">
                 {summaryCards.map((card) => (
@@ -296,7 +313,10 @@ export default function DashboardPage() {
                   upcoming={timing === "future"}
                   sizeFor={donutSize}
                   info={info}
+                  action={circlesCarry ? "Show month by month" : undefined}
                   onClick={() => {
+                    // The figures are several months', so the months are what's behind them.
+                    if (circlesCarry) return setSheet("months");
                     if (category !== "Savings") setExpandedCat(category);
                     setSheet(category === "Savings" ? "savings" : "expenses");
                   }}
@@ -355,14 +375,9 @@ export default function DashboardPage() {
         onClose={closeSheet}
         dash={dash}
         sentence={safeSentence({ safeInfo, spend, toSave, paydayLabel: formatShortDate(toDateStr(payday)) })}
-        overspend={carry.over < 0 && timing === "current" ? {
-          over: carry.over,
-          covered: carry.covered,
-          onChange: (covered) => {
-            updateSettings((s) => ({ ...s, carryOver: withOverspendAnswer(s.carryOver, carry.currentKey, covered ? "covered" : "take-off") })).catch(() => {});
-          },
-        } : null}
-        carryNote={carry.lastMissing ? "missing" : settings.carryOver?.on && carry.byHand ? "by-hand" : null}
+        carry={carry}
+        paydayOfMonth={paydayOfMonth}
+        today={today}
         configuredIncome={settings.monthlyBudgets[periodKey]?.income ?? 0}
         dayPick={dayPick}
         expandedCat={expandedCat}
@@ -371,10 +386,6 @@ export default function DashboardPage() {
       />
 
       <AppTour pageKey="dashboard" slides={DASHBOARD_SLIDES} />
-      {/* Only over figures it would change, and never on top of "Is this your pay?". */}
-      {!isLoading && !txError && timing === "current" && !noStatement && safeInfo.applicable && !unconfirmedSalaryTx && (
-        <CarryOverPrompt carry={carry} />
-      )}
     </PageShell>
   );
 }

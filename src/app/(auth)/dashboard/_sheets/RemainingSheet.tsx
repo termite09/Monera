@@ -1,20 +1,17 @@
 import { PeriodSummary } from "@/types";
 import { SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { formatCurrency } from "@/lib/format";
-import { roundMoney } from "@/lib/utils";
 
 interface Props {
   summary: PeriodSummary;
   /** Pay counted this period: the deposit in a statement, or the amount entered. */
   salaryUsed: number;
   additionalIncome: number;
-  /** What the period started with from the last one; below zero when that was overspent. */
-  carriedOver?: number;
   onReview: () => void;
 }
 
-export function RemainingSheet({ summary, salaryUsed, additionalIncome, carriedOver = 0, onReview }: Props) {
-  const left = roundMoney(summary.remaining + carriedOver);
+export function RemainingSheet({ summary, salaryUsed, additionalIncome, onReview }: Props) {
+  const left = summary.remaining;
   const row = (label: string, value: string) => (
     <div className="flex items-center justify-between">
       <span className="text-muted-foreground">{label}</span>
@@ -33,7 +30,6 @@ export function RemainingSheet({ summary, salaryUsed, additionalIncome, carriedO
           {salaryUsed > 0 && row("Pay", formatCurrency(salaryUsed))}
           {additionalIncome > 0 && row("Extra money in", `+ ${formatCurrency(additionalIncome)}`)}
           {salaryUsed === 0 && additionalIncome === 0 && row("Income", formatCurrency(summary.income))}
-          {carriedOver !== 0 && row("Carried over", `${carriedOver < 0 ? "−" : "+"} ${formatCurrency(Math.abs(carriedOver))}`)}
           {row("Spent", `− ${formatCurrency(summary.totalExpenses - summary.savings)}`)}
           {row("Savings", `− ${formatCurrency(summary.savings)}`)}
           <div className="border-t border-border pt-2 flex items-center justify-between font-semibold">
@@ -45,8 +41,7 @@ export function RemainingSheet({ summary, salaryUsed, additionalIncome, carriedO
         </div>
         <div className="flex items-start gap-3">
           <p className="text-xs text-muted-foreground flex-1">
-            {carriedOver !== 0 ? "Money in and what was carried over from the period before, minus everything that went out."
-              : summary.remaining >= 0 ? "Money in, minus everything that went out this period."
+            {summary.remaining >= 0 ? "Money in, minus everything that went out this period."
               : `You spent${summary.savings > 0 ? " and saved" : ""} ${formatCurrency(-summary.remaining)} more than came in.`}
           </p>
           <button type="button" onClick={onReview} className="tap-area text-xs text-primary hover:underline shrink-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring rounded">

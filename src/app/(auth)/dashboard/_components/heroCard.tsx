@@ -50,8 +50,8 @@ export function safeSentence({ safeInfo, spend, toSave = 0, paydayLabel }: {
   const allowance = dailyAllowance(spend.amount, safeInfo.daysLeft);
   const short = Math.round((toSave - spend.forSavings) * 100) / 100;
   return (
-    // Only below zero because of the last period: say so, not that this one was overspent.
-    safeInfo.safe < 0 && safeInfo.safe - carriedOver >= 0 ? <>Last pay period&apos;s overspend takes you {money(-safeInfo.safe)} past your pay before payday on {paydayLabel}.</>
+    // Below zero because of what past months carried over: say so, not that this one was overspent.
+    carriedOver < 0 && spend.amount < 0 && spend.amount - carriedOver >= 0 ? <>You overspent {money(-carriedOver)} in past months, more than this one has left.</>
     // Over because of bills still to come, not spending: say which.
     : safeInfo.safe < 0 && safeInfo.safe + safeInfo.billsDue >= 0 ? <>Bills still due take you {money(-safeInfo.safe)} past your pay before payday on {paydayLabel}.</>
     : safeInfo.safe < 0 ? <>You&apos;ve spent {money(-safeInfo.safe)} more than is safe before payday on {paydayLabel}.</>
@@ -72,7 +72,7 @@ export function safeSentence({ safeInfo, spend, toSave = 0, paydayLabel }: {
  * figure is what can be spent, and a bar under it shows where all that's left
  * goes. The rest is in its details.
  */
-export function heroCard({ safeInfo, summary, timing, note, spend, billsTotal = 0, carriedOver = 0, onSafe, onLeft, onAddPay }: {
+export function heroCard({ safeInfo, summary, timing, note, spend, billsTotal = 0, onSafe, onLeft, onAddPay }: {
   safeInfo: SafeToSpend;
   summary: PeriodSummary;
   timing: PeriodTiming;
@@ -82,20 +82,11 @@ export function heroCard({ safeInfo, summary, timing, note, spend, billsTotal = 
   spend: { amount: number; forSavings: number };
   /** An upcoming period's bills and expected charges. */
   billsTotal?: number;
-  /** What the period started with from the last one; below zero when that was overspent. */
-  carriedOver?: number;
   onSafe: () => void;
   onLeft: () => void;
   /** Opens Settings, where pay is entered. */
   onAddPay?: () => void;
 }) {
-  // Its own line, so the headline never moves without saying why.
-  const withCarried = carriedOver === 0 ? note : (
-    <>
-      <span className="block">Includes {money(carriedOver)} carried over from last period.</span>
-      {note && <span className="block mt-1">{note}</span>}
-    </>
-  );
   if (safeInfo.applicable) {
     return {
       label: "Safe to spend",
@@ -137,19 +128,17 @@ export function heroCard({ safeInfo, summary, timing, note, spend, billsTotal = 
       onClick: undefined,
     };
   }
-  const left = roundMoney(summary.remaining + carriedOver);
+  const left = summary.remaining;
   return {
     label: "Left this period",
     amount: left,
     negative: left < 0,
     sentence:
-      left < 0 && summary.remaining >= 0 ? <>The last pay period&apos;s overspend was more than this one had left.</>
-      : left >= 0 && summary.remaining < 0 ? <>What was carried over covered the {money(-summary.remaining)} you went over.</>
-      : summary.remaining >= 0 ? <>Left over from this pay period.</>
+      left >= 0 ? <>Left over from this pay period.</>
       // Saving counts as money out too: say so, or the deficit seems not to add up.
-      : summary.savings > 0 ? <>You spent and saved {money(-summary.remaining)} more than came in.</>
-      : <>You spent {money(-summary.remaining)} more than came in.</>,
-    note: withCarried,
+      : summary.savings > 0 ? <>You spent and saved {money(-left)} more than came in.</>
+      : <>You spent {money(-left)} more than came in.</>,
+    note,
     onClick: onLeft,
   };
 }

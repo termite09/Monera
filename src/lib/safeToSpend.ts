@@ -55,7 +55,7 @@ export interface SafeToSpend {
   /** Why the number isn't shown, when applicable is false. */
   reason?: "not-current-period" | "no-income";
   income: number;
-  /** Brought in from the last pay period: below zero when it was overspent. 0 when carrying over is off. */
+  /** Brought in from past pay periods: below zero when they were overspent. 0 when carrying over is off. */
   carriedOver: number;
   /** Net incurred spend (Needs + Wants + Uncategorized), date ≤ today. */
   spentSoFar: number;
@@ -111,7 +111,7 @@ export interface SafeToSpendInput {
   expectedCharges?: ExpectedCharge[];
   /** False when no pay is entered or confirmed: the income is only a guess, so nothing is worked out from it. */
   payKnown?: boolean;
-  /** What the last pay period left, or overspent (below zero), when carrying over is on. */
+  /** What past pay periods left, or overspent (below zero), while carrying over. */
   carriedOver?: number;
 }
 

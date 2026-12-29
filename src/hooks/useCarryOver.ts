@@ -1,57 +1,48 @@
 import { useMemo } from "react";
 import { useAppData } from "@/contexts/AppDataContext";
 import { computeBudget } from "@/lib/budget";
-import { carriedInto, carryQuestion, enteredByHand } from "@/lib/carryOver";
+import { carriedPeriod, carriedTotals, periodsBefore, type CarriedPeriod } from "@/lib/carryOver";
 import { coversWhole } from "@/lib/coverage";
 import { addMonths, getPeriodKey, getPeriodRange } from "@/lib/periods";
 
-/** What the last pay period left, and what each period starts with, for the dashboard and Settings. */
+/** What past pay periods carry over into the running one, for the dashboard. */
 export function useCarryOver() {
   const { transactions, bills, coverage, facts, settings, today } = useAppData();
   const { firstImported, latestImported } = facts;
 
-  return useMemo(() => {
+  // Every finished period whose statements and pay are all known, newest first:
+  // the months that can be picked. A guess for the others could say there's more
+  // to spend than there is.
+  const { currentKey, known } = useMemo(() => {
     const { paydayOfMonth } = settings;
     const currentKey = getPeriodKey(today, paydayOfMonth);
-    const known = new Map<string, number | null>();
-    const leftOf = (key: string): number | null => {
-      const seen = known.get(key);
-      if (seen !== undefined) return seen;
+    if (!firstImported) return { currentKey, known: [] as CarriedPeriod[] };
+    const known = periodsBefore(currentKey, getPeriodKey(firstImported, paydayOfMonth)).flatMap((key) => {
       const range = getPeriodRange(key, paydayOfMonth);
-      let left: number | null = null;
-      if (coversWhole(range, firstImported, latestImported, coverage?.gaps ?? [])) {
-        const { summary, payKnown } = computeBudget([...transactions, ...bills(range.from, range.to)], settings, key);
-        if (payKnown) left = summary.remaining;
-      }
-      known.set(key, left);
-      return left;
-    };
-
-    const lastKey = addMonths(currentKey, -1);
-    const lastLeft = leftOf(lastKey);
-    const addedByHand = (key: string, amount: number) => enteredByHand(transactions, getPeriodRange(key, paydayOfMonth), amount);
-    const into = (key: string) => carriedInto(key, currentKey, settings.carryOver, leftOf, addedByHand);
-    const now = into(currentKey);
-    return {
-      /** What to ask on the dashboard, if anything (see carryQuestion). */
-      question: carryQuestion({ setting: settings.carryOver, lastLeft, over: now.over, currentKey }),
-      /** The overspend this period starts with (below zero), whether or not it's taken off; 0 for none. */
-      over: now.over,
-      /** The user said they covered it from somewhere else. */
-      covered: now.over < 0 && now.amount === 0,
-      lastRange: getPeriodRange(lastKey, paydayOfMonth),
-      /** What the last pay period left, or null when it isn't fully known. */
-      lastLeft,
-      /** The user already typed the last period's amount into this one, so it isn't carried over too. */
-      byHand: settings.carryOver?.on ? now.byHand : lastLeft !== null && addedByHand(currentKey, lastLeft),
-      /** The running period: the first to carry into, if switched on now. */
-      currentKey,
-      /** What a period starts with (0 when off). */
-      into: (key: string) => into(key).amount,
-      /** On for this period, but the last one's figures aren't complete, so it added nothing. */
-      lastMissing: !!settings.carryOver?.on && !!settings.carryOver.from && settings.carryOver.from <= currentKey && lastLeft === null,
-    };
+      if (!coversWhole(range, firstImported, latestImported, coverage?.gaps ?? [])) return [];
+      const budget = computeBudget([...transactions, ...bills(range.from, range.to)], settings, key);
+      return budget.payKnown ? [carriedPeriod(key, budget)] : [];
+    });
+    return { currentKey, known };
   }, [transactions, bills, coverage, firstImported, latestImported, settings, today]);
+
+  return useMemo(() => {
+    const from = settings.carriedOver?.from ?? addMonths(currentKey, -1);
+    const periods = known.filter((p) => p.periodKey >= from);
+    return {
+      /** There's a past period to carry over, so the box can be offered. */
+      available: known.length > 0,
+      on: !!settings.carriedOver?.on && known.length > 0,
+      from,
+      /** The months to pick from, newest first. */
+      choices: known.map((p) => p.periodKey),
+      /** Those carried over, newest first. */
+      periods,
+      /** Periods since `from` left out because their statement or pay is missing. */
+      skipped: periodsBefore(currentKey, from).length - periods.length,
+      totals: carriedTotals(periods),
+    };
+  }, [known, currentKey, settings.carriedOver]);
 }
 
 export type CarryOver = ReturnType<typeof useCarryOver>;

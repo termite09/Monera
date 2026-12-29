@@ -20,6 +20,8 @@ interface SummaryCardProps {
   note?: ReactNode;
   /** Red when the figure means "over" — the only colour a tile ever takes. */
   negative?: boolean;
+  /** Controls at the foot of the card, apart from the part that opens its details (hero only). */
+  footer?: ReactNode;
   className?: string;
   onClick?: () => void;
   /** What tapping does, for screen readers. */
@@ -47,6 +49,7 @@ export function SummaryCard({
   sentence,
   note,
   negative = false,
+  footer,
   className,
   onClick,
   action = "Show details",
@@ -88,13 +91,13 @@ export function SummaryCard({
 
   return (
     // No entrance of its own: the page already eases in once.
-    <div className={className}>
+    <div className={cn("flex flex-col rounded-xl border border-border bg-card", className)}>
       <Tile
         {...(onClick ? { type: "button" as const, onClick } : { role: "group" })}
         aria-label={onClick ? `${spoken}. ${action}` : spoken}
         aria-describedby={hero && (sentence || note) ? describedId : undefined}
         className={cn(
-          "w-full h-full text-left rounded-xl border border-border bg-card flex flex-col transition-colors",
+          "w-full flex-1 text-left flex flex-col transition-colors", footer ? "rounded-t-xl" : "rounded-xl",
           onClick && "hover:bg-secondary/40 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
           // Supporting tiles sit in a row of three on phones and stack as compact
           // label-and-figure rows beside the hero on wider screens.
@@ -124,6 +127,7 @@ export function SummaryCard({
         )}
         {!hero && onClick && <ChevronRight size={14} className="hidden md:block text-muted-foreground shrink-0" aria-hidden />}
       </Tile>
+      {footer}
     </div>
   );
 }
