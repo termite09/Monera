@@ -1,11 +1,12 @@
 import { describe, it, expect } from "vitest";
-import { carriedInto, enteredByHand } from "@/lib/carryOver";
+import { carriedInto as carry, enteredByHand, type AddedByHand, type LeftOf } from "@/lib/carryOver";
 import { coversWhole } from "@/lib/coverage";
 import { computeSafeToSpend } from "@/lib/safeToSpend";
-import type { Transaction } from "@/types";
+import type { Settings, Transaction } from "@/types";
 
 const left = (by: Record<string, number | null>) => (key: string) => by[key] ?? null;
 const NOW = "2026-06";
+const carriedInto = (key: string, now: string, setting: Settings["carryOver"], l: LeftOf, byHand: AddedByHand = () => false) => carry(key, now, setting, l, byHand).amount;
 
 describe("carriedInto", () => {
   it("brings in what the last period left, or overspent", () => {
@@ -33,6 +34,21 @@ describe("carriedInto", () => {
   it("passes the amount through a period whose figures aren't complete", () => {
     expect(carriedInto(NOW, NOW, { on: true, from: "2026-05" }, left({ "2026-04": -80, "2026-05": null }))).toBe(-80);
   });
+  it("isn't carried where it was typed in by hand, and comes back once that entry is deleted", () => {
+    const on = { on: true, from: NOW };
+    const l = left({ "2026-05": -228 });
+    expect(carry(NOW, NOW, on, l, () => true)).toEqual({ amount: 0, byHand: true });
+    expect(carry(NOW, NOW, on, l, () => false)).toEqual({ amount: -228, byHand: false });
+  });
+  it("compares the entry with the whole amount carried, and later periods go on from what's left", () => {
+    // May left −50 on top of −100 from April; the user typed −150 into June, so June's own −170 holds it.
+    const l = left({ "2026-04": -100, "2026-05": -50, "2026-06": -170 });
+    const byHand: AddedByHand = (key, amount) => key === "2026-06" && amount === -150;
+    const on = { on: true, from: "2026-05" };
+    expect(carriedInto("2026-05", "2026-07", on, l, byHand)).toBe(-100);
+    expect(carriedInto("2026-06", "2026-07", on, l, byHand)).toBe(0);
+    expect(carriedInto("2026-07", "2026-07", on, l, byHand)).toBe(-170);
+  });
   it("crosses the new year", () => {
     expect(carriedInto("2027-01", "2027-01", { on: true, from: "2026-12" }, left({ "2026-11": -10, "2026-12": -5 }))).toBe(-15);
   });
@@ -48,6 +64,10 @@ describe("enteredByHand", () => {
     expect(enteredByHand([tx({})], range, -228)).toBe(true);
     expect(enteredByHand([tx({})], range, -228.4)).toBe(true);
     expect(enteredByHand([tx({ type: "income", category: "Uncategorized" })], range, 228)).toBe(true);
+  });
+  it("is stricter with small amounts, so an ordinary purchase isn't taken for it", () => {
+    expect(enteredByHand([tx({ amount: 4.5 })], range, -4)).toBe(false);
+    expect(enteredByHand([tx({ amount: 4 })], range, -4)).toBe(true);
   });
   it("ignores another amount, direction, period or source, and entries left out", () => {
     expect(enteredByHand([tx({ amount: 200 })], range, -228)).toBe(false);

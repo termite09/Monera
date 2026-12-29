@@ -6,18 +6,18 @@ import { IncomeSheet } from "./IncomeSheet";
 import { ExpensesSheet } from "./ExpensesSheet";
 import { SavingsSheet } from "./SavingsSheet";
 import { RemainingSheet } from "./RemainingSheet";
-import { SafeToSpendSheet } from "./SafeToSpendSheet";
+import { SafeToSpendSheet, type CarryNote } from "./SafeToSpendSheet";
 import { WeekdaySheet } from "./WeekdaySheet";
 
 export type SheetKind = "income" | "expenses" | "savings" | "remaining" | "weekday" | "safe";
 
 /** The panel behind every tappable figure on the dashboard: the transactions and the sum behind it. */
-export function DrillDown({ sheet, onClose, dash, carryMissing = false, configuredIncome, dayPick, expandedCat, setExpandedCat, goTo }: {
+export function DrillDown({ sheet, onClose, dash, carryNote = null, configuredIncome, dayPick, expandedCat, setExpandedCat, goTo }: {
   sheet: SheetKind | null;
   onClose: () => void;
   dash: ReturnType<typeof useDashboardData>;
-  /** Carrying over is on, but the last pay period's figures aren't complete. */
-  carryMissing?: boolean;
+  /** Why nothing was carried over although it's on (see SafeToSpendSheet). */
+  carryNote?: CarryNote;
   /** This period's own pay from Settings, if set. */
   configuredIncome: number;
   dayPick: DayPick | null;
@@ -79,7 +79,7 @@ export function DrillDown({ sheet, onClose, dash, carryMissing = false, configur
           onReview={() => goTo("/transactions")}
         />
       )}
-      {sheet === "safe" && <SafeToSpendSheet safeInfo={safeInfo} spend={dash.spend} incomeEstimated={budget.salaryBasis > 0 && !budget.salaryFromStatement} carryMissing={carryMissing} />}
+      {sheet === "safe" && <SafeToSpendSheet safeInfo={safeInfo} spend={dash.spend} incomeEstimated={budget.salaryBasis > 0 && !budget.salaryFromStatement} carryNote={carryNote} />}
       {sheet === "weekday" && dayPick && (
         <WeekdaySheet
           point={dayPick.point}

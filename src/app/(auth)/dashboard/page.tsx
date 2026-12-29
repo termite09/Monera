@@ -350,7 +350,7 @@ export default function DashboardPage() {
         sheet={sheet}
         onClose={closeSheet}
         dash={dash}
-        carryMissing={carry.lastMissing}
+        carryNote={carry.lastMissing ? "missing" : settings.carryOver?.on && carry.byHand ? "by-hand" : null}
         configuredIncome={settings.monthlyBudgets[periodKey]?.income ?? 0}
         dayPick={dayPick}
         expandedCat={expandedCat}

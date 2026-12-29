@@ -3,17 +3,22 @@ import { SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { formatCurrency, formatShortDate } from "@/lib/format";
 import { Approx } from "./SheetTotal";
 
+/**
+ * Why nothing was carried over although it's on: the last pay period's figures
+ * aren't complete, or the user typed the amount in themselves.
+ */
+export type CarryNote = "missing" | "by-hand" | null;
+
 interface Props {
   safeInfo: SafeToSpend;
   /** The headline and what's kept apart for savings, as the Safe to spend card shows them. */
   spend: { amount: number; forSavings: number };
   /** The pay isn't in a statement yet: income is what the user said to expect. */
   incomeEstimated?: boolean;
-  /** Carrying over is on, but the last pay period's figures aren't complete, so it added nothing. */
-  carryMissing?: boolean;
+  carryNote?: CarryNote;
 }
 
-export function SafeToSpendSheet({ safeInfo, spend, incomeEstimated = false, carryMissing = false }: Props) {
+export function SafeToSpendSheet({ safeInfo, spend, incomeEstimated = false, carryNote = null }: Props) {
   return (
     <>
       <SheetHeader className="shrink-0 mb-0.5">
@@ -86,9 +91,11 @@ export function SafeToSpendSheet({ safeInfo, spend, incomeEstimated = false, car
         <p className="text-xs text-muted-foreground">
           Your pay{safeInfo.carriedOver > 0 ? " and what the last pay period left" : ""}, minus {safeInfo.carriedOver < 0 ? "what the last pay period overspent, " : ""}your spending so far, what you&apos;ve saved, the bills still to come before payday, and what&apos;s still to save.
         </p>
-        {carryMissing && (
+        {carryNote && (
           <p className="text-xs text-muted-foreground">
-            The last pay period isn&apos;t carried over, because its statement or pay is missing.
+            {carryNote === "missing"
+              ? "The last pay period isn't carried over, because its statement or pay is missing."
+              : "You added the last pay period's amount yourself, so it isn't carried over too. Delete your entry to carry it over instead."}
           </p>
         )}
       </div>

@@ -18,14 +18,14 @@ export function CarryOverPrompt({ carry }: { carry: CarryOver }) {
   const { settings, updateSettings } = useAppData();
   const [answered, setAnswered] = useState(false);
   const [justOnboarded] = useState(onboardedThisSession);
-  const { lastLeft, lastRange, byHand, startKey } = carry;
+  const { lastLeft, lastRange, byHand, currentKey } = carry;
 
   if (settings.carryOver || justOnboarded || !settings.tourPages?.dashboard || !lastLeft) return null;
 
   const answer = (on: boolean) => {
     setAnswered(true);
     // The panel closes at once. If the save fails, the app says so and the question comes back next visit.
-    updateSettings((s) => ({ ...s, carryOver: on ? { on, from: startKey } : { on } })).catch(() => {});
+    updateSettings((s) => ({ ...s, carryOver: on ? { on, from: currentKey } : { on } })).catch(() => {});
   };
 
   const over = lastLeft < 0;
@@ -35,7 +35,7 @@ export function CarryOverPrompt({ carry }: { carry: CarryOver }) {
         <p>
           Your last pay period, {formatDateRange(lastRange.from, lastRange.to)}, ended{" "}
           {over ? <>{money(-lastLeft)} overspent.</> : <>with {money(lastLeft)} left.</>}{" "}
-          {byHand ? "You've already added that yourself, so this would start from the next pay period."
+          {byHand ? "You've already added that yourself, so it won't be counted again in this one."
             : over ? "Take it off what you can spend in this one?" : "Add it to what you can spend in this one?"}
         </p>
         <p className="text-muted-foreground">Monera will do this every pay period. You can change it in Settings.</p>

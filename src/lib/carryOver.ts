@@ -12,21 +12,38 @@ import { roundMoney } from "@/lib/utils";
 /** What an ended pay period left (below zero: overspent), or null when its statements or its pay aren't all known. */
 export type LeftOf = (periodKey: string) => number | null;
 
+/** Whether the user typed the amount into a pay period themselves (see enteredByHand). */
+export type AddedByHand = (periodKey: string, amount: number) => boolean;
+
 /**
  * What a pay period starts with. Everything left since carrying over began adds
  * up, so an overspend goes on being carried until it's made up for. A period
  * whose figures aren't complete adds nothing: a guess could say there's more to
  * spend than there is. Nothing is carried into a period that hasn't started.
+ *
+ * Where the user typed the amount in themselves, it isn't carried too (`byHand`):
+ * their entry already counts, and reaches later periods through what that one
+ * leaves. Checked every time, so deleting the entry brings the amount back.
  */
-export function carriedInto(periodKey: string, currentKey: string, setting: Settings["carryOver"], leftOf: LeftOf): number {
-  if (!setting?.on || !setting.from || periodKey < setting.from || periodKey > currentKey) return 0;
-  let carried = 0;
-  for (let key = setting.from; key <= periodKey; key = addMonths(key, 1)) carried += leftOf(addMonths(key, -1)) ?? 0;
-  return roundMoney(carried);
+export function carriedInto(
+  periodKey: string, currentKey: string, setting: Settings["carryOver"], leftOf: LeftOf, addedByHand: AddedByHand
+): { amount: number; byHand: boolean } {
+  let amount = 0;
+  let byHand = false;
+  if (!setting?.on || !setting.from || periodKey > currentKey) return { amount, byHand };
+  for (let key = setting.from; key <= periodKey; key = addMonths(key, 1)) {
+    amount = roundMoney(amount + (leftOf(addMonths(key, -1)) ?? 0));
+    byHand = addedByHand(key, amount);
+    if (byHand) amount = 0;
+  }
+  return { amount, byHand };
 }
 
-/** An amount typed in by hand is often rounded, so one this close counts as the same. */
-const BY_HAND_WITHIN = 1;
+/**
+ * An amount typed in by hand is often rounded, so one this close counts as the
+ * same. Closer still for small amounts, or any coffee would match a €4 overspend.
+ */
+const closeTo = (amount: number) => Math.min(1, amount * 0.05);
 
 /**
  * Whether the user already entered last period's amount themselves in this
@@ -34,8 +51,9 @@ const BY_HAND_WITHIN = 1;
  */
 export function enteredByHand(transactions: Transaction[], range: DateRange, left: number): boolean {
   if (left === 0) return false;
+  const amount = Math.abs(left);
   const type = left < 0 ? "expense" : "income";
   return transactions.some((t) =>
-    t.source === "manual" && !t.excluded && t.type === type && inRange(t.date, range) && Math.abs(t.amount - Math.abs(left)) < BY_HAND_WITHIN
+    t.source === "manual" && !t.excluded && t.type === type && inRange(t.date, range) && Math.abs(t.amount - amount) <= closeTo(amount)
   );
 }

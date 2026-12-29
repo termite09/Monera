@@ -29,17 +29,18 @@ export function useCarryOver() {
 
     const lastKey = addMonths(currentKey, -1);
     const lastLeft = leftOf(lastKey);
-    // Already typed in by hand this period: carrying it over too would count it twice.
-    const byHand = lastLeft !== null && enteredByHand(transactions, getPeriodRange(currentKey, paydayOfMonth), lastLeft);
+    const addedByHand = (key: string, amount: number) => enteredByHand(transactions, getPeriodRange(key, paydayOfMonth), amount);
+    const into = (key: string) => carriedInto(key, currentKey, settings.carryOver, leftOf, addedByHand);
     return {
       lastRange: getPeriodRange(lastKey, paydayOfMonth),
       /** What the last pay period left, or null when it isn't fully known. */
       lastLeft,
-      byHand,
-      /** The first period to carry into, if switched on now. */
-      startKey: byHand ? addMonths(currentKey, 1) : currentKey,
+      /** The user already typed the last period's amount into this one, so it isn't carried over too. */
+      byHand: settings.carryOver?.on ? into(currentKey).byHand : lastLeft !== null && addedByHand(currentKey, lastLeft),
+      /** The running period: the first to carry into, if switched on now. */
+      currentKey,
       /** What a period starts with (0 when off). */
-      into: (key: string) => carriedInto(key, currentKey, settings.carryOver, leftOf),
+      into: (key: string) => into(key).amount,
       /** On for this period, but the last one's figures aren't complete, so it added nothing. */
       lastMissing: !!settings.carryOver?.on && !!settings.carryOver.from && settings.carryOver.from <= currentKey && lastLeft === null,
     };

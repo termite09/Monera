@@ -53,15 +53,23 @@ test.describe("carry over", () => {
     await expect(asked(page)).toHaveCount(0);
   });
 
-  test("already added by hand: starts from the next period, so it isn't counted twice", async ({ page, drive }) => {
+  test("already added by hand: not counted twice, and carried once that entry is deleted", async ({ page, drive }) => {
     const byHand = manualTransaction({ id: "m-hand", date: "2026-06-01", description: "From last month", amount: 228, category: "Needs" });
     drive.seed(neverAsked({ manualTransactions: [overspend, byHand] }));
     await page.goto("/dashboard");
-    await expect(asked(page)).toContainText("You've already added that yourself, so this would start from the next pay period.");
+    await expect(asked(page)).toContainText("You've already added that yourself, so it won't be counted again in this one.");
     await asked(page).getByRole("button", { name: "Yes, carry over" }).click();
-    await expect.poll(() => stored(drive)).toEqual({ on: true, from: "2026-07" });
-    await expect(safe(page, "€384.01")).toBeVisible();
+    await expect.poll(() => stored(drive)).toEqual({ on: true, from: "2026-06" });
     await expect(page.getByText(/carried over from/)).toHaveCount(0);
+    await safe(page, "€384.01").click();
+    await expect(page.getByText(/You added the last pay period's amount yourself, so it isn't carried over too\./)).toBeVisible();
+
+    // The entry goes: the same amount is carried instead, and no longer counts as spending.
+    drive.changeAppFile<{ id: string }[]>("manualTransactions", (txs) => txs.filter((t) => t.id !== "m-hand"));
+    await page.reload();
+    await expect(safe(page, "€384.01")).toBeVisible();
+    await expect(page.getByText("Includes −€228.00 carried over from last period.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Spent: €187.99. Show details" })).toBeVisible();
   });
 
   test("waits for the dashboard's tour", async ({ page, drive }) => {

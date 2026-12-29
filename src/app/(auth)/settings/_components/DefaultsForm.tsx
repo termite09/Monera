@@ -12,7 +12,7 @@ import { applyListChange } from "@/lib/utils";
 import type { SettingsChange } from "@/hooks/useSettings";
 import { useCarryOver } from "@/hooks/useCarryOver";
 import { useAppData } from "@/contexts/AppDataContext";
-import { addMonths, getPeriodKey } from "@/lib/periods";
+import { getPeriodKey } from "@/lib/periods";
 import { RecognisingPay } from "./RecognisingPay";
 import { ChevronDown } from "lucide-react";
 import { SaveButton } from "./SaveButton";
@@ -131,8 +131,7 @@ export function DefaultsForm({ settings, updateSettings, onDirtyChange }: {
       savingsVault: withPending(savingsVault, drafts.savingsVault),
     };
     // Periods are named by the month they start in, so a payday changed in the same save counts.
-    const currentKey = getPeriodKey(today, paydayNum);
-    const carryFrom = carry.byHand ? addMonths(currentKey, 1) : currentKey;
+    const carryFrom = getPeriodKey(today, paydayNum);
     let saved: Settings | null = null;
     // What was sent: a field typed into while the save was on its way keeps what was typed.
     const sent = { payday, defaultIncome, split, salary, selfTransfer, savingsVault, repayments, carryOn, drafts };
@@ -233,7 +232,7 @@ export function DefaultsForm({ settings, updateSettings, onDirtyChange }: {
             </label>
             <p id="carry-hint" className="pl-8 sm:pl-7 mt-0.5 text-xs text-muted-foreground max-w-[65ch]">
               Starts each pay period with what was left, or overspent, in the last one.
-              {changed.carryOn && carryOn && carry.byHand && " You've already added the last one's amount yourself, so this starts from the next pay period."}
+              {carryOn && carry.byHand && " You've already added the last one's amount yourself, so it isn't counted again."}
             </p>
           </div>
         </CardContent>
