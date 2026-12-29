@@ -1,8 +1,10 @@
 "use client";
 
+import { useRef } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { addMonths } from "@/lib/periods";
+import { addMonths, getPeriodKey } from "@/lib/periods";
+import { cn } from "@/lib/utils";
 import { getPeriodLabel } from "@/lib/format";
 import { useAppData } from "@/contexts/AppDataContext";
 import { LogoMark } from "@/components/LogoMark";
@@ -35,6 +37,10 @@ type HeaderProps = CommonProps & (
 
 export function Header({ periodKey, onPeriodChange, paydayOfMonth = 1, isLoading = false, navLabel, periodReady = true, showPeriod = true, offLabel = "All pay periods", yearNav }: HeaderProps) {
   const { today } = useAppData();
+  const previousRef = useRef<HTMLButtonElement>(null);
+  const currentKey = getPeriodKey(today, paydayOfMonth);
+  // On another pay period, with the switcher showing: a way straight back.
+  const away = showPeriod && !yearNav && !navLabel && periodReady && !!periodKey && periodKey !== currentKey;
   return (
     <header
       className="sticky top-0 z-20 bg-background/80 backdrop-blur-sm border-b border-border"
@@ -46,10 +52,11 @@ export function Header({ periodKey, onPeriodChange, paydayOfMonth = 1, isLoading
         </div>
       )}
 
-      <div className="max-w-2xl mx-auto px-4 h-14 flex items-center justify-between lg:max-w-none lg:px-6">
+      <div className="max-w-2xl mx-auto px-4 h-14 flex items-center justify-between gap-2 lg:max-w-none lg:px-6">
         <span className="flex items-center gap-1.5 text-base font-semibold text-foreground lg:hidden font-serif">
           <LogoMark size={22} />
-          Monera
+          {/* On phones the name makes room for Today. */}
+          <span className={cn(away && "max-sm:sr-only")}>Monera</span>
         </span>
 
         <div className="flex items-center gap-1 ml-auto lg:ml-0">
@@ -75,10 +82,10 @@ export function Header({ periodKey, onPeriodChange, paydayOfMonth = 1, isLoading
             <span className="px-12 sm:px-10"><span className="inline-block text-sm font-medium text-foreground min-w-35 text-center">{navLabel}</span></span>
           ) : (
             <>
-              <Button variant="ghost" size="icon" onClick={() => periodKey && onPeriodChange?.(addMonths(periodKey, -1))} className="size-11 sm:size-9 text-muted-foreground" aria-label="Previous pay period">
+              <Button ref={previousRef} variant="ghost" size="icon" onClick={() => periodKey && onPeriodChange?.(addMonths(periodKey, -1))} className="size-11 sm:size-9 text-muted-foreground" aria-label="Previous pay period">
                 <ChevronLeft size={16} aria-hidden />
               </Button>
-              <span className="text-sm font-medium text-foreground min-w-35 text-center" aria-live="polite">
+              <span className={cn("text-sm font-medium text-foreground min-w-35 text-center", away && "max-sm:min-w-28 max-sm:text-balance")} aria-live="polite">
                 {!periodReady ? (
                   <span className="inline-block h-4 w-28 align-middle rounded bg-secondary motion-safe:animate-pulse" aria-hidden />
                 ) : (
@@ -88,6 +95,20 @@ export function Header({ periodKey, onPeriodChange, paydayOfMonth = 1, isLoading
               <Button variant="ghost" size="icon" onClick={() => periodKey && onPeriodChange?.(addMonths(periodKey, 1))} className="size-11 sm:size-9 text-muted-foreground" aria-label="Next pay period">
                 <ChevronRight size={16} aria-hidden />
               </Button>
+              {away && (
+                // On the side the arrows aren't anchored to, so they stay put when it comes and goes.
+                <Button
+                  variant="outline"
+                  size="sm"
+                  // It goes away once pressed: focus moves to the arrow beside it. (Unsaved
+                  // edits may ask first; then the question has focus.)
+                  onClick={() => { previousRef.current?.focus(); onPeriodChange?.(currentKey); }}
+                  className="order-first lg:order-last lg:ml-1 h-11 sm:h-9 px-3"
+                  aria-label="Today: go to the current pay period"
+                >
+                  Today
+                </Button>
+              )}
             </>
           )}
         </div>

@@ -70,4 +70,21 @@ test.describe("on a phone", () => {
     await page.getByRole("checkbox", { name: "Select Zara, −€100.00" }).click();
     await expect(page.getByRole("region", { name: "Selected transactions" })).toBeInViewport();
   });
+
+  test("Today fits the period bar on a small phone without moving the arrows", async ({ page, drive }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    // Payday on the 24th: the longest labels, with both years in them.
+    drive.clear(); // replaces the account set up before each test
+    drive.seed(account({ settings: { paydayOfMonth: 24 } }));
+    await page.goto("/dashboard");
+    const next = page.getByRole("button", { name: "Next pay period" });
+    await expect(next).toBeVisible();
+    const right = async () => { const b = (await next.boundingBox())!; return b.x + b.width; };
+    const before = await right();
+    for (let i = 0; i < 5; i++) await page.getByRole("button", { name: "Previous pay period" }).click();
+    await expect(page.getByText("24 Dec 2025 – 23 Jan 2026")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Today: go to the current pay period" })).toBeVisible();
+    expect(await right()).toBe(before);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+  });
 });

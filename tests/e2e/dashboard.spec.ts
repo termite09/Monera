@@ -1,4 +1,4 @@
-import { test, expect } from "./support/fixtures";
+import { test, expect, type Page } from "./support/fixtures";
 import { account, revolutCsv, STATEMENT_CSV } from "./support/data";
 import { TEST_USER } from "./support/session";
 
@@ -362,4 +362,42 @@ test("pay entered in Settings isn't called a guess: it may never be in a stateme
   const income = page.getByRole("dialog", { name: "Income this period" });
   await expect(income).toContainText("PayFrom Settings → Basics€2,000.00");
   await expect(income).not.toContainText(/~|yet|[Ee]xpected/);
+});
+
+test.describe("back to the current pay period", () => {
+  const today = (page: Page) => page.getByRole("button", { name: "Today: go to the current pay period" });
+
+  test("Today shows only on another period, and goes straight back from past or future", async ({ page, drive }) => {
+    drive.seed(account());
+    await page.goto("/dashboard");
+    await expect(page.getByRole("button", { name: /^Safe to spend: / })).toBeVisible();
+    await expect(today(page)).toHaveCount(0);
+    const previous = page.getByRole("button", { name: "Previous pay period" });
+    const before = await previous.boundingBox();
+    for (let i = 0; i < 3; i++) await previous.click();
+    await expect(page.getByText("Past pay period · ended Tuesday 31 March")).toBeVisible();
+    // The arrows don't move, so stepping on doesn't miss.
+    expect(await previous.boundingBox()).toEqual(before);
+    await today(page).click();
+    await expect(page.getByRole("button", { name: /^Safe to spend: / })).toBeVisible();
+    await expect(today(page)).toHaveCount(0);
+    await expect(previous).toBeFocused();
+    await page.getByRole("button", { name: "Next pay period" }).click();
+    await expect(today(page)).toBeVisible();
+  });
+
+  test("works on the other pages, and asks first over unsaved Period edits", async ({ page, drive }) => {
+    drive.seed(account());
+    await page.goto("/transactions");
+    await page.getByRole("button", { name: "Previous pay period" }).click();
+    await expect(page.getByText("May 2026")).toBeVisible();
+    await today(page).click();
+    await expect(page.getByText("June 2026")).toBeVisible();
+
+    await page.goto("/settings?tab=period");
+    await page.getByRole("button", { name: "Previous pay period" }).click();
+    await page.getByLabel(/^Pay this period/).fill("2500");
+    await today(page).click();
+    await expect(page.getByRole("dialog", { name: "Leave without saving?" })).toBeVisible();
+  });
 });

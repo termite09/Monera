@@ -29,7 +29,7 @@ Export a statement from Revolut, drop it in, and see where your pay went — cou
 | | |
 |---|---|
 | **Your data, your Drive** | Everything lives in a `Monera/` folder you own. The `drive.file` permission means Monera can only see files it created. |
-| **Payday-aware budgets** | Periods run payday to payday (e.g. the 24th), not by calendar month. Change pay or the Needs / Wants / Savings split for any single period. Pay that lands up to 5 days early (a weekend, a bank holiday) counts for the period it's for. |
+| **Payday-aware budgets** | Periods run payday to payday (e.g. the 24th), not by calendar month. Step back and forward, and Today takes you straight back. Change pay or the Needs / Wants / Savings split for any single period. Pay that lands up to 5 days early (a weekend, a bank holiday) counts for the period it's for. |
 | **Safe to spend** | What you can still spend before payday: your pay, minus what you've spent, saved and the bills still due. A bar shows where all that's left goes: safe, bills, savings. |
 | **Carry over** | Tick a box on Safe to spend to add the money you really had left, or overspent, since a month you pick: what came in, minus what you spent and saved. A month-by-month list shows what each carried over and saved. Untick it and everything is back to this period. |
 | **Budget circles** | One ring per category. Spent money is a solid arc and bills still to pay are ticks, so a month that's mostly rent-to-come never looks overspent. |
