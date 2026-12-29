@@ -10,6 +10,9 @@ import { useSaveStatus } from "@/hooks/useSaveStatus";
 import type { Settings } from "@/types";
 import { applyListChange } from "@/lib/utils";
 import type { SettingsChange } from "@/hooks/useSettings";
+import { useCarryOver } from "@/hooks/useCarryOver";
+import { useAppData } from "@/contexts/AppDataContext";
+import { addMonths, getPeriodKey } from "@/lib/periods";
 import { RecognisingPay } from "./RecognisingPay";
 import { ChevronDown } from "lucide-react";
 import { SaveButton } from "./SaveButton";
@@ -35,6 +38,7 @@ function baseOf(settings: Settings) {
     selfTransfer: settings.selfTransferKeywords,
     savingsVault: settings.savingsVaultKeywords,
     repayments: settings.repaymentsReduceSpending ?? false,
+    carryOn: settings.carryOver?.on ?? false,
   };
 }
 
@@ -56,6 +60,9 @@ export function DefaultsForm({ settings, updateSettings, onDirtyChange }: {
   const [selfTransfer, setSelfTransfer] = useState(base.selfTransfer);
   const [savingsVault, setSavingsVault] = useState(base.savingsVault);
   const [repayments, setRepayments] = useState(base.repayments);
+  const [carryOn, setCarryOn] = useState(base.carryOn);
+  const { ready, today } = useAppData();
+  const carry = useCarryOver();
   // Keywords typed but not added yet still count: Save adds them.
   const [drafts, setDrafts] = useState({ salary: "", selfTransfer: "", savingsVault: "" });
   const { status, run } = useSaveStatus();
@@ -80,6 +87,7 @@ export function DefaultsForm({ settings, updateSettings, onDirtyChange }: {
     selfTransfer: !sameList(withPending(selfTransfer, drafts.selfTransfer), base.selfTransfer),
     savingsVault: !sameList(withPending(savingsVault, drafts.savingsVault), base.savingsVault),
     repayments: repayments !== base.repayments,
+    carryOn: carryOn !== base.carryOn,
   };
   const dirty = Object.values(changed).some(Boolean);
 
@@ -95,6 +103,7 @@ export function DefaultsForm({ settings, updateSettings, onDirtyChange }: {
     setSelfTransfer(live.selfTransfer);
     setSavingsVault(live.savingsVault);
     setRepayments(live.repayments);
+    setCarryOn(live.carryOn);
   }
   const canSave = dirty && total === 100 && paydayValid && incomeValid && !friendsBlocked;
 
@@ -121,9 +130,12 @@ export function DefaultsForm({ settings, updateSettings, onDirtyChange }: {
       selfTransfer: withPending(selfTransfer, drafts.selfTransfer),
       savingsVault: withPending(savingsVault, drafts.savingsVault),
     };
+    // Periods are named by the month they start in, so a payday changed in the same save counts.
+    const currentKey = getPeriodKey(today, paydayNum);
+    const carryFrom = carry.byHand ? addMonths(currentKey, 1) : currentKey;
     let saved: Settings | null = null;
     // What was sent: a field typed into while the save was on its way keeps what was typed.
-    const sent = { payday, defaultIncome, split, salary, selfTransfer, savingsVault, repayments, drafts };
+    const sent = { payday, defaultIncome, split, salary, selfTransfer, savingsVault, repayments, carryOn, drafts };
     const keepTyped = <T,>(was: T, done: T) => (now: T) => (now === was ? done : now);
     run(() =>
       // Only what was changed here is written, onto Drive's latest copy: a change
@@ -137,6 +149,7 @@ export function DefaultsForm({ settings, updateSettings, onDirtyChange }: {
         selfTransferKeywords: applyListChange(s.selfTransferKeywords, base.selfTransfer, lists.selfTransfer),
         savingsVaultKeywords: applyListChange(s.savingsVaultKeywords, base.savingsVault, lists.savingsVault),
         ...(changed.repayments && { repaymentsReduceSpending: repayments }),
+        ...(changed.carryOn && { carryOver: carryOn ? { on: true, from: carryFrom } : { on: false } }),
       })).then(() => {
         // Show what was saved (it can include changes made elsewhere); nothing is unsaved now.
         const done = baseOf(saved ?? settings);
@@ -148,6 +161,7 @@ export function DefaultsForm({ settings, updateSettings, onDirtyChange }: {
         setDefaultIncome(keepTyped(sent.defaultIncome, done.income));
         setSplit(keepTyped(sent.split, done.split));
         setRepayments(keepTyped(sent.repayments, done.repayments));
+        setCarryOn(keepTyped(sent.carryOn, done.carryOn));
         setBase(done);
       }, (err) => {
         // What was typed stays, so Save can simply be pressed again.
@@ -202,7 +216,26 @@ export function DefaultsForm({ settings, updateSettings, onDirtyChange }: {
             </p>
           </div>
           <Separator />
-          <BudgetSplitFields idPrefix="basics" value={split} onChange={setSplit} showHints />
+          <BudgetSplitFields idPrefix="basics" value={split} onChange={setSplit} showHints pay={parseMoney(defaultIncome) || 0} />
+          <Separator />
+          <div>
+            <label className="flex items-center gap-3 min-h-11 sm:min-h-0 cursor-pointer has-disabled:cursor-not-allowed">
+              <input
+                type="checkbox"
+                checked={carryOn}
+                // Until the statements are in, it can't tell whether the amount was already added by hand.
+                disabled={!ready}
+                aria-describedby="carry-hint"
+                onChange={(e) => setCarryOn(e.target.checked)}
+                className="size-5 sm:size-4 shrink-0 cursor-pointer accent-primary disabled:cursor-not-allowed"
+              />
+              <span className="text-sm font-medium text-foreground">Carry over to the next pay period</span>
+            </label>
+            <p id="carry-hint" className="pl-8 sm:pl-7 mt-0.5 text-xs text-muted-foreground max-w-[65ch]">
+              Starts each pay period with what was left, or overspent, in the last one.
+              {changed.carryOn && carryOn && carry.byHand && " You've already added the last one's amount yourself, so this starts from the next pay period."}
+            </p>
+          </div>
         </CardContent>
       </Card>
 

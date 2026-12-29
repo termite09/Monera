@@ -47,6 +47,12 @@ export function statementCoverage(coverage: StatementCoverage[], currency: strin
   return { from: ranges[0].from, to, gaps };
 }
 
+/** Whether the statements cover every day of a range, first to last, with nothing missing in between. */
+export function coversWhole(range: DateRange, firstImported: string | null, latestImported: string | null, gaps: DateRange[]): boolean {
+  if (firstImported === null || latestImported === null) return false;
+  return firstImported <= range.from && latestImported >= range.to && !gaps.some((g) => g.from <= range.to && g.to >= range.from);
+}
+
 /** What Monera knows about one statement file's dates. */
 export interface FileSpan {
   coverage: StatementCoverage[];

@@ -1,0 +1,84 @@
+import { describe, it, expect } from "vitest";
+import { carriedInto, enteredByHand } from "@/lib/carryOver";
+import { coversWhole } from "@/lib/coverage";
+import { computeSafeToSpend } from "@/lib/safeToSpend";
+import type { Transaction } from "@/types";
+
+const left = (by: Record<string, number | null>) => (key: string) => by[key] ?? null;
+const NOW = "2026-06";
+
+describe("carriedInto", () => {
+  it("brings in what the last period left, or overspent", () => {
+    expect(carriedInto(NOW, NOW, { on: true, from: NOW }, left({ "2026-05": -228 }))).toBe(-228);
+    expect(carriedInto(NOW, NOW, { on: true, from: NOW }, left({ "2026-05": 120.5 }))).toBe(120.5);
+  });
+  it("is nothing when never asked, off, or missing where it starts", () => {
+    const l = left({ "2026-05": -228 });
+    expect(carriedInto(NOW, NOW, undefined, l)).toBe(0);
+    expect(carriedInto(NOW, NOW, { on: false, from: NOW }, l)).toBe(0);
+    expect(carriedInto(NOW, NOW, { on: true }, l)).toBe(0);
+  });
+  it("adds up from period to period, to the cent", () => {
+    const l = left({ "2026-03": -100.1, "2026-04": 30.2, "2026-05": -0.2 });
+    const on = { on: true, from: "2026-04" };
+    expect(carriedInto("2026-04", NOW, on, l)).toBe(-100.1);
+    expect(carriedInto("2026-05", NOW, on, l)).toBe(-69.9);
+    expect(carriedInto(NOW, NOW, on, l)).toBe(-70.1);
+  });
+  it("leaves periods before it was switched on, and ones not started, alone", () => {
+    const l = left({ "2026-03": -50, "2026-04": -50, "2026-05": -50, "2026-06": 900 });
+    expect(carriedInto("2026-05", NOW, { on: true, from: NOW }, l)).toBe(0);
+    expect(carriedInto("2026-07", NOW, { on: true, from: NOW }, l)).toBe(0);
+  });
+  it("passes the amount through a period whose figures aren't complete", () => {
+    expect(carriedInto(NOW, NOW, { on: true, from: "2026-05" }, left({ "2026-04": -80, "2026-05": null }))).toBe(-80);
+  });
+  it("crosses the new year", () => {
+    expect(carriedInto("2027-01", "2027-01", { on: true, from: "2026-12" }, left({ "2026-11": -10, "2026-12": -5 }))).toBe(-15);
+  });
+});
+
+describe("enteredByHand", () => {
+  const range = { from: "2026-06-01", to: "2026-06-30" };
+  const tx = (p: Partial<Transaction>): Transaction => ({
+    id: "m", date: "2026-06-01", description: "Last month", amount: 228, type: "expense", currency: "EUR",
+    category: "Needs", source: "manual", categorySource: "manual", excluded: false, ...p,
+  });
+  it("finds a typed-in entry for the amount, rounded or not", () => {
+    expect(enteredByHand([tx({})], range, -228)).toBe(true);
+    expect(enteredByHand([tx({})], range, -228.4)).toBe(true);
+    expect(enteredByHand([tx({ type: "income", category: "Uncategorized" })], range, 228)).toBe(true);
+  });
+  it("ignores another amount, direction, period or source, and entries left out", () => {
+    expect(enteredByHand([tx({ amount: 200 })], range, -228)).toBe(false);
+    expect(enteredByHand([tx({})], range, 228)).toBe(false);
+    expect(enteredByHand([tx({ date: "2026-05-31" })], range, -228)).toBe(false);
+    expect(enteredByHand([tx({ source: "statement" })], range, -228)).toBe(false);
+    expect(enteredByHand([tx({ excluded: true })], range, -228)).toBe(false);
+    expect(enteredByHand([tx({ amount: 0.5 })], range, 0)).toBe(false);
+  });
+});
+
+describe("coversWhole", () => {
+  const range = { from: "2026-05-01", to: "2026-05-31" };
+  it("needs every day covered, with nothing missing inside", () => {
+    expect(coversWhole(range, "2026-05-01", "2026-05-31", [])).toBe(true);
+    expect(coversWhole(range, "2026-05-02", "2026-06-10", [])).toBe(false);
+    expect(coversWhole(range, "2026-04-01", "2026-05-30", [])).toBe(false);
+    expect(coversWhole(range, null, null, [])).toBe(false);
+    expect(coversWhole(range, "2026-04-01", "2026-06-10", [{ from: "2026-05-31", to: "2026-06-02" }])).toBe(false);
+    expect(coversWhole(range, "2026-04-01", "2026-06-10", [{ from: "2026-06-01", to: "2026-06-02" }])).toBe(true);
+  });
+});
+
+describe("Safe to spend with an amount carried over", () => {
+  const base = {
+    transactions: [], periodKey: NOW, paydayOfMonth: 1, now: new Date(2026, 5, 15),
+    summary: { income: 2000, totalExpenses: 0, needs: 0, wants: 0, savings: 0, remaining: 2000 },
+  };
+  it("takes an overspend off and adds what was left, without changing the income", () => {
+    expect(computeSafeToSpend({ ...base, carriedOver: -228 })).toMatchObject({ safe: 1772, carriedOver: -228, income: 2000 });
+    expect(computeSafeToSpend({ ...base, carriedOver: 120 }).safe).toBe(2120);
+    expect(computeSafeToSpend(base)).toMatchObject({ safe: 2000, carriedOver: 0 });
+  });
+});

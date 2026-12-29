@@ -2,6 +2,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { BUDGET_SPLIT_ROWS } from "@/config/constants";
+import { formatCurrency } from "@/lib/format";
 
 /** Needs / Wants / Savings percentages as typed (strings, so a field can be empty mid-edit). */
 export interface SplitDraft {
@@ -42,14 +43,18 @@ export const splitTotal = (d: SplitDraft) => {
  * it, and an empty field counts as that value. The field itself stays truly
  * empty, so a grey number never looks like one that was typed.
  */
-export function BudgetSplitFields({ idPrefix, value, onChange, showHints = false, fallback }: {
+export function BudgetSplitFields({ idPrefix, value, onChange, showHints = false, fallback, pay = 0 }: {
   idPrefix: string;
   value: SplitDraft;
   onChange: (next: SplitDraft) => void;
   showHints?: boolean;
   fallback?: SplitDraft;
+  /** The pay being split: each share's amount shows under it. 0 when there's none to go by. */
+  pay?: number;
 }) {
-  const total = splitTotal(withFallback(value, fallback));
+  const inEffect = withFallback(value, fallback);
+  const total = splitTotal(inEffect);
+  const shares = fromSplitDraft(inEffect);
   return (
     <>
       {/* Side by side: three short numbers read as one split, and the form stays short on a phone. */}
@@ -65,9 +70,14 @@ export function BudgetSplitFields({ idPrefix, value, onChange, showHints = false
               value={value[key]}
               onChange={(e) => onChange({ ...value, [key]: e.target.value })}
               placeholder={fallback ? undefined : placeholder}
-              aria-describedby={fallback ? `${idPrefix}-${key}-basics` : showHints ? `${idPrefix}-split-hints` : undefined}
+              aria-describedby={[pay > 0 && `${idPrefix}-${key}-amount`, fallback ? `${idPrefix}-${key}-basics` : showHints && `${idPrefix}-split-hints`].filter(Boolean).join(" ") || undefined}
               className="h-11 sm:h-10"
             />
+            {pay > 0 && (
+              <p id={`${idPrefix}-${key}-amount`} className="text-xs sm:text-sm font-mono tabular-nums text-foreground wrap-anywhere">
+                {formatCurrency((pay * shares[key]) / 100)}
+              </p>
+            )}
             {fallback && (
               <p id={`${idPrefix}-${key}-basics`} className="text-xs text-muted-foreground">
                 Basics: <span className="font-mono tabular-nums">{fallback[key]}%</span>
@@ -85,6 +95,7 @@ export function BudgetSplitFields({ idPrefix, value, onChange, showHints = false
       )}
       <p className="text-xs text-muted-foreground max-w-[65ch]" aria-live="polite">
         Adds up to <span className={cn("font-mono tabular-nums font-medium", total !== 100 ? "text-destructive" : "text-foreground")}>{total}%</span>
+        {total === 100 && pay > 0 && <> of <span className="font-mono tabular-nums">{formatCurrency(pay)}</span> pay</>}
         {total !== 100 && <span className="text-destructive">. It needs to be 100%.</span>}
       </p>
     </>

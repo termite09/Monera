@@ -135,7 +135,7 @@ test.describe("settings", () => {
   test("period: the split shows Basics' values as hints until changed", async ({ page }) => {
     await open(page, "?tab=period");
     await expect(field(page, /^Needs %/)).toHaveValue("");
-    await expect(field(page, /^Needs %/)).toHaveAccessibleDescription("Basics: 50%");
+    await expect(field(page, /^Needs %/)).toHaveAccessibleDescription("€1,000.00 Basics: 50%");
     await expect(page.getByText("Adds up to 100%").filter({ visible: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
   });
@@ -410,7 +410,7 @@ test.describe("settings", () => {
     await expect(page.getByText("Unsaved changes")).toBeHidden();
     // Period has no split of its own, so it shows Basics' as hints.
     await expect(field(page, /^Savings %/).last()).toHaveValue("");
-    await expect(field(page, /^Savings %/).last()).toHaveAccessibleDescription("Basics: 30%");
+    await expect(field(page, /^Savings %/).last()).toHaveAccessibleDescription("€600.00 Basics: 30%");
     // Nothing unsaved, so leaving doesn't ask.
     await page.getByRole("complementary").getByRole("link", { name: "Dashboard" }).click();
     await expect(page).toHaveURL(/\/dashboard$/);

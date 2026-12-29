@@ -139,7 +139,7 @@ export function PeriodForm({ periodKey, settings, updateSettings, onDirtyChange 
             </p>
           </div>
           <Separator />
-          <BudgetSplitFields idPrefix="period" value={split} onChange={setSplit} fallback={basicsSplit} />
+          <BudgetSplitFields idPrefix="period" value={split} onChange={setSplit} fallback={basicsSplit} pay={parseMoney(income) || settings.defaultIncome || 0} />
         </CardContent>
       </Card>
 

@@ -27,7 +27,8 @@ export function markOnboardedThisSession() {
   try { sessionStorage.setItem(ONBOARDED_SESSION_KEY, "1"); } catch { /* storage blocked — tours just show */ }
 }
 
-function onboardedThisSession(): boolean {
+/** Whether setup finished during this browser session. */
+export function onboardedThisSession(): boolean {
   try { return sessionStorage.getItem(ONBOARDED_SESSION_KEY) === "1"; } catch { return false; }
 }
 

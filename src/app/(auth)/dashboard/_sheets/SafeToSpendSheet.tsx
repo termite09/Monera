@@ -9,9 +9,11 @@ interface Props {
   spend: { amount: number; forSavings: number };
   /** The pay isn't in a statement yet: income is what the user said to expect. */
   incomeEstimated?: boolean;
+  /** Carrying over is on, but the last pay period's figures aren't complete, so it added nothing. */
+  carryMissing?: boolean;
 }
 
-export function SafeToSpendSheet({ safeInfo, spend, incomeEstimated = false }: Props) {
+export function SafeToSpendSheet({ safeInfo, spend, incomeEstimated = false, carryMissing = false }: Props) {
   return (
     <>
       <SheetHeader className="shrink-0 mb-0.5">
@@ -23,6 +25,12 @@ export function SafeToSpendSheet({ safeInfo, spend, incomeEstimated = false }: P
             <span className="text-muted-foreground">Income</span>
             <span className="text-foreground">{incomeEstimated && <Approx />}{formatCurrency(safeInfo.income)}</span>
           </div>
+          {safeInfo.carriedOver !== 0 && (
+            <div className="flex items-center justify-between">
+              <span className="text-muted-foreground">Carried over</span>
+              <span className="text-foreground">{safeInfo.carriedOver < 0 ? "−" : "+"} {formatCurrency(Math.abs(safeInfo.carriedOver))}</span>
+            </div>
+          )}
           <div className="flex items-center justify-between">
             <span className="text-muted-foreground">Spent so far</span>
             <span className="text-foreground">− {formatCurrency(safeInfo.spentSoFar)}</span>
@@ -76,8 +84,13 @@ export function SafeToSpendSheet({ safeInfo, spend, incomeEstimated = false }: P
         )}
 
         <p className="text-xs text-muted-foreground">
-          Your pay, minus your spending so far, what you&apos;ve saved, the bills still to come before payday, and what&apos;s still to save.
+          Your pay{safeInfo.carriedOver > 0 ? " and what the last pay period left" : ""}, minus {safeInfo.carriedOver < 0 ? "what the last pay period overspent, " : ""}your spending so far, what you&apos;ve saved, the bills still to come before payday, and what&apos;s still to save.
         </p>
+        {carryMissing && (
+          <p className="text-xs text-muted-foreground">
+            The last pay period isn&apos;t carried over, because its statement or pay is missing.
+          </p>
+        )}
       </div>
     </>
   );

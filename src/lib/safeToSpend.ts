@@ -55,6 +55,8 @@ export interface SafeToSpend {
   /** Why the number isn't shown, when applicable is false. */
   reason?: "not-current-period" | "no-income";
   income: number;
+  /** Brought in from the last pay period: below zero when it was overspent. 0 when carrying over is off. */
+  carriedOver: number;
   /** Net incurred spend (Needs + Wants + Uncategorized), date ≤ today. */
   spentSoFar: number;
   /** Net incurred Savings-category outflows, date ≤ today. */
@@ -89,6 +91,7 @@ const notApplicable = (reason: SafeToSpend["reason"], income = 0, bills: Pick<Sa
   applicable: false,
   reason,
   income,
+  carriedOver: 0,
   spentSoFar: 0,
   savedSoFar: 0,
   ...bills,
@@ -108,6 +111,8 @@ export interface SafeToSpendInput {
   expectedCharges?: ExpectedCharge[];
   /** False when no pay is entered or confirmed: the income is only a guess, so nothing is worked out from it. */
   payKnown?: boolean;
+  /** What the last pay period left, or overspent (below zero), when carrying over is on. */
+  carriedOver?: number;
 }
 
 /**
@@ -159,7 +164,7 @@ export function billsStillToCome(transactions: Transaction[], subscriptions: Sub
  * Forward-looking "what you can still spend before payday" for the CURRENT
  * period:
  *
- *   safe = income − spent so far − saved so far − payments still due
+ *   safe = income + carried over − spent so far − saved so far − payments still due
  *
  * Only meaningful for the period containing `now`; other periods (and accounts
  * with no income configured/detected) return applicable:false so the UI can
@@ -167,7 +172,7 @@ export function billsStillToCome(transactions: Transaction[], subscriptions: Sub
  * With no income, the bills still due are returned anyway, so they're still listed.
  */
 export function computeSafeToSpend({
-  transactions, periodKey, paydayOfMonth, summary, now, expectedCharges = [], payKnown = true,
+  transactions, periodKey, paydayOfMonth, summary, now, expectedCharges = [], payKnown = true, carriedOver = 0,
 }: SafeToSpendInput): SafeToSpend {
   const { start, end } = getPeriodBounds(periodKey, paydayOfMonth);
   if (now < start || now > end) return notApplicable("not-current-period");
@@ -186,10 +191,11 @@ export function computeSafeToSpend({
   return {
     applicable: true,
     income: summary.income,
+    carriedOver,
     spentSoFar,
     savedSoFar,
     ...bills,
-    safe: roundMoney(summary.income - spentSoFar - savedSoFar - bills.billsDue),
+    safe: roundMoney(summary.income + carriedOver - spentSoFar - savedSoFar - bills.billsDue),
     daysLeft: daysToPayday(periodKey, paydayOfMonth, now),
   };
 }

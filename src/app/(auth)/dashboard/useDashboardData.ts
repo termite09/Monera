@@ -11,7 +11,7 @@ import { regularCharges } from "@/lib/weekday";
 import { billsByCategory, cardFigures, hasNoStatement, partialCoverage, spendable, stillToSave } from "./figures";
 
 /** Everything the dashboard shows for one pay period, derived from the app's data. */
-export function useDashboardData({ transactions, bills, coverage, facts, settings, periodKey, today }: {
+export function useDashboardData({ transactions, bills, coverage, facts, settings, periodKey, today, carriedOver = 0 }: {
   transactions: Transaction[];
   /** From the app data: the bills between two dates. */
   bills: (from: string, to: string) => Transaction[];
@@ -23,6 +23,8 @@ export function useDashboardData({ transactions, bills, coverage, facts, setting
   periodKey: string;
   /** "YYYY-MM-DD" */
   today: string;
+  /** What this period starts with from the last one (0 when carrying over is off). */
+  carriedOver?: number;
 }) {
   const { paydayOfMonth } = settings;
   const range = useMemo(() => getPeriodRange(periodKey, paydayOfMonth), [periodKey, paydayOfMonth]);
@@ -70,9 +72,10 @@ export function useDashboardData({ transactions, bills, coverage, facts, setting
       summary: budget.summary,
       now,
       payKnown: budget.payKnown,
+      carriedOver,
       expectedCharges: expectedSubscriptionCharges(subscriptions, now, range.to),
     });
-  }, [subscriptions, allTxs, periodKey, paydayOfMonth, budget, today, range.to]);
+  }, [subscriptions, allTxs, periodKey, paydayOfMonth, budget, today, range.to, carriedOver]);
 
   // The period's transactions for the drill-down sheets, newest first.
   const { expenses, income, savings } = useMemo(() => {
@@ -120,6 +123,7 @@ export function useDashboardData({ transactions, bills, coverage, facts, setting
     chartTxs,
     chartLeaveOut,
     budget,
+    carriedOver,
     safeInfo,
     periodExpenseTxs: expenses,
     periodIncomeTxs: income,

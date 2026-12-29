@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useCallback } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { PageShell } from "@/components/layout/PageShell";
 import { ErrorState } from "@/components/layout/ErrorState";
@@ -18,6 +19,8 @@ import { payKeywordFor } from "@/lib/earlyPay";
 import { parseDateStr, toDateStr } from "@/lib/periods";
 import { formatCurrency, formatLongDate, formatShortDate, plural } from "@/lib/format";
 import { addOnce, cn, roundMoney } from "@/lib/utils";
+import { useCarryOver } from "@/hooks/useCarryOver";
+import { CarryOverPrompt } from "./_components/CarryOverPrompt";
 import { useDashboardData } from "./useDashboardData";
 import { DrillDown, type SheetKind } from "./_sheets/DrillDown";
 import { heroCard, heroNote } from "./_components/heroCard";
@@ -53,9 +56,10 @@ export default function DashboardPage() {
   // figures and dates: show the loading state instead.
   const isLoading = dataLoading || !settingsLoaded;
   const { paydayOfMonth } = settings;
-  const dash = useDashboardData({ transactions, bills, coverage, facts, settings, periodKey, today });
+  const carry = useCarryOver();
+  const dash = useDashboardData({ transactions, bills, coverage, facts, settings, periodKey, today, carriedOver: carry.into(periodKey) });
   const { range, budget, safeInfo, latestImported, periodGaps, timing, noStatement, partial, upcoming, dueBy, toSave, spend, figures, payday } = dash;
-  const { summary, budgetAllocations, uncategorizedExpense, unconfirmedSalaryTx } = budget;
+  const { summary, budgetAllocations, budgetRule: split, uncategorizedExpense, unconfirmedSalaryTx } = budget;
 
   const [sheet, setSheet] = useState<SheetKind | null>(null);
   const [expandedCat, setExpandedCat] = useState<"Needs" | "Wants" | null>(null);
@@ -121,7 +125,7 @@ export default function DashboardPage() {
   const payUnknown = safeInfo.reason === "no-income";
 
   const hero = heroCard({
-    safeInfo, summary, timing, paydayLabel, note, spend, toSave,
+    safeInfo, summary, timing, paydayLabel, note, spend, toSave, carriedOver: dash.carriedOver,
     billsTotal: roundMoney(upcoming.reduce((s, b) => s + b.amount, 0)),
     onSafe: () => setSheet("safe"),
     onLeft: () => setSheet("remaining"),
@@ -257,10 +261,20 @@ export default function DashboardPage() {
 
         {/* Budget progress */}
         <Card>
-          <CardHeader className="pb-1 pt-4 px-4 md:px-6">
+          <CardHeader className="pb-1 pt-4 px-4 md:px-6 flex-row flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
             <CardTitle className="text-lg font-semibold text-foreground">
               <h2>Budget progress</h2>
             </CardTitle>
+            {/* The split behind the circles, and the way to change it for the period on screen. */}
+            {!isLoading && (
+              <p className="text-sm text-muted-foreground">
+                <span className="font-mono tabular-nums" aria-hidden>{split.needs} / {split.wants} / {split.savings}</span>
+                <span className="sr-only">Split: Needs {split.needs}%, Wants {split.wants}%, Savings {split.savings}%</span>
+                {settings.monthlyBudgets[periodKey]?.budgetRule && " this period only"}
+                {" · "}
+                <Link href="/settings?tab=period" aria-label="Change this pay period's split" className="tap-area text-primary underline underline-offset-2">Change</Link>
+              </p>
+            )}
           </CardHeader>
           <CardContent className="px-4 pb-5 md:px-6">
             {isLoading ? (
@@ -336,6 +350,7 @@ export default function DashboardPage() {
         sheet={sheet}
         onClose={closeSheet}
         dash={dash}
+        carryMissing={carry.lastMissing}
         configuredIncome={settings.monthlyBudgets[periodKey]?.income ?? 0}
         dayPick={dayPick}
         expandedCat={expandedCat}
@@ -344,6 +359,10 @@ export default function DashboardPage() {
       />
 
       <AppTour pageKey="dashboard" slides={DASHBOARD_SLIDES} />
+      {/* Only over figures it would change, and never on top of "Is this your pay?". */}
+      {!isLoading && !txError && timing === "current" && !noStatement && safeInfo.applicable && !unconfirmedSalaryTx && (
+        <CarryOverPrompt carry={carry} />
+      )}
     </PageShell>
   );
 }

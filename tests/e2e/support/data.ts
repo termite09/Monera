@@ -58,6 +58,8 @@ export const SETTINGS: Settings = {
   hiddenMerchants: [],
   recurringNudgeDismissed: false,
   settingsVersion: 2,
+  // Already asked, so its question doesn't cover the screens under test.
+  carryOver: { on: false },
 };
 
 export const RULES = { v: 1, customized: true, rules: [{ keyword: "lidl", category: "Needs" }] };

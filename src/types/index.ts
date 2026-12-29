@@ -105,6 +105,11 @@ export interface Settings {
    * matches it. Wins over a goal's names, as a category override wins over rules.
    */
   goalLinks?: Record<string, string>;
+  /**
+   * Starting each pay period with what was left, or overspent, in the last one.
+   * Missing: not asked yet. `from` is the first pay period that gets an amount.
+   */
+  carryOver?: { on: boolean; from?: string };
   /** Schema version — incremented when new default fields are added. */
   settingsVersion?: number;
 }

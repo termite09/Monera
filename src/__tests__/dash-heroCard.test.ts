@@ -9,10 +9,10 @@ import type { PeriodSummary } from "@/types";
 const text = (n: ReactNode) => (n == null ? null : renderToStaticMarkup(n as ReactElement).replace(/<[^>]+>/g, "").replace(/&#x27;/g, "'"));
 const summary = (remaining: number, p: Partial<PeriodSummary> = {}): PeriodSummary => ({ income: 2100, totalExpenses: 0, needs: 0, wants: 0, savings: 0, remaining, ...p });
 const safeInfo = (p: Partial<SafeToSpend>): SafeToSpend => ({
-  applicable: true, income: 2100, spentSoFar: 0, savedSoFar: 0, billsDue: 0, billItems: [], safe: 0, daysLeft: 9, ...p,
+  applicable: true, income: 2100, carriedOver: 0, spentSoFar: 0, savedSoFar: 0, billsDue: 0, billItems: [], safe: 0, daysLeft: 9, ...p,
 });
 const noop = () => {};
-type Extra = { timing?: "current" | "past" | "future"; remaining?: number; toSave?: number; billsTotal?: number; summary?: Partial<PeriodSummary> };
+type Extra = { timing?: "current" | "past" | "future"; remaining?: number; toSave?: number; billsTotal?: number; carriedOver?: number; summary?: Partial<PeriodSummary> };
 const hero = (s: Partial<SafeToSpend>, extra: Extra = {}) => {
   const info = safeInfo(s);
   const toSave = extra.toSave ?? 0;
@@ -20,7 +20,7 @@ const hero = (s: Partial<SafeToSpend>, extra: Extra = {}) => {
   const base = info.applicable ? info.safe : 2100 - (extra.billsTotal ?? 0);
   return heroCard({
     safeInfo: info, summary: summary(extra.remaining ?? 0, extra.summary), timing: extra.timing ?? "current", paydayLabel: "Wednesday 24 June", note: null,
-    spend: spendable(base, toSave), toSave, billsTotal: extra.billsTotal, onSafe: noop, onLeft: noop,
+    spend: spendable(base, toSave), toSave, billsTotal: extra.billsTotal, carriedOver: extra.carriedOver, onSafe: noop, onLeft: noop,
   });
 };
 
@@ -114,5 +114,25 @@ describe("heroNote", () => {
   it("says nothing for an upcoming period or with no statement", () => {
     expect(heroNote({ timing: "future", range: JUNE, latestImported: "2026-06-14", partial: null, stale: false })).toBeNull();
     expect(heroNote({ timing: "current", range: JUNE, latestImported: null, partial: null, stale: false })).toBeNull();
+  });
+});
+
+describe("heroCard with an amount carried over", () => {
+  it("says on its own line what's included", () => {
+    expect(text(hero({ safe: 900 }, { carriedOver: -228 }).note)).toBe("Includes −€228.00 carried over from last period.");
+    expect(text(hero({ safe: 900 }, { carriedOver: 120 }).note)).toBe("Includes €120.00 carried over from last period.");
+    expect(hero({ safe: 900 }).note).toBeNull();
+  });
+  it("blames the last period only when it alone puts this one below zero", () => {
+    expect(text(hero({ safe: -100 }, { carriedOver: -228 }).sentence)).toBe("Last pay period's overspend takes you €100.00 past your pay before payday on Wednesday 24 June.");
+    expect(text(hero({ safe: -300 }, { carriedOver: -228 }).sentence)).toBe("You've spent €300.00 more than is safe before payday on Wednesday 24 June.");
+  });
+  it("counts it in what a past period left", () => {
+    const past = (remaining: number, carriedOver: number) => hero({ applicable: false, reason: "not-current-period" }, { timing: "past", remaining, carriedOver });
+    expect(past(100, -228)).toMatchObject({ amount: -128, negative: true });
+    expect(text(past(100, -228).sentence)).toBe("The last pay period's overspend was more than this one had left.");
+    expect(past(-50, 80)).toMatchObject({ amount: 30, negative: false });
+    expect(text(past(-50, 80).sentence)).toBe("What was carried over covered the €50.00 you went over.");
+    expect(text(past(-50, -20).sentence)).toBe("You spent €50.00 more than came in.");
   });
 });
