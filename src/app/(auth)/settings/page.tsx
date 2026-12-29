@@ -2,10 +2,9 @@
 
 import { useState, useCallback } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { LogOut, ExternalLink } from "lucide-react";
+import { LogOut } from "lucide-react";
 import { PageShell } from "@/components/layout/PageShell";
 import { Header } from "@/components/layout/Header";
-import { DISCUSSIONS_URL } from "@/config/constants";
 import { ErrorState } from "@/components/layout/ErrorState";
 import { useAppData } from "@/contexts/AppDataContext";
 import { signOutAndClear } from "@/lib/session";
@@ -18,7 +17,8 @@ import { sayNotSaved } from "./_components/saveFailed";
 import { RulesForm } from "./_components/RulesForm";
 import { AppTour } from "@/components/onboarding/AppTour";
 import { SettingsSkeleton } from "./_components/SettingsSkeleton";
-import { AppearanceSection } from "./_components/AppearanceSection";
+import { AppTab } from "./_components/AppTab";
+import { StatementWords } from "./_components/StatementWords";
 import { AccountBadge } from "@/components/layout/AccountBadge";
 
 const SETTINGS_SLIDES = [
@@ -36,19 +36,20 @@ const SETTINGS_SLIDES = [
   },
 ];
 
-type SettingsTab = "basics" | "period" | "bills" | "rules";
+type SettingsTab = "basics" | "period" | "bills" | "rules" | "app";
 
 const SETTINGS_TABS: { value: SettingsTab; label: string }[] = [
   { value: "basics", label: "Basics" },
   { value: "period", label: "Period" },
   { value: "bills", label: "Bills" },
   { value: "rules", label: "Rules" },
+  { value: "app", label: "App" },
 ];
 
 /** The tab named in the URL. Older links used "setup", "monthly" and "sources". */
 function tabFromParam(param: string | null): SettingsTab {
   if (param === "period" || param === "monthly") return "period";
-  if (param === "bills" || param === "rules") return param;
+  if (param === "bills" || param === "rules" || param === "app") return param;
   return "basics";
 }
 
@@ -73,7 +74,7 @@ export default function SettingsPage() {
     window.history.replaceState({ ...window.history.state }, "", `/settings?tab=${t}`);
   }, []);
   // Unsaved edits on any tab make leaving ask first: Basics and Period before
-  // Save, and in Bills and Rules a half-typed bill or rule word.
+  // Save, and in Bills and Rules a half-typed bill or word.
   const [basicsDirty, setBasicsDirty] = useState(false);
   const [periodDirty, setPeriodDirty] = useState(false);
   // New Period edits replace the "period changed" note: it's about the old ones.
@@ -83,9 +84,10 @@ export default function SettingsPage() {
   }, []);
   const [billsDirty, setBillsDirty] = useState(false);
   const [rulesDirty, setRulesDirty] = useState(false);
+  const [wordsDirty, setWordsDirty] = useState(false);
 
   // Leaving asks first with any unsaved edit (links are caught by LeaveGuard itself).
-  const dirty = basicsDirty || periodDirty || billsDirty || rulesDirty;
+  const dirty = basicsDirty || periodDirty || billsDirty || rulesDirty || wordsDirty;
   const [pendingLeave, setPendingLeave] = useState<(() => void) | null>(null);
   const askFirst = (action: () => void, losesEdits = dirty) => (losesEdits ? setPendingLeave(() => action) : action());
 
@@ -125,7 +127,7 @@ export default function SettingsPage() {
         paydayOfMonth={paydayOfMonth}
         isLoading={isLoading || !settingsLoaded}
         showPeriod={tab === "period" && settingsLoaded}
-        offLabel={settingsLoaded ? "All pay periods" : null}
+        offLabel={settingsLoaded && tab !== "app" ? "All pay periods" : null}
       />
 
       <div className="p-4 max-w-2xl mx-auto flex flex-col gap-6 pt-5 md:max-w-[680px] md:mx-0 md:px-6 min-[100rem]:mx-auto">
@@ -152,7 +154,7 @@ export default function SettingsPage() {
           onChange={setTab}
           label="Settings sections"
           idPrefix="settings"
-          className="grid grid-cols-4 gap-1 p-1 rounded-lg bg-secondary"
+          className="grid grid-cols-5 gap-1 p-1 rounded-lg bg-secondary"
           itemClassName="h-11 sm:h-10 rounded-md text-sm"
         />
 
@@ -186,67 +188,19 @@ export default function SettingsPage() {
             {rulesLoaded
               ? <RulesForm rules={rules} updateRules={updateRules} onDirtyChange={setRulesDirty} />
               : <SettingsSkeleton title="Rules" variant="list" />}
+            {/* The other words Monera looks for, under the ones for categories. */}
+            {settingsLoaded && rulesLoaded && (
+              <div className="mt-8"><StatementWords settings={settings} updateSettings={updateSettings} onDirtyChange={setWordsDirty} /></div>
+            )}
+          </div>
+
+          <div hidden={tab !== "app"}>
+            <AppTab folderId={structure?.rootId} onReplayGuide={() => askFirst(replayGuide)} />
           </div>
         </TabPanel>
 
         <AppTour pageKey="settings" slides={SETTINGS_SLIDES} />
         <LeaveGuard dirty={dirty} pendingAction={pendingLeave} onSettle={() => setPendingLeave(null)} />
-
-        {/* Account things, once, under Basics: not repeated at the foot of every tab. */}
-        {tab === "basics" && (
-          <>
-        <AppearanceSection />
-
-        {/* Your data — make the privacy claim checkable from inside the app */}
-        {structure?.rootId && (
-          <section aria-labelledby="your-data" className="pt-4 border-t border-border">
-            <h2 id="your-data" className="text-sm font-semibold text-foreground">Your data</h2>
-            <p className="text-sm text-muted-foreground mt-1 max-w-[60ch]">
-              Everything Monera saves lives in one folder in your Google Drive. Nothing is stored anywhere else. Delete the folder at any time to remove all of it.
-            </p>
-            <a
-              href={`https://drive.google.com/drive/folders/${structure.rootId}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="tap-area inline-flex items-center gap-1.5 mt-2 text-sm text-primary underline underline-offset-2"
-            >
-              Open my Monera folder in Drive
-              <ExternalLink size={13} aria-hidden />
-            </a>
-          </section>
-        )}
-
-        {/* Feedback — public, so it says to leave figures out */}
-        <section aria-labelledby="feedback" className="pt-4 border-t border-border">
-          <h2 id="feedback" className="text-sm font-semibold text-foreground">Something wrong or missing?</h2>
-          <p className="text-sm text-muted-foreground mt-1 max-w-[60ch]">
-            Tell us on GitHub: ideas, a bank you&apos;d like added, or a number that looks off. It&apos;s public, so leave out your own figures.
-          </p>
-          <a
-            href={DISCUSSIONS_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="tap-area inline-flex items-center gap-1.5 mt-2 text-sm text-primary underline underline-offset-2"
-          >
-            Share feedback
-            <ExternalLink size={13} aria-hidden />
-          </a>
-        </section>
-
-        {/* Replay guide: the same heading, line and link as the two above. */}
-        <section aria-labelledby="app-guide" className="pt-4 border-t border-border">
-          <h2 id="app-guide" className="text-sm font-semibold text-foreground">App guide</h2>
-          <p className="text-sm text-muted-foreground mt-1 max-w-[60ch]">Shows the short tour again, starting on the dashboard.</p>
-          <button
-            onClick={() => askFirst(replayGuide)}
-            type="button"
-            className="tap-area inline-flex items-center gap-1.5 mt-2 text-sm text-primary underline underline-offset-2"
-          >
-            Replay app guide
-          </button>
-        </section>
-          </>
-        )}
       </div>
     </PageShell>
   );

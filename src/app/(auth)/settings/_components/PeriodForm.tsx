@@ -3,8 +3,6 @@
 import { useEffect, useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Separator } from "@/components/ui/separator";
 import { getPeriodKey } from "@/lib/periods";
 import { useAppData } from "@/contexts/AppDataContext";
 import { notifySaved, notifyUndo } from "@/lib/notify";
@@ -12,6 +10,7 @@ import { formatCurrency, getPeriodLabel, getDisplayCurrency } from "@/lib/format
 import { useSaveStatus } from "@/hooks/useSaveStatus";
 import type { Settings } from "@/types";
 import type { SettingsChange } from "@/hooks/useSettings";
+import { Field } from "./Field";
 import { SaveButton } from "./SaveButton";
 import { sayNotSaved } from "./saveFailed";
 import { BudgetSplitFields, fromSplitDraft, splitEmpty, splitTotal, toSplitDraft, withFallback } from "./BudgetSplitFields";
@@ -119,26 +118,24 @@ export function PeriodForm({ periodKey, settings, updateSettings, onDirtyChange 
         </p>
       </div>
 
-      {/* Pay and split in one card, laid out like Basics. */}
-      <Card>
-        <CardContent className="px-4 py-4 flex flex-col gap-4">
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="period-income">Pay this period ({getDisplayCurrency().trim()})</Label>
+      {/* Laid out like Basics. */}
+      <Card className="overflow-hidden">
+        <CardContent className="p-0">
+          <Field id="period-income" label="Pay this period" detail={getDisplayCurrency().trim()} error={!incomeValid}
+            // The usual amount is said here, not as a grey value in the field that looks typed.
+            note={!incomeValid ? MONEY_ERROR : settings.defaultIncome ? `Basics: ${formatCurrency(settings.defaultIncome)}` : null}>
             <Input
               id="period-income" type="text" inputMode="decimal" autoComplete="off" value={income} onChange={(e) => setIncome(e.target.value)}
-              // Left truly empty when Basics has a pay: the usual amount is in the line below, not a grey value that looks typed.
-              placeholder={settings.defaultIncome ? undefined : "e.g. 2200.00"}
+              placeholder={settings.defaultIncome ? undefined : "2200.00"}
               aria-invalid={!incomeValid}
-              aria-describedby="period-income-hint"
-              className="h-11 sm:h-10 max-w-48 font-mono tabular-nums"
+              aria-describedby="period-income-note"
+              className="h-11 sm:h-10 w-32 text-right font-mono tabular-nums"
             />
-            <p id="period-income-hint" className={incomeValid ? "text-xs text-muted-foreground max-w-[65ch]" : "text-xs text-destructive"}>
-              {!incomeValid ? MONEY_ERROR : settings.defaultIncome
-                ? `Leave empty to use your usual ${formatCurrency(settings.defaultIncome)}. Your statement's real pay replaces it.`
-                : "What you expect to be paid. Your statement's real pay replaces it."}
-            </p>
-          </div>
-          <Separator />
+          </Field>
+        </CardContent>
+      </Card>
+      <Card className="overflow-hidden">
+        <CardContent className="p-0">
           <BudgetSplitFields idPrefix="period" value={split} onChange={setSplit} fallback={basicsSplit} pay={parseMoney(income) || settings.defaultIncome || 0} />
         </CardContent>
       </Card>

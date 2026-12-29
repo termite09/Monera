@@ -2,6 +2,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { BUDGET_SPLIT_ROWS } from "@/config/constants";
+import { getCategorySwatchClass } from "@/lib/categories";
 import { formatCurrency } from "@/lib/format";
 
 /** Needs / Wants / Savings percentages as typed (strings, so a field can be empty mid-edit). */
@@ -38,66 +39,70 @@ export const splitTotal = (d: SplitDraft) => {
 };
 
 /**
- * The three percentage fields and their running total. With a `fallback`
- * (Period, with Basics' split), each field says Basics' value in a line under
- * it, and an empty field counts as that value. The field itself stays truly
+ * The three shares, one to a line: what each is for, its amount, its
+ * percentage. The total is only mentioned when it isn't 100%. With a `fallback`
+ * (Period, with Basics' split), each line says Basics' value instead of what
+ * it's for, and an empty field counts as that value; the field stays truly
  * empty, so a grey number never looks like one that was typed.
  */
-export function BudgetSplitFields({ idPrefix, value, onChange, showHints = false, fallback, pay = 0 }: {
+export function BudgetSplitFields({ idPrefix, value, onChange, fallback, pay = 0 }: {
   idPrefix: string;
   value: SplitDraft;
   onChange: (next: SplitDraft) => void;
-  showHints?: boolean;
   fallback?: SplitDraft;
-  /** The pay being split: each share's amount shows under it. 0 when there's none to go by. */
+  /** The pay being split: each share's amount shows beside it. 0 when there's none to go by. */
   pay?: number;
 }) {
   const inEffect = withFallback(value, fallback);
   const total = splitTotal(inEffect);
   const shares = fromSplitDraft(inEffect);
   return (
-    <>
-      {/* Side by side: three short numbers read as one split, and the form stays short on a phone. */}
-      <div className="grid grid-cols-3 gap-3 max-w-sm">
-        {BUDGET_SPLIT_ROWS.map(({ key, label, placeholder }) => (
-          <div key={key} className="flex flex-col gap-1.5">
-            <Label htmlFor={`${idPrefix}-${key}`}>{label} %</Label>
-            <Input
-              id={`${idPrefix}-${key}`}
-              type="number"
-              inputMode="decimal"
-              min={0}
-              value={value[key]}
-              onChange={(e) => onChange({ ...value, [key]: e.target.value })}
-              placeholder={fallback ? undefined : placeholder}
-              aria-describedby={[pay > 0 && `${idPrefix}-${key}-amount`, fallback ? `${idPrefix}-${key}-basics` : showHints && `${idPrefix}-split-hints`].filter(Boolean).join(" ") || undefined}
-              className="h-11 sm:h-10"
-            />
-            {pay > 0 && (
-              <p id={`${idPrefix}-${key}-amount`} className="text-xs sm:text-sm font-mono tabular-nums text-foreground wrap-anywhere">
-                {formatCurrency((pay * shares[key]) / 100)}
-              </p>
-            )}
-            {fallback && (
-              <p id={`${idPrefix}-${key}-basics`} className="text-xs text-muted-foreground">
-                Basics: <span className="font-mono tabular-nums">{fallback[key]}%</span>
-              </p>
-            )}
-          </div>
-        ))}
+    <div>
+      <div className="divide-y divide-border">
+        {BUDGET_SPLIT_ROWS.map(({ key, label, hint, placeholder }) => {
+          const id = `${idPrefix}-${key}`;
+          return (
+            <div key={key} className="flex items-center gap-3 px-4 py-2.5">
+              <div className="flex-1 min-w-0">
+                <Label htmlFor={id} className="flex items-center gap-2">
+                  <span className={cn("size-2.5 rounded-sm shrink-0", getCategorySwatchClass(label))} aria-hidden />
+                  {label}<span className="sr-only"> %</span>
+                </Label>
+                <p id={`${id}-hint`} className="text-xs text-muted-foreground mt-0.5">
+                  {fallback ? <>Basics: <span className="font-mono tabular-nums">{fallback[key]}%</span></> : hint}
+                </p>
+              </div>
+              {pay > 0 && (
+                <span id={`${id}-amount`} className="text-sm font-mono tabular-nums text-muted-foreground whitespace-nowrap">
+                  {formatCurrency((pay * shares[key]) / 100)}
+                </span>
+              )}
+              <span className="flex items-center gap-1.5 shrink-0">
+                <Input
+                  id={id}
+                  type="number"
+                  inputMode="decimal"
+                  min={0}
+                  value={value[key]}
+                  onChange={(e) => onChange({ ...value, [key]: e.target.value })}
+                  placeholder={fallback ? undefined : placeholder}
+                  aria-invalid={total !== 100}
+                  aria-describedby={[pay > 0 && `${id}-amount`, `${id}-hint`].filter(Boolean).join(" ")}
+                  className="h-11 sm:h-10 w-16 text-right font-mono tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                />
+                <span className="text-sm text-muted-foreground" aria-hidden>%</span>
+              </span>
+            </div>
+          );
+        })}
       </div>
-      {showHints && (
-        <ul id={`${idPrefix}-split-hints`} className="text-xs text-muted-foreground max-w-[65ch] flex flex-col gap-0.5">
-          {BUDGET_SPLIT_ROWS.map(({ key, label, hint }) => (
-            <li key={key}><span className="font-medium text-foreground">{label}</span>: {hint.toLowerCase()}</li>
-          ))}
-        </ul>
-      )}
-      <p className="text-xs text-muted-foreground max-w-[65ch]" aria-live="polite">
-        Adds up to <span className={cn("font-mono tabular-nums font-medium", total !== 100 ? "text-destructive" : "text-foreground")}>{total}%</span>
-        {total === 100 && pay > 0 && <> of <span className="font-mono tabular-nums">{formatCurrency(pay)}</span> pay</>}
-        {total !== 100 && <span className="text-destructive">. It needs to be 100%.</span>}
-      </p>
-    </>
+      <div aria-live="polite">
+        {total !== 100 && (
+          <p className="px-4 pb-3 text-xs text-destructive">
+            Adds up to <span className="font-mono tabular-nums font-medium">{total}%</span>. It needs to be 100%.
+          </p>
+        )}
+      </div>
+    </div>
   );
 }

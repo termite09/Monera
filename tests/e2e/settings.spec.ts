@@ -29,7 +29,7 @@ test.describe("settings", () => {
     const payday = field(page, "Payday (day of the month)");
     await expect(payday).toHaveValue("1");
     await payday.fill("25");
-    await expect(page.getByText("Each pay period starts on the 25th.")).toBeVisible();
+    await expect(page.getByText("In shorter months, the last day.")).toHaveCount(0);
     await page.getByRole("button", { name: "Save" }).click();
     await expect(page.getByRole("button", { name: "Saved" })).toBeVisible();
     await expect.poll(() => drive.appFile<StoredSettings>("settings").paydayOfMonth).toBe(25);
@@ -141,12 +141,22 @@ test.describe("settings", () => {
     await expect(page.getByRole("button", { name: "Save" })).toBeEnabled();
   });
 
-  test("basics: each reading box says one thing, with more behind its info button", async ({ page }) => {
+  test("basics: only pay and budget, each on a line with no help until it's needed", async ({ page }) => {
     await open(page);
-    await page.getByText("How Monera reads your statement").click();
-    const more = page.getByText("Matching payments count as your pay, replacing the expected amount from Basics.");
+    await expect(field(page, /^Needs %/)).toHaveAccessibleDescription("€1,000.00 Rent, groceries, bills, transport");
+    await expect(page.getByText(/^Adds up to/).filter({ visible: true })).toHaveCount(0);
+    await field(page, "Payday (day of the month)").fill("31");
+    await expect(page.getByText("In shorter months, the last day.")).toBeVisible();
+    // The rest has its own tabs.
+    await expect(page.getByRole("link", { name: /folder in Drive/ })).toBeHidden();
+    await expect(page.getByRole("heading", { name: "Words in your statements" })).toBeHidden();
+  });
+
+  test("rules: each list of statement words says one thing, with more behind its info button", async ({ page }) => {
+    await open(page, "?tab=rules");
+    const more = page.getByText("Matching payments count as your pay, replacing the amount from Basics.");
     await expect(more).toBeHidden();
-    await page.getByRole("button", { name: "More about Pay keywords" }).click();
+    await page.getByRole("button", { name: "More about Your pay" }).click();
     await expect(more).toBeVisible();
   });
 
@@ -154,26 +164,38 @@ test.describe("settings", () => {
     await open(page, "?tab=period");
     await expect(field(page, /^Needs %/)).toHaveValue("");
     await expect(field(page, /^Needs %/)).toHaveAccessibleDescription("€1,000.00 Basics: 50%");
-    await expect(page.getByText("Adds up to 100%").filter({ visible: true })).toBeVisible();
+    await expect(page.getByText(/^Adds up to/).filter({ visible: true })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
   });
 
-  test("basics: keywords for your own transfers", async ({ page, drive }) => {
-    await open(page);
-    // Folded away, with what's set summed up on the fold.
-    await expect(page.getByText("Pay: “acme” · Savings: “eur savings”")).toBeVisible();
-    await page.getByText("How Monera reads your statement").click();
+  test("rules: words for your own transfers save as you add and remove them, with undo", async ({ page, drive }) => {
+    await open(page, "?tab=rules");
     const input = page.getByRole("textbox", { name: "Add to Your own transfers" });
+    const saved = () => drive.appFile<StoredSettings>("settings").selfTransferKeywords;
     await input.fill("Alex Tester");
     await input.press("Enter");
-    await expect(page.getByRole("button", { name: "Remove alex tester" })).toBeVisible();
-    await page.getByRole("button", { name: "Save" }).click();
-    await expect.poll(() => drive.appFile<StoredSettings>("settings").selfTransferKeywords).toEqual(["alex tester"]);
+    await expect.poll(saved).toEqual(["alex tester"]);
+    await expect(input).toHaveValue("");
+    await page.getByRole("button", { name: "Remove alex tester" }).click();
+    await expect.poll(saved).toEqual([]);
+    await page.getByRole("listitem").filter({ hasText: "Removed “alex tester”" }).getByRole("button", { name: "Undo" }).click();
+    await expect.poll(saved).toEqual(["alex tester"]);
+  });
+
+  test("rules: a statement word that fails to save comes back to try again", async ({ page, drive }) => {
+    await open(page, "?tab=rules");
+    const input = page.getByRole("textbox", { name: "Add to Your pay" });
+    await expect(page.getByRole("button", { name: "Remove acme" })).toBeVisible();
+    await page.route(/upload\/drive\/v3\/files\//, (route) => route.fulfill({ status: 500, headers: { "access-control-allow-origin": "*" } }));
+    await input.fill("globex");
+    await input.press("Enter");
+    await expect(input).toHaveValue("globex");
+    await expect(page.getByRole("button", { name: "Remove globex" })).toHaveCount(0);
+    expect(drive.appFile<{ salaryKeywords: string[] }>("settings").salaryKeywords).toEqual(["acme"]);
   });
 
   test("basics: money from friends can pay back spending instead of counting as income", async ({ page, drive }) => {
     await open(page);
-    await page.getByText("How Monera reads your statement").click();
     const option = page.getByRole("checkbox", { name: "Money from friends pays back my spending" });
     await expect(option).not.toBeChecked();
     await option.check();
@@ -401,7 +423,7 @@ test.describe("settings", () => {
   });
 
   test("links to the Monera folder in Drive", async ({ page }) => {
-    await open(page);
+    await open(page, "?tab=app");
     await expect(page.getByRole("link", { name: "Open my Monera folder in Drive" })).toHaveAttribute(
       "href",
       /^https:\/\/drive\.google\.com\/drive\/folders\/file\d+$/
@@ -434,12 +456,11 @@ test.describe("settings", () => {
     await expect(page).toHaveURL(/\/dashboard$/);
   });
 
-  test("a keyword typed but not added is saved with Save", async ({ page, drive }) => {
-    await open(page);
-    await page.getByText("How Monera reads your statement").click();
+  test("a statement word typed but not added asks before leaving", async ({ page }) => {
+    await open(page, "?tab=rules");
     await page.getByRole("textbox", { name: "Add to Your own transfers" }).fill("Alex Tester");
-    await page.getByRole("button", { name: "Save" }).click();
-    await expect.poll(() => drive.appFile<StoredSettings>("settings").selfTransferKeywords).toEqual(["alex tester"]);
+    await page.getByRole("complementary").getByRole("link", { name: "Dashboard" }).click();
+    await expect(page.getByRole("dialog", { name: "Leave without saving?" })).toBeVisible();
   });
 
   test("the browser's Back button with unsaved changes asks first", async ({ page }) => {
@@ -509,6 +530,7 @@ test.describe("settings", () => {
   test("replaying the guide with unsaved changes asks first", async ({ page }) => {
     await open(page);
     await field(page, "Payday (day of the month)").fill("25");
+    await page.getByRole("tab", { name: "App" }).click();
     await page.getByRole("button", { name: "Replay app guide" }).click();
     await expect(page.getByRole("dialog", { name: "Leave without saving?" })).toBeVisible();
   });
@@ -609,6 +631,7 @@ test.describe("settings", () => {
     await page.goto("/dashboard");
     await page.getByRole("complementary").getByRole("link", { name: "Settings" }).click();
     await field(page, "Payday (day of the month)").fill("25");
+    await page.getByRole("tab", { name: "App" }).click();
     await page.getByRole("button", { name: "Replay app guide" }).click();
     await page.getByRole("dialog", { name: "Leave without saving?" }).getByRole("button", { name: "Leave" }).click();
     await expect(page).toHaveURL(/\/dashboard$/);
@@ -674,6 +697,7 @@ test.describe("settings", () => {
 
   test("replaying the guide shows the dashboard tour again", async ({ page, drive }) => {
     await open(page);
+    await page.getByRole("tab", { name: "App" }).click();
     await page.getByRole("button", { name: "Replay app guide" }).click();
     await expect(page).toHaveURL(/\/dashboard$/);
     await expect(page.getByRole("dialog", { name: "What you can spend" })).toBeVisible();
@@ -714,7 +738,7 @@ test("signing out returns to sign-in and ends the session", async ({ page, drive
 
 test("Appearance: Dark applies straight away and is kept on this device", async ({ page, drive }) => {
   drive.seed(account());
-  await page.goto("/settings");
+  await page.goto("/settings?tab=app");
   await page.getByRole("radio", { name: "Dark" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await page.reload();
