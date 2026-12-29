@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { clearSaved } from "@/lib/notify";
 import { Button } from "@/components/ui/button";
 import type { SaveStatus } from "@/hooks/useSaveStatus";
 import { cn } from "@/lib/utils";
@@ -10,7 +11,7 @@ import { cn } from "@/lib/utils";
  * the top of a long form is never left unsaved by accident.
  *
  * It stays while it has focus. The status line is always in the page, filled in when there are unsaved
- * changes, so screen readers announce it.
+ * changes, so screen readers announce it. That it saved is announced by the form's own message.
  */
 export function SaveButton({ status, disabled, dirty = false, onClick, label = "Save" }: {
   status: SaveStatus;
@@ -21,12 +22,13 @@ export function SaveButton({ status, disabled, dirty = false, onClick, label = "
   label?: string;
 }) {
   const waiting = dirty && status !== "saved";
+  useEffect(() => { if (waiting) clearSaved(); }, [waiting]);
   // Kept while it has focus, so a keyboard user's focus isn't dropped when "Saved" fades.
   const [focused, setFocused] = useState(false);
   const shown = dirty || status === "saving" || status === "saved" || focused;
   return (
     <>
-      <p role="status" className="sr-only">{waiting ? "Unsaved changes" : status === "saved" ? "Saved" : ""}</p>
+      <p role="status" className="sr-only">{waiting ? "Unsaved changes" : ""}</p>
       {shown && (
         <div
           className={cn(

@@ -45,6 +45,24 @@ test.describe("settings", () => {
     await expect(page.getByText("25 May – 24 Jun", { exact: true })).toBeVisible();
   });
 
+  test("saving says so, and the message goes once something else is edited", async ({ page }) => {
+    await open(page);
+    const payday = field(page, "Payday (day of the month)");
+    await payday.fill("25");
+    await page.getByRole("button", { name: "Save" }).click();
+    const saved = page.getByText("Basics saved", { exact: true });
+    await expect(saved).toBeVisible();
+    await expect(page.getByRole("button", { name: "Saved" })).toHaveCount(0);
+    await payday.fill("26");
+    await expect(saved).toHaveCount(0);
+
+    await payday.fill("25");
+    await page.getByRole("tab", { name: "Period" }).click();
+    await field(page, /^Pay this period/).fill("2100");
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByText("Saved for 25 May – 24 Jun", { exact: true })).toBeVisible();
+  });
+
   test("leaving with unsaved changes asks first", async ({ page, drive }) => {
     await open(page);
     await field(page, "Payday (day of the month)").fill("25");

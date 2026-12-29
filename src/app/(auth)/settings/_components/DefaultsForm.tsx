@@ -17,6 +17,7 @@ import { RecognisingPay } from "./RecognisingPay";
 import { ChevronDown } from "lucide-react";
 import { SaveButton } from "./SaveButton";
 import { sayNotSaved } from "./saveFailed";
+import { notifySaved } from "@/lib/notify";
 import { MONEY_ERROR, moneyText, parseMoney } from "./money";
 import { BudgetSplitFields, fromSplitDraft, splitTotal, toSplitDraft } from "./BudgetSplitFields";
 
@@ -162,6 +163,7 @@ export function DefaultsForm({ settings, updateSettings, onDirtyChange }: {
         setRepayments(keepTyped(sent.repayments, done.repayments));
         setCarryOn(keepTyped(sent.carryOn, done.carryOn));
         setBase(done);
+        notifySaved("Basics saved");
       }, (err) => {
         // What was typed stays, so Save can simply be pressed again.
         sayNotSaved(err);

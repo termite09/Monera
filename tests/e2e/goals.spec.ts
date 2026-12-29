@@ -49,6 +49,7 @@ test.describe("savings goals", () => {
     await form.getByRole("button", { name: "Create goal" }).click();
 
     const card = page.getByRole("button", { name: /^Wedding/ });
+    await expect(page.getByText("Wedding created", { exact: true })).toBeVisible();
     await expect(card).toContainText("€0.00");
     await expect(card).toContainText("of €3,000.00");
     await expect(card).toContainText("No transfers yet");

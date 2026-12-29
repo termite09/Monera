@@ -7,6 +7,7 @@ import { onboardedThisSession } from "@/components/onboarding/AppTour";
 import { useAppData } from "@/contexts/AppDataContext";
 import type { CarryOver } from "@/hooks/useCarryOver";
 import { formatCurrency, formatDateRange } from "@/lib/format";
+import { notifySaved } from "@/lib/notify";
 import { money } from "./money";
 
 /**
@@ -25,7 +26,8 @@ export function CarryOverPrompt({ carry }: { carry: CarryOver }) {
   const answer = (on: boolean) => {
     setAnswered(true);
     // The panel closes at once. If the save fails, the app says so and the question comes back next visit.
-    updateSettings((s) => ({ ...s, carryOver: on ? { on, from: currentKey } : { on } })).catch(() => {});
+    updateSettings((s) => ({ ...s, carryOver: on ? { on, from: currentKey } : { on } }))
+      .then(() => { if (on) notifySaved("Carry over is on"); }, () => {});
   };
 
   const over = lastLeft < 0;

@@ -7,7 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { getPeriodKey } from "@/lib/periods";
 import { useAppData } from "@/contexts/AppDataContext";
-import { notifyUndo } from "@/lib/notify";
+import { notifySaved, notifyUndo } from "@/lib/notify";
 import { formatCurrency, getPeriodLabel, getDisplayCurrency } from "@/lib/format";
 import { useSaveStatus } from "@/hooks/useSaveStatus";
 import type { Settings } from "@/types";
@@ -72,7 +72,7 @@ export function PeriodForm({ periodKey, settings, updateSettings, onDirtyChange 
     run(() =>
       updateSettings((s) => ({ ...s, monthlyBudgets: applyPeriodChange(s.monthlyBudgets, periodKey, change) }))
         // What's in effect now shows through the "moved on" check above.
-        .then(() => setBase({ income, split }), (err) => { sayNotSaved(err); throw err; })
+        .then(() => { setBase({ income, split }); notifySaved(`Saved for ${label}`); }, (err) => { sayNotSaved(err); throw err; })
     );
   };
 

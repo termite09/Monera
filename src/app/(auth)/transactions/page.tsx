@@ -54,7 +54,7 @@ const LIST_NAME: Record<ListType, string> = { expense: "Spending", income: "Inco
 export default function TransactionsPage() {
   const {
     periodKey, setPeriodKey, today, transactions, bills, settings, currency, isLoading, txError,
-    addManualTransaction, updateManualTransaction, refetch, rules, settingsLoaded,
+    refetch, rules, settingsLoaded,
   } = useAppData();
   const { paydayOfMonth } = settings;
 
@@ -204,7 +204,7 @@ export default function TransactionsPage() {
     [sheetOpen, transactions, rules, sheetRule, singleCatTx, movable]
   );
 
-  const { isBulkLoading, handleBulkExclude, handleBulkDefault, handleBulkCategoryChange, handleSingleCategory, handleDelete } = useTransactionActions({
+  const { saveNew, saveEdit, isBulkLoading, handleBulkExclude, handleBulkDefault, handleBulkCategoryChange, handleSingleCategory, handleDelete } = useTransactionActions({
     selectedTxs, movable, bulkRule, clearSelection, refocusList, transactionsRef, setSelectCatSheet, setSingleCatTx,
   });
 
@@ -377,7 +377,7 @@ export default function TransactionsPage() {
       <Panel open={showAdd} onClose={() => setShowAdd(false)} title="Add transaction" className="overflow-y-auto" mobileClassName="max-h-[92vh]">
         <TransactionForm
           currency={currency}
-          onSubmit={async (tx) => { await addManualTransaction(tx); setShowAdd(false); }}
+          onSubmit={async (tx) => { await saveNew(tx); setShowAdd(false); }}
           onCancel={() => setShowAdd(false)}
         />
       </Panel>
@@ -389,7 +389,7 @@ export default function TransactionsPage() {
             initialValues={editingTx}
             submitLabel="Save changes"
             onSubmit={async (updated) => {
-              await updateManualTransaction(editingTx.id, updated);
+              await saveEdit(editingTx, updated);
               setEditingTx(null);
             }}
             onCancel={() => setEditingTx(null)}

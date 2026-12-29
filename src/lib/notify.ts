@@ -32,6 +32,18 @@ export function refuseSaveSignedOut(): Promise<never> {
   return Promise.reject(new Error("Not signed in to Google"));
 }
 
+const SAVED = "saved";
+
+/** A save finished, and there's nothing to undo: says what was saved, briefly. */
+export function notifySaved(message: string): void {
+  toast.success(message, { id: SAVED, duration: 3000 });
+}
+
+/** Clears that message once something new is being edited, so it never covers the Save bar or reads as saved. */
+export function clearSaved(): void {
+  toast.dismiss(SAVED);
+}
+
 /**
  * The app's one undo: a toast saying what changed, with Undo for long enough
  * to read it and reach the button. `fix` adds a second button for the one
@@ -44,7 +56,7 @@ export function notifyUndo(
   fix?: { label: string; run: () => unknown }
 ): void {
   const undoButton = { label: "Undo", onClick: () => { undo(); } };
-  toast(message, fix
+  toast.success(message, fix
     ? {
         description,
         action: { label: fix.label, onClick: () => { fix.run(); } },

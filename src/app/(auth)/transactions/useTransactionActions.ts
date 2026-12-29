@@ -8,7 +8,7 @@ import { cleanDescription, plural } from "@/lib/format";
 import { refundPairNote } from "./refundPairNote";
 import { quietly } from "./quietly";
 import type { Category, Transaction } from "@/types";
-import type { ChoicesSnapshot } from "@/hooks/useTransactions";
+import type { NewTransaction, ChoicesSnapshot } from "@/hooks/useTransactions";
 
 /** "“a”, “b” and “c”" */
 const listOf = (items: string[]) => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`);
@@ -61,7 +61,7 @@ export function useTransactionActions({ selectedTxs, movable, bulkRule, clearSel
 }) {
   const {
     transactions, rules, updateRules, snapshotChoices, restoreChoices, bulkExclude, bulkResetToDefault,
-    bulkUpdateCategory, updateCategory, deleteManualTransaction, addManualTransaction,
+    bulkUpdateCategory, updateCategory, deleteManualTransaction, addManualTransaction, updateManualTransaction,
   } = useAppData();
   const [isBulkLoading, setIsBulkLoading] = useState(false);
 
@@ -189,5 +189,19 @@ export function useTransactionActions({ selectedTxs, movable, bulkRule, clearSel
     }));
   }, [deleteManualTransaction, addManualTransaction, bulkExclude, transactionsRef]);
 
-  return { isBulkLoading, handleBulkExclude, handleBulkDefault, handleBulkCategoryChange, handleSingleCategory, handleDelete };
+  const saveNew = async (entry: NewTransaction) => {
+    const id = await addManualTransaction(entry);
+    notifyUndo(`Added ${cleanDescription(entry.description)}`, quietly(() => deleteManualTransaction(id)));
+  };
+
+  const saveEdit = async (before: Transaction, entry: NewTransaction) => {
+    await updateManualTransaction(before.id, entry);
+    const { date, description, amount, type, currency, category, notes } = before;
+    // Whether it's left out is saved apart from the entry, so an edit or its undo never changes that.
+    notifyUndo(`Saved ${cleanDescription(entry.description)}`, quietly(() =>
+      updateManualTransaction(before.id, { date, description, amount, type, currency, category, notes, excluded: false })
+    ));
+  };
+
+  return { saveNew, saveEdit, isBulkLoading, handleBulkExclude, handleBulkDefault, handleBulkCategoryChange, handleSingleCategory, handleDelete };
 }

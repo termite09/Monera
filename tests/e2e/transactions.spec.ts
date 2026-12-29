@@ -166,6 +166,11 @@ test.describe("transactions list", () => {
     await expect.poll(() => drive.appFile<{ description: string }[]>("manualTransactions")).toEqual([
       expect.objectContaining({ description: "Coffee", amount: 3.5, date: "2026-06-15", currency: "EUR", category: "Wants" }),
     ]);
+
+    // Says it's done, with a way back.
+    await expect(page.getByText("Added Coffee", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect.poll(() => drive.appFile("manualTransactions")).toEqual([]);
   });
 
   test("checks the form before adding", async ({ page }) => {
@@ -493,6 +498,10 @@ test.describe("your own transactions", () => {
     await expect(dialog).toBeHidden();
     await expect(page.getByRole("checkbox", { name: "Select Barber, −€20.00" })).toBeVisible();
     await expect.poll(() => drive.appFile<{ amount: number }[]>("manualTransactions")[0].amount).toBe(20);
+
+    await expect(page.getByText("Saved Barber", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect.poll(() => drive.appFile<{ amount: number; category: string }[]>("manualTransactions")[0]).toMatchObject({ amount: 15, category: "Needs" });
   });
 
   test("can be deleted, and the delete undone", async ({ page, drive }) => {

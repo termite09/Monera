@@ -2,7 +2,7 @@
 
 import { useState, useMemo } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { notifyUndo } from "@/lib/notify";
+import { notifySaved, notifyUndo } from "@/lib/notify";
 import { PageShell } from "@/components/layout/PageShell";
 import { Header } from "@/components/layout/Header";
 import { ErrorState } from "@/components/layout/ErrorState";
@@ -287,7 +287,11 @@ export default function InsightsPage() {
           otherNames={goalNames(openProgress.goal?.id)}
           today={today}
           onClose={() => setGoalPanelOpen(false)}
-          onSave={(fields) => (openProgress.goal ? saveGoal(openProgress.goal.id, fields) : Promise.resolve())}
+          onSave={async (fields) => {
+            if (!openProgress.goal) return;
+            await saveGoal(openProgress.goal.id, fields);
+            notifySaved(`${fields.name} saved`);
+          }}
           onDelete={() => { if (openProgress.goal) removeGoal(openProgress.goal).catch(() => {}); }}
         />
       )}
@@ -297,7 +301,7 @@ export default function InsightsPage() {
           idPrefix="new-goal"
           otherNames={goalNames()}
           submitLabel="Create goal"
-          onSubmit={async (fields) => { await createGoal(fields); setNewGoal(false); }}
+          onSubmit={async (fields) => { await createGoal(fields); setNewGoal(false); notifySaved(`${fields.name} created`); }}
           onCancel={() => setNewGoal(false)}
         />
       </Panel>

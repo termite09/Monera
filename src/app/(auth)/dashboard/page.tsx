@@ -15,6 +15,7 @@ import { Onboarding } from "@/components/onboarding/Onboarding";
 import { AppTour } from "@/components/onboarding/AppTour";
 import { UpcomingChargesCard } from "./_components/UpcomingChargesCard";
 import { useAppData } from "@/contexts/AppDataContext";
+import { notifySaved } from "@/lib/notify";
 import { payKeywordFor } from "@/lib/earlyPay";
 import { parseDateStr, toDateStr } from "@/lib/periods";
 import { formatCurrency, formatLongDate, formatShortDate, plural } from "@/lib/format";
@@ -83,7 +84,10 @@ export default function DashboardPage() {
   const confirmSalary = async () => {
     if (!unconfirmedSalaryTx) return;
     const keyword = payKeywordFor(unconfirmedSalaryTx.description);
-    await updateSettings((s) => ({ ...s, salaryKeywords: addOnce(s.salaryKeywords, keyword) }));
+    try {
+      await updateSettings((s) => ({ ...s, salaryKeywords: addOnce(s.salaryKeywords, keyword) }));
+    } catch { return; /* reported by the save queue */ }
+    notifySaved("Saved as your pay");
   };
 
   // Onboarding shows until the user completes the wizard (which persists
