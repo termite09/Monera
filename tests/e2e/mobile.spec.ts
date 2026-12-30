@@ -1,6 +1,7 @@
 import { test, expect } from "./support/fixtures";
 import { account } from "./support/data";
 import { TEST_USER } from "./support/session";
+import { E2E_NOW } from "./support/env";
 
 test.describe("on a phone", () => {
   test.beforeEach(async ({ page, drive }) => {
@@ -20,6 +21,31 @@ test.describe("on a phone", () => {
 
     await nav.getByRole("link", { name: "Insights" }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Insights" })).toBeVisible();
+  });
+
+  test("changing section never waits for the server, even after the app has been open a while", async ({ page }) => {
+    const nav = page.getByRole("navigation", { name: "Main" });
+    // The other sections are fetched ahead, once the first page is up.
+    const ahead = new Set<string>();
+    page.on("response", (r) => {
+      if (r.url().includes("_rsc=") && !r.request().headers()["next-router-prefetch"]) ahead.add(new URL(r.url()).pathname);
+    });
+    await page.reload();
+    await expect.poll(() => [...ahead].sort()).toEqual(["/insights", "/settings", "/transactions", "/upload"]);
+    await page.waitForTimeout(300); // the last answer is being read
+    // From here on the server never answers a page request.
+    await page.route(/[?&]_rsc=/, () => {});
+    const visitAll = async () => {
+      for (const name of ["Transactions", "Insights", "Statements", "Settings"]) {
+        await nav.getByRole("link", { name }).click();
+        await expect(page.getByRole("heading", { level: 1, name })).toBeVisible({ timeout: 2000 });
+      }
+      await nav.getByRole("link", { name: "Dashboard" }).click();
+      await expect(page.getByRole("button", { name: /^Safe to spend: / })).toBeVisible({ timeout: 2000 });
+    };
+    await visitAll();
+    await page.clock.setFixedTime(new Date(new Date(E2E_NOW).getTime() + 30 * 60_000));
+    await visitAll();
   });
 
   test("adding a transaction opens as a bottom sheet", async ({ page }) => {
@@ -69,6 +95,49 @@ test.describe("on a phone", () => {
     await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Transactions" }).click();
     await page.getByRole("checkbox", { name: "Select Zara, −€100.00" }).click();
     await expect(page.getByRole("region", { name: "Selected transactions" })).toBeInViewport();
+  });
+
+  test("carry over is one line, with the month it starts from in Month by month", async ({ page, drive }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    drive.clear(); // replaces the account set up before each test
+    drive.seed(account({ settings: { carriedOver: { on: true, from: "2026-05" } } }));
+    await page.goto("/dashboard");
+    await expect(page.getByRole("button", { name: "Safe to spend: €1,739.02. Show details" })).toBeVisible();
+    const box = (await page.getByRole("checkbox", { name: "Carry over" }).boundingBox())!;
+    const monthByMonth = page.getByRole("button", { name: "Month by month", exact: true });
+    const link = (await monthByMonth.boundingBox())!;
+    expect(Math.abs(box.y + box.height / 2 - (link.y + link.height / 2))).toBeLessThan(3);
+    const since = page.getByRole("combobox", { name: "Carry over since" });
+    await expect(since).toHaveCount(0);
+
+    await monthByMonth.click();
+    const months = page.getByRole("dialog", { name: "Month by month" });
+    await expect(months.getByRole("listitem")).toHaveCount(1);
+    await expect(since).toHaveValue("2026-05");
+    await since.selectOption("2026-04");
+    await expect(months.getByRole("listitem")).toHaveCount(2);
+    await expect(months).toContainText("Carried over in all+€2,314.02");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("button", { name: "Safe to spend: €2,926.03. Show details" })).toBeVisible();
+  });
+
+  test("the three figures share one card, in one size, and each still opens", async ({ page }) => {
+    const names = ["Income: +€2,000.00", "Spent: €187.99", "Saved: €0.00"];
+    const tiles = names.map((n) => page.getByRole("button", { name: `${n}. Show details` }));
+    const sizes = await Promise.all(tiles.map((t) => t.locator("span").last().evaluate((el) => getComputedStyle(el).fontSize)));
+    expect(new Set(sizes).size).toBe(1);
+    for (const t of tiles) {
+      await t.click();
+      await expect(page.getByRole("dialog")).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+    }
+  });
+
+  test("a circle says only what's due; the date is in Upcoming bills", async ({ page }) => {
+    const due = page.getByRole("main").getByText(/^€800\.00 due/).first();
+    await expect(due).toHaveText("€800.00 due", { useInnerText: true });
+    await expect(page.getByText(/^Sat,? 20 Jun/)).toBeVisible();
   });
 
   test("the way back to today fits a small phone, with the full logo and the arrows staying put", async ({ page, drive }) => {

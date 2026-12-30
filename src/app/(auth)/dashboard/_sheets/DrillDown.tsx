@@ -15,13 +15,15 @@ import { WeekdaySheet } from "./WeekdaySheet";
 export type SheetKind = "income" | "expenses" | "savings" | "remaining" | "weekday" | "safe" | "months";
 
 /** The panel behind every tappable figure on the dashboard: the transactions and the sum behind it. */
-export function DrillDown({ sheet, onClose, dash, sentence, carry, paydayOfMonth, today, configuredIncome, dayPick, expandedCat, setExpandedCat, goTo }: {
+export function DrillDown({ sheet, onClose, dash, sentence, carry, onCarryFrom, paydayOfMonth, today, configuredIncome, dayPick, expandedCat, setExpandedCat, goTo }: {
   sheet: SheetKind | null;
   onClose: () => void;
   dash: ReturnType<typeof useDashboardData>;
   /** What Safe to spend comes to (see safeSentence). */
   sentence?: ReactNode;
   carry: CarryOver;
+  /** Carries over from another month. */
+  onCarryFrom: (periodKey: string) => void;
   paydayOfMonth: number;
   today: string;
   /** This period's own pay from Settings, if set. */
@@ -85,7 +87,7 @@ export function DrillDown({ sheet, onClose, dash, sentence, carry, paydayOfMonth
         />
       )}
       {sheet === "safe" && <SafeToSpendSheet safeInfo={safeInfo} spend={dash.spend} extra={budget.additionalIncome} sentence={sentence} statementEnds={dash.latestImported} />}
-      {sheet === "months" && <MonthsSheet carry={carry} paydayOfMonth={paydayOfMonth} today={today} />}
+      {sheet === "months" && <MonthsSheet carry={carry} paydayOfMonth={paydayOfMonth} today={today} onFrom={onCarryFrom} />}
       {sheet === "weekday" && dayPick && (
         <WeekdaySheet
           point={dayPick.point}

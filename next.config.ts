@@ -4,6 +4,10 @@ const nextConfig: NextConfig = {
   turbopack: {
     root: __dirname,
   },
+  // The five sections are fetched ahead (`prefetch` on their links) so changing section
+  // never waits for the server. Next.js forgets them after 5 minutes; they hold no data
+  // of their own (that comes from Drive, in the browser), so they are kept for a day.
+  experimental: { staleTimes: { static: 24 * 60 * 60 } },
   // Year Overview moved into Insights; old bookmarks and the PWA shortcut still land there.
   redirects: async () => [{ source: "/year-overview", destination: "/insights?tab=year", permanent: true }],
   headers: async () => [

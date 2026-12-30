@@ -15,7 +15,7 @@ export function PageShell({ children, className = "", withNav = true }: PageShel
       className={`
         min-h-dvh max-w-full overflow-x-clip bg-background
         ${withNav ? "pb-[calc(5rem+env(safe-area-inset-bottom))] lg:pb-6 lg:ml-56" : "pb-6"}
-        motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 motion-safe:duration-300
+        motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 motion-safe:duration-150
         ${className}
       `}
     >

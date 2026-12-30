@@ -2,6 +2,7 @@ import { useState } from "react";
 import { LoadMore } from "@/components/ui/LoadMore";
 import { SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import type { CarryOver } from "@/hooks/useCarryOver";
+import { CarryOverSince } from "../_components/CarryOverSince";
 import { savedPercent } from "@/lib/carryOver";
 import { formatCurrency, getPeriodLabel, plural } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -18,13 +19,15 @@ function Carried({ amount, className }: { amount: number; className?: string }) 
 }
 
 /** Month by month: what each past pay period carries over, and what was saved in it. */
-export function MonthsSheet({ carry, paydayOfMonth, today }: { carry: CarryOver; paydayOfMonth: number; today: string }) {
+export function MonthsSheet({ carry, paydayOfMonth, today, onFrom }: { carry: CarryOver; paydayOfMonth: number; today: string; onFrom: (periodKey: string) => void }) {
   const [shown, setShown] = useState(PAGE);
   return (
     <>
       <SheetHeader className="shrink-0 mb-1">
         <SheetTitle>Month by month</SheetTitle>
       </SheetHeader>
+      {/* On wider screens it's on the card, beside the box. */}
+      <CarryOverSince carry={carry} paydayOfMonth={paydayOfMonth} today={today} onFrom={onFrom} label="Carry over since" className="sm:hidden shrink-0 mb-2 text-sm" />
       <div className="shrink-0 mb-3 flex items-baseline justify-between gap-3 text-base font-semibold">
         <span>Carried over in all</span>
         <Carried amount={carry.total} />

@@ -22,6 +22,8 @@ interface SummaryCardProps {
   negative?: boolean;
   /** Controls at the foot of the card, apart from the part that opens its details (hero only). */
   footer?: ReactNode;
+  /** The longest figure of the tiles shown together, so they all use one size. */
+  sizeFor?: string;
   className?: string;
   onClick?: () => void;
   /** What tapping does, for screen readers. */
@@ -41,6 +43,11 @@ export function tileFontSize(shown: string): string {
   return "text-[11px] wrap-anywhere sm:text-base md:text-lg";
 }
 
+/** The figure as written: "+€2,000.00", "−€20.00", or a dash when there's none. */
+export function shownAmount(amount: number | null, sign = ""): string {
+  return amount === null ? "—" : `${amount < 0 ? "−" : sign}${formatCurrency(Math.abs(amount))}`;
+}
+
 export function SummaryCard({
   label,
   amount,
@@ -50,6 +57,7 @@ export function SummaryCard({
   note,
   negative = false,
   footer,
+  sizeFor,
   className,
   onClick,
   action = "Show details",
@@ -82,8 +90,8 @@ export function SummaryCard({
   const hero = variant === "hero";
   // The full figure for screen readers — the visible one may be moving.
   const prefix = amount !== null && amount < 0 ? "−" : sign;
-  const shown = amount === null ? "—" : `${prefix}${formatCurrency(Math.abs(amount))}`;
-  const spoken = amount === null ? label : `${label}: ${prefix}${formatCurrency(Math.abs(amount))}`;
+  const shown = shownAmount(amount, sign);
+  const spoken = amount === null ? label : `${label}: ${shown}`;
   // The hero's sentence and note are read after its name, not hidden by it.
   const describedId = useId();
   // Nothing to open (e.g. a period that hasn't started): a plain tile, not a dead button.
@@ -107,13 +115,14 @@ export function SummaryCard({
         {/* In the phone row of three, the label steps back so the figure leads. */}
         <span className={cn("flex items-center", hero ? "w-full font-semibold text-foreground text-sm" : "w-full text-xs font-medium text-muted-foreground md:w-auto md:flex-1 md:text-sm md:font-semibold md:text-foreground")}>
           {label}
-          {onClick && <ChevronRight size={14} className={cn("ml-auto text-muted-foreground shrink-0", !hero && "md:hidden")} aria-hidden />}
+          {/* Not on the tiles' phone row: three arrows side by side only crowd it. */}
+          {hero && onClick && <ChevronRight size={14} className="ml-auto text-muted-foreground shrink-0" aria-hidden />}
         </span>
         <span
           aria-hidden
           className={cn(
             "font-mono tabular-nums font-medium leading-tight",
-            hero ? "text-4xl sm:text-5xl tracking-[-0.01em]" : tileFontSize(shown),
+            hero ? "text-4xl sm:text-5xl tracking-[-0.01em]" : tileFontSize(sizeFor ?? shown),
             negative ? "text-destructive" : "text-foreground"
           )}
         >

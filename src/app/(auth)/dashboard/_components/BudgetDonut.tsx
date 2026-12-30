@@ -217,13 +217,14 @@ export function BudgetDonut({ category, spent, allocated, info, expected = false
           <span className="font-mono tabular-nums">{centerAmount(allocated)}</span> budget
         </p>
       )}
-      {/* What the ticks on this ring are: money still to go out before payday, and when. */}
+      {/* What the ticks on this ring are: money still to go out before payday, and when.
+          Phones keep to the amount, on one line; Upcoming bills has the dates. */}
       {showsDue && (
         <p className="flex items-center justify-center gap-1 text-xs text-muted-foreground leading-tight text-center" aria-hidden>
-          <svg width="14" height="8" viewBox="0 0 14 8" className="shrink-0" style={{ color }}>
+          <svg width="14" height="8" viewBox="0 0 14 8" className="shrink-0 max-sm:hidden" style={{ color }}>
             <path d="M1.5 6.5 A 10 10 0 0 1 12.5 6.5" fill="none" stroke="currentColor" strokeWidth="3.5" strokeDasharray="1.5 1.5" strokeOpacity="0.75" />
           </svg>
-          <span><span className="font-mono tabular-nums">{formatCurrency(due)}</span> due{dueWhen ? ` ${dueWhen}` : ""}</span>
+          <span><span className="font-mono tabular-nums">{formatCurrency(due)}</span> due{dueWhen && <span className="max-sm:hidden"> {dueWhen}</span>}</span>
         </p>
       )}
     </div>

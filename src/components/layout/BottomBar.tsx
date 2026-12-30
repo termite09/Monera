@@ -26,6 +26,7 @@ export function BottomBar() {
             <Link
               key={href}
               href={href}
+              prefetch
               aria-current={active ? "page" : undefined}
               className={cn(
                 "flex flex-1 flex-col items-center gap-1 py-2 rounded-xl transition-colors",

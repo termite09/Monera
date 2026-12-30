@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { PageShell } from "@/components/layout/PageShell";
 import { ErrorState } from "@/components/layout/ErrorState";
 import { Header } from "@/components/layout/Header";
-import { SummaryCard } from "./_components/SummaryCard";
+import { shownAmount, SummaryCard } from "./_components/SummaryCard";
 import { BudgetDonut, donutCenter } from "./_components/BudgetDonut";
 import { dueDatesByCategory } from "./figures";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -50,6 +50,11 @@ const DONUTS = [
   { category: "Savings", info: "Money you put aside or invest." },
 ] as const;
 
+/** Income, Spent and Saved: one card in three parts below the hero on phones, three cards beside it on wider screens. */
+const TILES = "grid grid-cols-3 max-md:rounded-xl max-md:border max-md:border-border max-md:bg-card md:grid-cols-1 md:gap-3";
+const TILE = "max-md:rounded-none max-md:border-0 max-md:bg-transparent max-md:not-first:border-l";
+
+const longest = (texts: string[]) => texts.reduce((a, b) => (b.length > a.length ? b : a), "");
 
 export default function DashboardPage() {
   const router = useRouter();
@@ -81,6 +86,8 @@ export default function DashboardPage() {
     setDayPick(pick);
     setSheet("weekday");
   }, []);
+
+  const carryFrom = (from: string) => { updateSettings((s) => carryingOver(s, { from })).catch(() => {}); };
 
   // "Is this your pay?" — confirming saves a salary keyword so the deposit is
   // recognised every period; dismissing hides it for this visit.
@@ -146,6 +153,9 @@ export default function DashboardPage() {
     { label: "Saved", amount: figures.saved, onClick: () => setSheet("savings") },
   ];
 
+  // One size for all three, set by the longest.
+  const tileSize = longest(summaryCards.map((c) => shownAmount(c.amount, c.sign)));
+
   const donutSpent = {
     Needs: summary.needs,
     // Unsorted spending counts against Wants, the flexible budget.
@@ -174,7 +184,7 @@ export default function DashboardPage() {
     return { category, info, figures, dueWhen, display: donutCenter({ category, ...figures }).display };
   });
   // One size for all three centre figures, set by the longest.
-  const donutSize = donuts.map((d) => d.display).reduce((a, b) => (b.length > a.length ? b : a), "");
+  const donutSize = longest(donuts.map((d) => d.display));
 
   return (
     <PageShell>
@@ -230,9 +240,9 @@ export default function DashboardPage() {
                 <Skeleton className="h-9 w-36 mb-3" />
                 <Skeleton className="h-3.5 w-full max-w-72" />
               </div>
-              <div className="grid grid-cols-3 gap-2 sm:gap-3 md:grid-cols-1">
+              <div className={TILES}>
                 {Array.from({ length: 3 }).map((_, i) => (
-                  <div key={i} className="bg-card rounded-xl border border-border p-4 h-20 md:h-auto">
+                  <div key={i} className={cn("bg-card rounded-xl border border-border p-3 h-16 sm:p-4 sm:h-20 md:h-auto", TILE)}>
                     <Skeleton className="h-3 w-14 mb-2" />
                     <Skeleton className="h-5 w-20" />
                   </div>
@@ -249,14 +259,14 @@ export default function DashboardPage() {
                     carry={carry} paydayOfMonth={paydayOfMonth} today={today}
                     // Shown at once and saved to Drive; a failed save says so and puts it back.
                     onToggle={(on) => updateSettings((s) => carryingOver(s, { on, from: carry.from })).catch(() => {})}
-                    onFrom={(from) => { updateSettings((s) => carryingOver(s, { from })).catch(() => {}); }}
+                    onFrom={carryFrom}
                     onMonths={() => setSheet("months")}
                   />
                 )} />
               )}
-              <div className="grid grid-cols-3 gap-2 sm:gap-3 md:grid-cols-1">
+              <div className={TILES}>
                 {summaryCards.map((card) => (
-                  <SummaryCard key={card.label} {...card} />
+                  <SummaryCard key={card.label} {...card} sizeFor={tileSize} className={TILE} />
                 ))}
               </div>
             </>
@@ -376,6 +386,7 @@ export default function DashboardPage() {
         dash={dash}
         sentence={safeSentence({ safeInfo, spend, toSave, paydayLabel: formatShortDate(toDateStr(payday)) })}
         carry={carry}
+        onCarryFrom={carryFrom}
         paydayOfMonth={paydayOfMonth}
         today={today}
         configuredIncome={settings.monthlyBudgets[periodKey]?.income ?? 0}

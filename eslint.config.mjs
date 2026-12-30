@@ -21,6 +21,9 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // What Playwright leaves behind after a run.
+    "playwright-report/**",
+    "test-results/**",
     // Tooling scripts, not app code.
     ".claude/**",
     ".agents/**",
